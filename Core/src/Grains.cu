@@ -55,7 +55,7 @@ struct DevGrain
     int   m_lo;       ///< its clip's first frame
     int   m_hi;       ///< one past its clip's last
     int   m_loop;     ///< its clip loops
-    int   m_pad;      ///< to 64 bytes
+    int   m_bus;      ///< 0 near and far, 1 the floor
 };
 static_assert( sizeof( DevGrain ) == 64, "a slot is 64 bytes" );
 
@@ -172,16 +172,18 @@ __device__ void bear( DevGrain &g, const GrainRequest &r, const DevClip &clip, d
     g.m_lo = clip.m_offset;
     g.m_hi = clip.m_offset + clip.m_frames;
     g.m_loop = clip.m_loop;
-    g.m_pad = 0;
+    g.m_bus = r.m_bus;
 }
 
 /**
  * @brief Chooses every request's grain (one block per request) and writes it into its slot.
- * @param[in]     req      the requests
- * @param[in]     units    the generation's units, five float4 each
- * @param[in]     nUnits   how many
- * @param[in]     clips    the generation's clips
- * @param[in]     gen      the generation
+ * @param[in]     req      the requests (each names its generation)
+ * @param[in]     units0   generation 0's units, five float4 each
+ * @param[in]     units1   generation 1's
+ * @param[in]     nUnits0  how many in generation 0
+ * @param[in]     nUnits1  and in generation 1
+ * @param[in]     clips0   generation 0's clips
+ * @param[in]     clips1   generation 1's
  * @param[in,out] grains   the slots
  * @param[in,out] streams  the voices' last grains
  * @param[in]     nStreams how many voices
@@ -191,16 +193,21 @@ __device__ void bear( DevGrain &g, const GrainRequest &r, const DevClip &clip, d
  * @param[in]     phase    0: the requests that choose; 1: the ones that follow (after the anchors are written)
  */
 __global__ void __launch_bounds__( SelectThreads )
-    chooseKernel( const GrainRequest *__restrict__ req, const float4 *__restrict__ units, int nUnits,
-                  const DevClip *__restrict__ clips, int gen, DevGrain *__restrict__ grains,
-                  DevStream *__restrict__ streams, int nStreams, GrainChoice *__restrict__ choices, float fs, int cap,
-                  int phase )
+    chooseKernel( const GrainRequest *__restrict__ req, const float4 *__restrict__ units0,
+                  const float4 *__restrict__ units1, int nUnits0, int nUnits1, const DevClip *__restrict__ clips0,
+                  const DevClip *__restrict__ clips1, DevGrain *__restrict__ grains, DevStream *__restrict__ streams,
+                  int nStreams, GrainChoice *__restrict__ choices, float fs, int cap, int phase )
 {
     const GrainRequest &r = req[blockIdx.x];
     const int           tid = threadIdx.x;
     const int           s = r.m_stream;
     const bool          haveStream = s >= 0 && s < nStreams;
     if ( ( ( r.m_flags & REQ_FOLLOW ) != 0 ) != ( phase == 1 ) ) return;   // not this launch's
+    const int gen = r.m_gen & 1;
+    const float4 *__restrict__ units = gen ? units1 : units0;
+    const int nUnits = gen ? nUnits1 : nUnits0;
+    const DevClip *__restrict__ clips = gen ? clips1 : clips0;
+    if ( nUnits <= 0 ) return;   // a generation being filled: no grain
     // 1. Follow: read on in the voice's clip from its anchor (read only: the order of the blocks does not matter).
     if ( ( r.m_flags & REQ_FOLLOW ) && haveStream && streams[s].m_clip >= 0 && streams[s].m_gen == gen )
     {
@@ -270,7 +277,8 @@ __global__ void __launch_bounds__( SelectThreads )
             }
             int k = 0;
             if ( octave && e.z >= 0 )
-                k = max( -2, min( 2, __float2int_rn( ( r.m_centre - static_cast<float>( e.z + t ) ) * ( 1.0f / 12.0f ) ) ) );
+                k = max(
+                    -3, min( 2, __float2int_rn( ( r.m_centre - static_cast<float>( e.z + t ) ) * ( 1.0f / 12.0f ) ) ) );
             const float semis = static_cast<float>( t + 12 * k );
             const float brightAfter = bright + ( semis + centsSemis ) * ( 1.0f / ( 12.0f * OctavesOfBright ) );
             const float fitEff = tonal * fit + ( 1.0f - tonal ) * NoiseFit;
@@ -359,7 +367,7 @@ __global__ void renderKernel( DevGrain *__restrict__ grains, int highWater, cons
             sg[t].m_length = 0;
     }
     __syncthreads();
-    float nl = 0.0f, nr = 0.0f, fl = 0.0f, fr = 0.0f;
+    float nl = 0.0f, nr = 0.0f, fl = 0.0f, fr = 0.0f, gl = 0.0f, gr = 0.0f;
     for ( int g = 0; g < GrainsPerBlock; ++g )
     {
         const DevGrain &G = sg[g];
@@ -387,6 +395,12 @@ __global__ void renderKernel( DevGrain *__restrict__ grains, int highWater, cons
         const float   m = 0.5f * ( l + r ), sd = 0.5f * ( l - r ) * G.m_width;
         l = ( m + sd ) * w;
         r = ( m - sd ) * w;
+        if ( G.m_bus )
+        {   // the floor: on its own bus, so that its level can be set by what the rest holds (FloorMatch)
+            gl += G.m_gainL * l;
+            gr += G.m_gainR * r;
+            continue;
+        }
         const float nearShare = 1.0f - G.m_far;
         nl += nearShare * G.m_gainL * l;
         nr += nearShare * G.m_gainR * r;
@@ -398,6 +412,8 @@ __global__ void renderKernel( DevGrain *__restrict__ grains, int highWater, cons
     out[n + i] = nr;
     out[2 * n + i] = fl;
     out[3 * n + i] = fr;
+    out[4 * n + i] = gl;
+    out[5 * n + i] = gr;
     __syncthreads();
     for ( int t = i; t < GrainsPerBlock; t += n )
     {
@@ -644,7 +660,7 @@ int GrainEngine::units( int gen ) const
     return m && gen >= 0 && gen < 2 ? m->m_nUnits[gen] : 0;
 }
 
-bool GrainEngine::render( const GrainRequest *requests, int count, int gen, int highWater, float *out )
+bool GrainEngine::render( const GrainRequest *requests, int count, int highWater, float *out )
 {
     const int n = m ? m->m_cfg.blockSize : 0;
     if ( !m )
@@ -653,8 +669,6 @@ bool GrainEngine::render( const GrainRequest *requests, int count, int gen, int 
     }
     Impl &d = *m;
     count = std::clamp( count, 0, d.m_cfg.maxRequests );
-    gen = std::clamp( gen, 0, 1 );
-    if ( d.m_nUnits[gen] <= 0 ) count = 0;
     highWater = std::clamp( highWater, 0, d.m_cfg.maxGrains );
     d.m_lastCount = count;
     cudaEventRecord( d.m_evStart, d.m_stream );
@@ -664,8 +678,8 @@ bool GrainEngine::render( const GrainRequest *requests, int count, int gen, int 
         cudaMemcpyAsync( d.m_dReq, d.m_hReq, sizeof( GrainRequest ) * count, cudaMemcpyHostToDevice, d.m_stream );
         for ( int phase = 0; phase < 2; ++phase )
             chooseKernel<<<count, SelectThreads, 0, d.m_stream>>>(
-                d.m_dReq, d.m_units[gen], d.m_nUnits[gen], d.m_clips[gen], gen, d.m_grains, d.m_streams,
-                d.m_cfg.maxStreams, d.m_dChoice, static_cast<float>( d.m_cfg.sampleRate ),
+                d.m_dReq, d.m_units[0], d.m_units[1], d.m_nUnits[0], d.m_nUnits[1], d.m_clips[0], d.m_clips[1],
+                d.m_grains, d.m_streams, d.m_cfg.maxStreams, d.m_dChoice, static_cast<float>( d.m_cfg.sampleRate ),
                 std::clamp( BlockBudget / count, LeastCap, SearchCap ), phase );
         cudaMemcpyAsync( d.m_hChoice, d.m_dChoice, sizeof( GrainChoice ) * count, cudaMemcpyDeviceToHost, d.m_stream );
     }

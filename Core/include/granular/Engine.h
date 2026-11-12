@@ -13,6 +13,13 @@
  * it may be chosen; its length, window, place and distance --, lets the GPU choose and render (Grains.h), sends the
  * far grains through the hall, adds the echo and the master.
  *
+ * The mix (12.11.2026, after Noctuary's and Empyrean's): the near plane gets a small reverb, the early reflections of
+ * a room and the long loop; the far plane's lows stand dry beside the hall (Far Low Cut), the rest is diffused, goes
+ * into the hall and steps aside for the near plane (Unmask). Under all of it the floor: the ground voice -- long,
+ * slow grains on the root in the octave from C2, on a bus of its own -- and a sine an octave under it, both set by
+ * FloorMatch to the bass and sub shares of Ultimae's and Polymorph's masters. Then bass mono and width, the image,
+ * the tonal balance, the master and the ceiling.
+ *
  * The corpus is loaded by a thread of its own when the palette changes and goes up into the generation no grain
  * reads; the voices move to it at the next grain. Offline, a block waits for a load that is under way, so a bounce
  * always hears the palette it asked for.
@@ -23,13 +30,16 @@
  */
 #pragma once
 
+#include "granular/Balance.h"
 #include "granular/ClusterBrain.h"
 #include "granular/Corpus.h"
 #include "granular/Dsp.h"
 #include "granular/Effects.h"
 #include "granular/Grains.h"
+#include "granular/Image.h"
 #include "granular/Limiter.h"
 #include "granular/Modulation.h"
+#include "granular/Morph.h"
 #include "granular/Params.h"
 #include "granular/Rate.h"
 #include "granular/Tuning.h"
@@ -50,7 +60,8 @@ namespace granular
 
 constexpr int MaxVoices = 24;              ///< voices (clouds) at once
 constexpr int DropStream = MaxVoices;      ///< the drops' stream on the GPU
-constexpr int Streams = MaxVoices + 1;     ///< streams the GPU remembers
+constexpr int GroundStream = MaxVoices + 1;   ///< the ground voices' streams (two: one fades as the next comes)
+constexpr int Streams = MaxVoices + 3;        ///< streams the GPU remembers
 
 /** @brief How an engine is laid out; fixed between prepare() and release(). */
 struct EngineConfig
@@ -64,6 +75,7 @@ struct EngineConfig
     int           m_loaderThreads = 4;                ///< clips decoded at once
     float         m_lookaheadMs = 10.0f;              ///< how far beyond two host blocks the worker renders ahead
     bool          m_realtimeGpuClass = true;          ///< raise the GPU scheduling class to REALTIME
+    bool          m_ceiling = true;                   ///< the true-peak limiter (off only to measure levels)
     std::uint64_t m_seed = 0x5EEDu;                   ///< the dice
 };
 
@@ -281,6 +293,24 @@ public:
      */
     float sourceValue( ModSourceE s ) const;
 
+    /**
+     * @brief Glides from the sound of the last block to the parameters and the matrix as they are set from now on
+     *        (12.11.2026, after Empyrean's beginMorph): the host calls this first and then sets the new sound. The
+     *        numbers move in their own domains (Morph.h), a choice changes at the middle, the old matrix fades out as
+     *        the new one fades in; a new corpus is faded in grain by grain over what is left of the glide.
+     * @param[in] seconds  the glide (0.05 at least)
+     */
+    void beginGlide( double seconds );
+    /** @return 0 .. 1 of the glide under way, 1 when none */
+    float glidePosition() const { return m_glideView.load( std::memory_order_relaxed ); }
+
+    /**
+     * @brief The floor's levels as FloorMatch sets them (for tests and the panel; read without a lock).
+     * @param[in] voice  0 the ground, 1 the sub
+     * @return dB against their level of one
+     */
+    float floorDb( int voice ) const { return m_floorMatch.levelDb( voice ); }
+
 private:
     /** @brief A note event from the audio thread. */
     struct Event
@@ -304,6 +334,7 @@ private:
         float  m_pan = 0.0f;         ///< where it stands
         std::int64_t m_anchor = -1;      ///< the timeline sample of its last chosen grain (its followers' anchor), -1 none
         std::uint32_t m_tmplHash = 0;    ///< its template's hash (a new chord makes it choose anew)
+        int           m_anchorGen = -1;   ///< the generation its anchor chose from
         std::uint32_t m_age = 0;         ///< when it began (for stealing the oldest)
     };
     /** @brief A grain's life, for freeing its slot. */
@@ -330,7 +361,10 @@ private:
     void stopVoice( int note, int source );
     void refreshTuning();
     void requestCorpus();
-    void scheduleVoice( int index, Voice &v, int n, double dt );
+    void scheduleVoice( int index, Voice &v, int n, double dt, bool ground = false );
+    void updateGround( double dt );
+    void renderSub( int n );
+    void mixDown( int n );
     void scheduleDrops( int n );
     void modulate( float dt );
     void resonate( float *const *bus, int n );
@@ -338,6 +372,7 @@ private:
     void freeLives( std::int64_t now );
     int  takeSlot();
     void buildChord();
+    int birthGen();
     void makeTemplate( int note, float chordShare, float *out ) const;
     /**
      * @brief A stamp for an event at a callback offset.
@@ -393,6 +428,20 @@ private:
     double                       m_dropUntil = 0.0; ///< samples to the next drop
     std::atomic<int>             m_rootView{ 48 };  ///< the conductor's root, for the panel
 
+    // the floor (12.11.2026)
+    std::array<Voice, 2> m_ground;              ///< the ground voices: the one sounding, the one fading
+    int                  m_groundNote = -1;     ///< the ground's note, -1 none
+    double               m_groundHeld = 0.0;    ///< seconds since the ground last moved
+    double               m_subPhase = 0.0;      ///< the sub's phase, 0 .. 1
+    double               m_subHz = 0.0;         ///< its frequency, glided (0: not yet)
+    float                m_subLevel = 0.0f;     ///< its envelope (the ground's)
+    float                m_groundPow = 0.0f;    ///< the ground bus's power, followed (its leveler)
+    float                m_groundGain = 0.0f;   ///< the leveler's gain at the last block's end
+    Svf                  m_groundLp[4];         ///< the ground's low pass: two stages, left and right
+    float                m_groundLpHz = 0.0f;   ///< its corner, glided
+    FloorMatch           m_floorMatch;          ///< sets the floor's two levels by what the rest holds
+    std::vector<float>   m_floorBuf[6];         ///< ground L R, sub L R, the floor out L R
+
     // grains
     std::vector<GrainRequest>                 m_requests;     ///< this block's births
     std::vector<GrainDot>                     m_born;         ///< and what they are, for the panel
@@ -430,7 +479,18 @@ private:
 
     // modulation
     Modulators                                    m_mods;                 ///< the sources
-    ModRow                                        m_rows[ModRows];        ///< the matrix
+    ModRow              m_rows[MorphRows];       ///< the matrix (a blend's may hold more than ModRows)
+    ModRow              m_fromRows[MorphRows];   ///< the matrix a glide leaves
+    std::atomic<double> m_glideAsk{ -1.0 };      ///< beginGlide's seconds, -1 none
+    std::atomic<float>  m_glideView{ 1.0f };     ///< the glide's position, for the panel
+    ParamValues         m_glideFrom;             ///< the sound a glide leaves (before the matrix)
+    ParamValues         m_base;                  ///< the last block's sound before the matrix
+    bool                m_baseValid = false;     ///< m_base holds a block's sound
+    float               m_glideT = 1.0f;         ///< 0 .. 1 of the glide, 1 none
+    float               m_glideRate = 0.0f;      ///< its share a second
+    int                 m_prevGen = -1;          ///< the corpus a fade leaves, -1 none
+    float               m_genFade = 1.0f;        ///< 0 .. 1 of the births that choose the new one
+    float               m_genFadeRate = 0.0f;    ///< its share a second
     mutable std::mutex                            m_modMutex;             ///< guards m_modPending and m_modText
     std::string                                   m_modPending;           ///< rows set, not taken yet
     std::string                                   m_modText;              ///< the rows in force, as text
@@ -471,8 +531,18 @@ private:
     // effects
     Reverb             m_hall;                 ///< the hall the far grains go into
     StereoDelay        m_echo;                 ///< the echo
+    Reverb             m_nearRev;              ///< the near plane's small reverb
+    EarlyRoom          m_early;                ///< the near plane's early reflections
+    LongLoop           m_loop;                 ///< the long loop
+    Diffuser           m_diffuser;             ///< the far plane's swell before the hall
+    Unmask             m_unmask;               ///< the hall stepping aside for the near plane
+    Svf                m_farLp[2];             ///< Far Low Cut's low pass, left and right
+    MidSide            m_midSide;              ///< bass mono and width
+    ImageMatch         m_image;                ///< the width per band
+    BalanceMatch       m_balance;              ///< the tonal balance
     TruePeakLimiter    m_limiter;              ///< the ceiling
-    std::vector<float> m_fx[6];                ///< near L R, far L R, echo L R
+    std::vector<float> m_fx[12];               ///< near L R, far L R, echo L R, dry near L R, far low L R, loop L R
+    float              m_prevLoopMix = 0.0f;   ///< the long loop's mix of the last block
     float              m_master = 1.0f;        ///< the master gain, glided
     float              m_dc[4] = {};           ///< the output's DC blocker: last in and out, left and right
 

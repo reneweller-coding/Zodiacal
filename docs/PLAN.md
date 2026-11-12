@@ -88,11 +88,91 @@ field recordings; and above all "noch sehr, sehr wenig Modulationen, weswegen al
   silent units stay in the list (UNIT_SILENT, never chosen) so that a place finds its unit by division
   (-19.9 against -19.7).
 
+## Phase 3 (12.11.2026, 0.3.0): bass, the family's mix, calm
+
+The user on the second listening examples: some are hectic (Rain River); Cloud Bowl still sounds chaotic, "mehr nach
+Musique Concrete als nach Ambient"; the dense textures could move more; and above all, everywhere the same: no bass.
+And whether Noctuary's and Empyrean's mixing and mastering were in -- foreground and background, a feedback channel,
+the halls. They were not: one hall (whose send cut everything under 150 Hz, with 12 % of the far grains dry), an
+echo, a DC blocker and the limiter. Measured on hoerprobe2 with the Balance's six bands: sub -26 .. -40 dB and bass
+-12 .. -20 dB of the whole, against -11.2 and -5.2 at the first quartile of Ultimae's and Polymorph's masters.
+
+- **The floor.** A ground voice: long grains (Ground Grains, 1.2 - 2.4 s, four overlapping) on the pitch class of the
+  lowest voice playing, in the octave from C2, chosen tonal, dark and with little freedom, read on slowly, near and
+  narrow, on a GPU bus of its own (OutChannels 6). It follows the lowest voice once it has stood four seconds, at once
+  when its pitch class leaves the chord; the old one fades as the new one comes. A leveler holds it (up in 30 ms, down
+  over 1.5 s: a struck bowl and its decay two octaves down differ by 20 dB, and FloorMatch, which follows over
+  seconds, had carried a quiet stretch's lift into the next loud grain -- Cloud Bowl rose 12 dB for seconds); a low
+  pass of 24 dB an octave at 1.6 times its fundamental keeps it in the bass (at 2.5 the bowls' partials filled the low
+  mids, and FloorMatch, which cannot raise a band's share with a voice that holds less of it than the aim, left the
+  ground silent). The octave move reaches three octaves down now (two left high clips an octave over the ground).
+  Under it the sub, Noctuary's Foundation: a sine (Sub Tone: towards a triangle) an octave down, two where that would
+  stand over 50 Hz (on the meters' 56 Hz edge a sub counts half as bass). Both set by FloorMatch (Floor 1, Noctuary's
+  aims -5.2 and -11.2 dB) or at their own levels (Ground, Sub). FloorMatch's meters see a pure tone in the bass at about
+  half its power, so a tonal floor stands a little over its aims: in the presets measured, -2.4 .. -3.7 dB of bass,
+  inside the references' range (-5.2 .. -2.4).
+- **The mix** (Noctuary's and Empyrean's modules, ImageMatch, BalanceMatch and FloorMatch copied from Noctuary's
+  canonical files): the near plane with a small reverb (Near Reverb, Near Decay) and the early reflections of a room
+  (Early); the echo from all the grains; the long loop (Loop, Time, Feedback, Tone, To Far -- the feedback channel,
+  in three presets of ten); the far plane's lows dry beside the hall (Far Low Cut, Empyrean's of 11.11.2026), the rest
+  diffused (Diffusion) into the hall, which steps aside for the near plane (Unmask); then bass mono and width, the image
+  and the tonal balance toward Ultimae's and Polymorph's masters (Image 1, Balance 1), the floor in between, the master,
+  the DC blocker and the ceiling. A new page "Mix" (Loop, Master); Near and Far on Space; Floor on Harmony.
+- **Calm**: the search's onset term, unused by the voices until now, keeps their grains off the attacks in the
+  recordings (strikes, clicks, plucks) -- 0.5 - 0.8 in the bank, 0.75 - 0.95 for the clouds, low for rain and pulses.
+- **The bank**: the Cloud is a surface now (30 - 90 grains a second of 0.8 - 2 s, coherence 0.55 - 0.8, variety
+  0.1 - 0.25, calm 0.75 - 0.95, few drops); Rain is showers (bursts 0.35 - 0.6, 4 - 10 drops a minute); Swarm and Burst
+  slower. Every modulation depth up by a third; Dust, Haze, Choir, Swarm and Cloud get a brightness sweep within a
+  minute (LFO 3), a near-far drift (Kuramoto) and a slow swell of the level (LFO 1 on Master, about 2 - 3 dB).
+- Measured against hoerprobe2 (90 s after 20 s): Cloud Bowl's events 39.5 -> 29.4 a minute, its chroma entropy
+  0.67 -> 0.38 (a clearer harmony), level sd 2.8 -> 5 dB; Haze Drone's level sd 0.8 -> 3.2 dB, brightness twice as
+  moving; sub and bass of every preset measured now inside or at the edge of the references' range.
+
+## Phase 4 (12.11.2026, 0.4.0): ten thousand presets, the map, the routes and the journeys
+
+The user: "deutlich mehr Presets (ca 10000) und ebenso wie bei Empyrean eine Preset Map und die Reisen durch die
+Presets".
+
+- **The bank**: 40 groups (the sixteen of before, pairs of a tonal corner and a field, the field palettes on their own,
+  Archives) x 32 archetypes (the sixteen of before and Ebb, Bloom, Shimmer, Murmur, Lattice, Veil, Cinder, Drift, Halo,
+  Loom, Canticle, Sediment, Aurora, Monolith, Mist, Lull) x 8 moods (as it is, Deep, Far, Slow, Bright, Looping, Night,
+  Wide; a word before the name) = 10,240 presets. The first 256 are the old bank value for value; a mood is drawn by
+  dice of its own after the archetype. Presets.inc writes only what differs from the defaults (15 MB). The preset menu
+  has a submenu per group and in it one per mood (the group written "Group/Mood").
+- **Morph** (Morph.h, after Empyrean's): numbers in their own domains, choices at the middle, the corpus (palette,
+  clips, draw) as one from the heavier side, the matrix as weighted rows (up to 64, MorphRows; the engine's matrix holds
+  as many).
+- **The glide** (Engine::beginGlide): the host calls it and then sets the new sound; the engine moves from the last
+  block's sound to the parameters as set, the old matrix fading out as the new fades in. A new corpus fades in grain by
+  grain over what is left of the glide (at least 1.5 s): every request names its generation (GrainRequest::m_gen, the
+  choose kernel reads both), a birth chooses the new one with the fade's share, a follower stays in its anchor's corpus
+  while that is still played. Static renders are bit for bit what they were.
+- **The map** (PresetMap.h, Tools/presets/make_map.py): every preset a point, across dark to bright (the centroid),
+  up still to moving (the change of the spectrum over a quarter of a second, a second and three), half rank and half
+  value, a light repulsion (k-d tree). Until the bank is measured the axes are guessed from the parameters. A cursor
+  plays the Gaussian blend of the six presets round it (MapBlender), its width the radius in the spacing there.
+- **Routes** (Route.h, from Empyrean): fifteen walks over the map by preset name (Dawn, Dusk, Round the Map, the
+  shores, Stillness, Restless, Spiral In, and a tour of every mood); travel, hold and radius per point; a pace.
+- **Journeys** (Journey.h, from Empyrean; Tools/presets/make_journeys.py): for every group a Journey (twelve faces of
+  it, chained by nearest neighbours, 6 - 12 min each, glides of 1 - 2.5) and a Night (the twelve stillest of its Night
+  and Slow moods, 10 - 18 min, glides of 2 - 4), and six whole nights across families of groups: 86 journeys.
+- **The panel**: a Map page (the points coloured by mood, wheel zoom, right drag, the cursor, the six round it, the
+  route; play the map, radius, glide, the routes, their pace) and a Journeys page (the list with their lengths, the
+  steps, play and stop); both take the picture's place, their tabs above them. The processor walks routes, blends and
+  journeys ten times a second on the message thread (a blend at most four times a second) and saves the map's settings.
+- **Measuring the bank**: zodi_render --measure-bank writes per preset [loudest 3 s LUFS, centroid, moving, share under
+  141 Hz, under 56 Hz], the ceiling off (a limited peak would read quieter than the level scales), both channels'
+  power (the first night's measure took the mono sum and read the mono bass double: Cloud Bowl 78 % under 141 Hz against
+  51 %). work/bank10k/run.py: three renderers at below-normal priority and GPU class, resumable, GPU_PAUSE.txt honoured.
+  About 15 s a preset each: some 14 hours for the bank. Then make_presets.py --levels, make_map.py, make_journeys.py.
+- pluginval: a switch the host had set to 0.9 kept that value through a state (JUCE stores it raw; the state's "on"
+  made no change); setStateInformation now tells the host every value again, on its parameter's grid.
+
 ## Open
 
 - Listening (the user): the archetypes, the palettes, the Drops, the Haze at 100,000 grains a second.
 - The bank's levels as played (zodi_render --measure-bank, then make_presets.py --levels).
-- Next phases to discuss: modulation (the family's matrix), user presets and the browser (Frame's PresetBrowser),
+- Next phases to discuss: user presets and the browser (Frame's PresetBrowser),
   own recordings as a corpus (a folder of WAV/FLAC), descriptor targets drawn from a picture or a recording (Find by
   sound), morph between presets, the family jam, Quest, the manual, a release.
 - Clips are loaded whole; a large palette is trimmed to the card's budget (768 MB per generation). Excerpts per clip

@@ -11,6 +11,9 @@
 #include "granular/Loudness.h"
 #include "granular/Modulation.h"
 #include "granular/Presets.h"
+#include "granular/Journey.h"
+#include "granular/PresetMap.h"
+#include "granular/Route.h"
 
 #include <cmath>
 #include <cstdio>
@@ -198,7 +201,7 @@ void testGpu()
     r.m_template[4] = 1.0f;
     r.m_harmony = 1.0f;
     r.m_shift = 0.0f;
-    gpu.render( &r, 1, 0, 1, out.data() );
+    gpu.render( &r, 1, 1, out.data() );
     check( gpu.choices()[0].m_clip == 1 && std::fabs( gpu.choices()[0].m_semis ) < 0.01f, "E wanted, E chosen as it is" );
 
     // 2. C# wanted, up to 5 semitones: E down a minor third (3) beats A up a major third (4)
@@ -206,7 +209,7 @@ void testGpu()
     r.m_template[1] = 1.0f;
     r.m_harmony = 1.0f;
     r.m_shift = 5.0f;
-    gpu.render( &r, 1, 0, 2, out.data() );
+    gpu.render( &r, 1, 2, out.data() );
     check( gpu.choices()[0].m_clip == 1 && std::fabs( gpu.choices()[0].m_semis + 3.0f ) < 0.01f,
            "C# wanted: E moved down three semitones (" + std::to_string( gpu.choices()[0].m_clip ) + ", " +
                std::to_string( gpu.choices()[0].m_semis ) + ")" );
@@ -216,7 +219,7 @@ void testGpu()
     r.m_noise = 1.0f;
     r.m_focus = 1.0f;
     r.m_bright = 0.9f;
-    gpu.render( &r, 1, 0, 3, out.data() );
+    gpu.render( &r, 1, 3, out.data() );
     check( gpu.choices()[0].m_clip == 2, "noise wanted, noise chosen" );
 
     // 4. a grain starts on its sample and stays inside its length
@@ -226,7 +229,7 @@ void testGpu()
     r.m_harmony = 1.0f;
     r.m_onsetSample = 40;
     r.m_length = 300.0f;
-    gpu.render( &r, 1, 0, 1, out.data() );
+    gpu.render( &r, 1, 1, out.data() );
     float before = 0.0f, after = 0.0f;
     for ( int i = 0; i < 40; ++i ) before += std::fabs( out[static_cast<size_t>( i )] );
     for ( int i = 41; i < cfg.blockSize; ++i ) after += std::fabs( out[static_cast<size_t>( i )] );
@@ -234,7 +237,7 @@ void testGpu()
     double tail = 0.0;
     for ( int b = 0; b < 4; ++b )
     {
-        gpu.render( nullptr, 0, 0, 1, out.data() );
+        gpu.render( nullptr, 0, 1, out.data() );
         if ( b >= 2 )
             for ( float x : out ) tail += std::fabs( x );
     }
@@ -256,8 +259,8 @@ void testGpu()
             q.m_gainL = q.m_gainR = 1e-3f;
             rs.push_back( q );
         }
-        big.render( rs.data(), 2048, 0, 262144, out.data() );
-        for ( int k = 0; k < 20; ++k ) big.render( nullptr, 0, 0, 262144, out.data() );
+        big.render( rs.data(), 2048, 262144, out.data() );
+        for ( int k = 0; k < 20; ++k ) big.render( nullptr, 0, 262144, out.data() );
         bool finite = true;
         for ( float x : out ) finite = finite && std::isfinite( x );
         check( finite, "262,144 slots rendered (" + std::to_string( big.lastGpuMs() ) + " ms per block)" );
@@ -447,6 +450,120 @@ void testModulation()
                std::to_string( shares[1] ) + " of the power)" );
 }
 
+/**
+ * @brief The share of a signal's power under a frequency (two 12 dB low passes in a row).
+ * @param[in] x     the signal
+ * @param[in] hz    the corner
+ * @param[in] rate  the sample rate
+ * @return the share, 0 .. 1
+ */
+double shareUnder( const std::vector<float> &x, float hz, double rate )
+{
+    Svf a, b;
+    a.setQ( hz, 0.5412f, static_cast<float>( rate ) );
+    b.setQ( hz, 1.3066f, static_cast<float>( rate ) );
+    double low = 0.0, all = 0.0;
+    for ( float v : x )
+    {
+        const float y = b.lp( a.lp( v ) );
+        low += static_cast<double>( y ) * y;
+        all += static_cast<double>( v ) * v;
+    }
+    return all > 0.0 ? low / all : 0.0;
+}
+
+/** @brief The floor (12.11.2026): a chord up high gets its bass, on the lowest voice's pitch class. */
+void testFloor()
+{
+    double shares[2], ground = 0.0;
+    for ( int pass = 0; pass < 2; ++pass )
+    {
+        auto         e = std::make_unique<Engine>();
+        EngineConfig cfg;
+        cfg.m_realtimeGpuClass = false;
+        cfg.m_maxGrains = 65536;
+        cfg.m_corpusBytes = 16u << 20;
+        e->setParam( ParamIdE::AUTO, 0.0f );
+        e->setParam( ParamIdE::DROPS, 0.0f );
+        e->setParam( ParamIdE::ATTACK, 0.2f );
+        e->setParam( ParamIdE::SCALE, 0.0f );
+        e->setParam( ParamIdE::BALANCE, 0.0f );
+        e->setParam( ParamIdE::FLOOR, pass == 0 ? 0.0f : 1.0f );
+        e->setParam( ParamIdE::GROUND, 0.0f );
+        e->setParam( ParamIdE::SUB, 0.0f );
+        if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( testCorpus() ) ) )
+        {
+            check( false, "an engine for the floor" );
+            return;
+        }
+        e->noteOn( 72, 0.8f, 0 );   // C5 and G5: the ground on C2 (65.4 Hz)
+        e->noteOn( 79, 0.8f, 0 );
+        std::vector<float> L, R;
+        run( *e, 12.0, L, R );
+        L.erase( L.begin(), L.begin() + 6 * 48000 );   // FloorMatch listens over seconds
+        shares[pass] = shareUnder( L, 141.0f, DefaultSampleRate );
+        if ( pass == 1 ) ground = powerAt( L, 65.406, DefaultSampleRate );
+    }
+    // FloorMatch's meters (two Butterworth stages at each edge) see a pure tone in the bass at about half its power, so
+    // a floor of pure tones over a rest without any stands higher than its aims (-5.2 and -11.2 dB of the whole)
+    check( shares[0] < 0.02 && shares[1] > 0.2 && shares[1] < 0.85,
+           "the floor puts a bass under a high chord (under 141 Hz: " + std::to_string( shares[0] ) + " -> " +
+               std::to_string( shares[1] ) + " of the power)" );
+    check( ground > 0.02,
+           "on the lowest voice's pitch class (65.4 Hz: " + std::to_string( ground ) + " of the power)" );
+}
+
+/** @brief A glide (12.11.2026): the sound moves from one setting to the next over its time, not at once. */
+void testGlide()
+{
+    auto         e = std::make_unique<Engine>();
+    EngineConfig cfg;
+    cfg.m_realtimeGpuClass = false;
+    cfg.m_maxGrains = 65536;
+    cfg.m_corpusBytes = 16u << 20;
+    e->setParam( ParamIdE::AUTO, 0.0f );
+    e->setParam( ParamIdE::DROPS, 0.0f );
+    e->setParam( ParamIdE::DENSITY, 20.0f );
+    e->setModText( "" );
+    if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( testCorpus() ) ) )
+    {
+        check( false, "an engine for the glide" );
+        return;
+    }
+    e->noteOn( 57, 0.8f, 0 );
+    std::vector<float> L, R;
+    run( *e, 0.5, L, R );
+    e->beginGlide( 2.0 );
+    e->setParam( ParamIdE::DENSITY, 2000.0f );
+    const float before = paramFromNorm( ParamIdE::DENSITY, e->playedNorm( ParamIdE::DENSITY ) );
+    run( *e, 1.0, L, R );
+    const float middle = paramFromNorm( ParamIdE::DENSITY, e->playedNorm( ParamIdE::DENSITY ) );
+    run( *e, 1.5, L, R );
+    const float after = paramFromNorm( ParamIdE::DENSITY, e->playedNorm( ParamIdE::DENSITY ) );
+    check( before < 25.0f && middle > 60.0f && middle < 1500.0f && after > 1990.0f,
+           "a glide moves Density over its time (" + std::to_string( before ) + ", " + std::to_string( middle ) + ", " +
+               std::to_string( after ) + ")" );
+    // the map: on a preset's own point the blend is that preset
+    MapBlender    blender;
+    MorphState    s;
+    MapNeighbours around;
+    float         x, y;
+    presetMapPosition( 42, x, y );
+    blender.blend( x, y, 0.3f, s, &around );
+    ParamValues v;
+    presetValues( 42, v );
+    check( around.m_count > 0 && around.m_index[0] == 42 && around.m_weight[0] > 0.9f &&
+               std::fabs( s.m_values[ParamIdE::DENSITY] - v[ParamIdE::DENSITY] ) < 0.05f * v[ParamIdE::DENSITY],
+           "on a preset's point the map plays that preset (" + std::to_string( around.m_weight[0] ) + ")" );
+    Journey j;
+    check( numBuiltinJourneys() > 40 && j.parse( builtinJourneyText( 0 ) ) && !j.m_steps.empty() &&
+               findPreset( j.m_steps[0].m_preset ) >= 0,
+           "the journeys read and name presets of the bank (" + std::to_string( numBuiltinJourneys() ) + ")" );
+    Route route;
+    check( numRoutePresets() > 5 && route.parse( routePreset( 0 ).m_points ) && route.count() > 2,
+           "the routes read (" + std::to_string( numRoutePresets() ) + ")" );
+}
+
 /** @brief The instrument on the library, where it is installed. */
 void testLibrary()
 {
@@ -492,6 +609,8 @@ int main()
     testGpu();
     testEngine();
     testModulation();
+    testFloor();
+    testGlide();
     testLibrary();
     std::printf( g_failed ? "\n%d checks failed\n" : "\nall checks passed\n", g_failed );
     return g_failed;

@@ -56,9 +56,13 @@ ZodiacalProcessor::ZodiacalProcessor()
     for ( int i = 0; i < granular::NumParams; ++i )
         m_raw[static_cast<size_t>( i )] = m_state.getRawParameterValue( granular::paramDesc( static_cast<ParamIdE>( i ) ).m_key );
     setCurrentProgram( 0 );
+    startTimerHz( 10 );
 }
 
-ZodiacalProcessor::~ZodiacalProcessor() = default;
+ZodiacalProcessor::~ZodiacalProcessor()
+{
+    stopTimer();
+}
 
 void ZodiacalProcessor::prepareToPlay( double sampleRate, int samplesPerBlock )
 {
@@ -165,6 +169,11 @@ void ZodiacalProcessor::getStateInformation( juce::MemoryBlock &dest )
     auto tree = m_state.copyState();
     tree.setProperty( "program", m_program, nullptr );
     tree.setProperty( "mod", modText(), nullptr );
+    tree.setProperty( "map",
+                      juce::String( m_map.m_on ? 1 : 0 ) + " " + juce::String( m_map.m_x ) + " " +
+                          juce::String( m_map.m_y ) + " " + juce::String( m_map.m_radius ) + " " +
+                          juce::String( m_map.m_glide ),
+                      nullptr );
     if ( auto xml = tree.createXml() ) copyXmlToBinary( *xml, dest );
 }
 
@@ -176,7 +185,23 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
             auto tree = juce::ValueTree::fromXml( *xml );
             m_program = std::clamp( static_cast<int>( tree.getProperty( "program", 0 ) ), 0, getNumPrograms() - 1 );
             m_state.replaceState( tree );
+            // Every value told to the host again, on its parameter's grid: a switch the host had set to 0.9 (on) keeps
+            // that 0.9 as its value, stays on through the state, so JUCE sees no change, and the host would keep its 0.9
+            // (pluginval, 12.11.2026: Autoplay).
+            for ( auto *p : getParameters() )
+                if ( auto *rp = dynamic_cast<juce::RangedAudioParameter *>( p ) )
+                    rp->setValueNotifyingHost( rp->convertTo0to1( rp->convertFrom0to1( rp->getValue() ) ) );
             setModText( tree.getProperty( "mod", juce::String() ).toString() );
+            const auto map =
+                juce::StringArray::fromTokens( tree.getProperty( "map", juce::String() ).toString(), " ", "" );
+            if ( map.size() == 5 )
+            {   // the map's settings; its cursor plays only when moved again (the state holds the sound already)
+                m_map.m_on = map[0].getIntValue() != 0;
+                m_map.m_x = std::clamp( map[1].getFloatValue(), 0.0f, 1.0f );
+                m_map.m_y = std::clamp( map[2].getFloatValue(), 0.0f, 1.0f );
+                m_map.m_radius = std::clamp( map[3].getFloatValue(), 0.1f, 4.0f );
+                m_map.m_glide = std::clamp( map[4].getFloatValue(), 0.2f, 30.0f );
+            }
         }
 }
 
@@ -189,6 +214,116 @@ std::string ZodiacalProcessor::engineError() const
 {
     const std::lock_guard<std::mutex> lock( m_errorLock );
     return m_error;
+}
+
+void ZodiacalProcessor::applySound( const granular::MorphState &s, double seconds )
+{
+    m_engine.beginGlide( seconds );
+    for ( int i = 0; i < granular::NumParams; ++i )
+    {
+        auto *p = m_state.getParameter( granular::paramDesc( static_cast<ParamIdE>( i ) ).m_key );
+        if ( p == nullptr ) continue;
+        const float to = p->convertTo0to1( s.m_values.m_v[i] );
+        if ( std::fabs( to - p->getValue() ) > 1e-6f ) p->setValueNotifyingHost( to );
+    }
+    setModText( s.modText() );
+}
+
+void ZodiacalProcessor::glideToPreset( int index, double seconds )
+{
+    if ( index < 0 || index >= granular::numPresets() ) return;
+    m_program = index;
+    applySound( m_blender.state( index ), seconds );
+}
+
+void ZodiacalProcessor::setMapOn( bool on )
+{
+    if ( on && !m_map.m_on ) stopJourney();
+    m_map.m_on = on;
+    m_mapMoved = on;
+    if ( !on ) stopRoute();
+}
+
+void ZodiacalProcessor::setMapCursor( float x, float y )
+{
+    m_map.m_x = std::clamp( x, 0.0f, 1.0f );
+    m_map.m_y = std::clamp( y, 0.0f, 1.0f );
+    m_mapMoved = true;
+}
+
+void ZodiacalProcessor::setMapRadius( float radius )
+{
+    m_map.m_radius = std::clamp( radius, 0.1f, 4.0f );
+    m_mapMoved = true;
+}
+
+void ZodiacalProcessor::setMapGlide( float seconds )
+{
+    m_map.m_glide = std::clamp( seconds, 0.2f, 30.0f );
+}
+
+void ZodiacalProcessor::startRoute( int index, bool loop )
+{
+    if ( index < 0 || index >= granular::numRoutePresets() ||
+         !m_route.parse( granular::routePreset( index ).m_points ) )
+        return;
+    setMapOn( true );
+    m_routeIndex = index;
+    m_route.start( m_map.m_x, m_map.m_y, m_map.m_radius, loop );
+}
+
+void ZodiacalProcessor::stopRoute()
+{
+    m_route.stop();
+}
+
+void ZodiacalProcessor::startJourney( int index )
+{
+    if ( index < 0 || index >= granular::numBuiltinJourneys() ) return;
+    granular::Journey j;
+    if ( !j.parse( granular::builtinJourneyText( index ) ) || j.m_steps.empty() ) return;
+    setMapOn( false );
+    m_journeyIndex = index;
+    m_journey.start( j, static_cast<std::uint64_t>( juce::Time::currentTimeMillis() ) );
+}
+
+void ZodiacalProcessor::stopJourney()
+{
+    m_journey.stop();
+}
+
+void ZodiacalProcessor::timerCallback()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const double dt = m_lastTick > 0.0 ? std::min( 1.0, ( now - m_lastTick ) * 0.001 ) : 0.0;
+    m_lastTick = now;
+    // the route moves the cursor
+    if ( m_route.running() )
+    {
+        float x = m_map.m_x, y = m_map.m_y, r = m_map.m_radius;
+        m_route.update( static_cast<float>( dt ) * m_routeSpeed, x, y, r );
+        if ( x != m_map.m_x || y != m_map.m_y || r != m_map.m_radius )
+        {
+            m_map.m_x = x;
+            m_map.m_y = y;
+            m_map.m_radius = r;
+            m_mapMoved = true;
+        }
+    }
+    // the cursor's blend, at most four times a second: each a glide from where the sound is
+    if ( m_map.m_on && m_mapMoved && now - m_lastBlend >= 250.0 )
+    {
+        granular::MorphState s;
+        m_blender.blend( m_map.m_x, m_map.m_y, m_map.m_radius, s, &m_around );
+        applySound( s, m_map.m_glide );
+        m_program = m_around.m_count > 0 ? m_around.m_index[0] : m_program;
+        m_mapMoved = false;
+        m_lastBlend = now;
+    }
+    // the journey's steps
+    granular::JourneyStep step;
+    double                fade = 0.0;
+    if ( m_journey.advance( dt, step, fade ) ) glideToPreset( granular::findPreset( step.m_preset ), fade );
 }
 
 /**

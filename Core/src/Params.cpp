@@ -161,7 +161,7 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::ECHO, "echo", "Echo", "Space", 0.f, 1.f, 0.15f, 1.f, "" ),
     F( P::ECHO_TIME, "echo_time", "Echo Time", "Space", 0.05f, 2.f, 0.6f, 0.5f, "s" ),
     F( P::ECHO_FEEDBACK, "echo_feedback", "Echo Feedback", "Space", 0.f, 0.95f, 0.5f, 1.f, "" ),
-    F( P::MASTER, "master", "Master", "Space", -24.f, 12.f, 0.f, 1.f, "dB" ),
+    F( P::MASTER, "master", "Master", "Master", -24.f, 12.f, 0.f, 1.f, "dB" ),
 
     F( P::RESONANCE, "resonance", "Resonance", "Resonance", 0.f, 1.f, 0.f, 1.f, "" ),
     F( P::RING, "ring", "Ring", "Resonance", 0.f, 1.f, 0.5f, 1.f, "" ),
@@ -185,6 +185,29 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::CHAOS_PERIOD, "chaos_period", "Chaos Period", "Chaos", 10.f, 600.f, 120.f, 0.5f, "s" ),
     F( P::COUPLING, "coupling", "Coupling", "Chaos", 0.f, 1.f, 0.3f, 1.f, "" ),
     F( P::CHORD_FADE, "chord_fade", "Chord Fade", "Chaos", 0.5f, 30.f, 8.f, 0.5f, "s" ),
+
+    F( P::FLOOR, "floor", "Floor", "Floor", 0.f, 1.f, 1.f, 1.f, "" ),
+    F( P::GROUND, "ground", "Ground", "Floor", 0.f, 1.f, 0.5f, 1.f, "" ),
+    F( P::GROUND_LENGTH, "ground_length", "Ground Grains", "Floor", 0.3f, 4.f, 1.6f, 0.5f, "s" ),
+    F( P::SUB, "sub", "Sub", "Floor", 0.f, 1.f, 0.3f, 1.f, "" ),
+    F( P::SUB_TONE, "sub_tone", "Sub Tone", "Floor", 0.f, 1.f, 0.15f, 1.f, "" ),
+
+    F( P::NEAR_MIX, "near_mix", "Near Reverb", "Near", 0.f, 1.f, 0.12f, 1.f, "" ),
+    F( P::NEAR_DECAY, "near_decay", "Near Decay", "Near", 0.2f, 8.f, 1.5f, 0.5f, "s" ),
+    F( P::EARLY, "early", "Early", "Near", 0.f, 1.f, 0.15f, 1.f, "" ),
+    F( P::FAR_LOWCUT, "far_lowcut", "Far Low Cut", "Far", 20.f, 500.f, 160.f, 0.5f, "Hz" ),
+    F( P::DIFFUSE, "diffuse", "Diffusion", "Far", 0.f, 1.f, 0.5f, 1.f, "" ),
+    F( P::UNMASK, "unmask", "Unmask", "Far", 0.f, 1.f, 0.3f, 1.f, "" ),
+    F( P::LOOP_MIX, "loop_mix", "Loop", "Loop", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::LOOP_TIME, "loop_time", "Loop Time", "Loop", 4.f, 16.f, 10.f, 1.f, "s" ),
+    F( P::LOOP_FEEDBACK, "loop_feedback", "Loop Feedback", "Loop", 0.f, 0.98f, 0.85f, 1.f, "" ),
+    F( P::LOOP_TONE, "loop_tone", "Loop Tone", "Loop", 300.f, 12000.f, 3500.f, 0.3f, "Hz" ),
+    F( P::LOOP_TO_FAR, "loop_to_far", "Loop To Far", "Loop", 0.f, 1.f, 0.4f, 1.f, "" ),
+    F( P::BASS_MONO, "bass_mono", "Bass Mono", "Master", 40.f, 300.f, 120.f, 0.5f, "Hz" ),
+    F( P::STEREO_WIDTH, "stereo_width", "Width", "Master", 0.f, 2.f, 1.1f, 1.f, "" ),
+    F( P::IMAGE, "image", "Image", "Master", 0.f, 1.f, 1.f, 1.f, "" ),
+    F( P::BALANCE, "balance", "Balance", "Master", 0.f, 1.f, 1.f, 1.f, "" ),
+    F( P::CALM, "calm", "Calm", "Selection", 0.f, 1.f, 0.6f, 1.f, "" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

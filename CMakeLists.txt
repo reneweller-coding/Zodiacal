@@ -13,7 +13,7 @@
 #
 # Built with CUDA 13.4 for the RTX 5090 (Blackwell, sm_120), as Empyrean. Windows only for now.
 cmake_minimum_required(VERSION 3.30)
-project(Zodiacal VERSION 0.2.0 LANGUAGES C CXX CUDA)
+project(Zodiacal VERSION 0.4.0 LANGUAGES C CXX CUDA)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Family.cmake)
 
@@ -54,6 +54,12 @@ add_library(GranularCore STATIC
     Core/src/Limiter.cpp
     Core/src/Loudness.cpp
     Core/src/Modulation.cpp
+    Core/src/Balance.cpp
+    Core/src/Image.cpp
+    Core/src/Morph.cpp
+    Core/src/PresetMap.cpp
+    Core/src/Route.cpp
+    Core/src/Journeys.cpp
     Core/src/Engine.cpp)
 target_include_directories(GranularCore PUBLIC Core/include PRIVATE ThirdParty/dr_libs)
 target_compile_definitions(GranularCore PRIVATE $<$<COMPILE_LANGUAGE:CXX>:_WIN32_WINNT=0x0A00 UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS>)

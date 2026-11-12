@@ -30,6 +30,17 @@ constexpr int    DotsKept = 8192;          ///< grains the panel can be shown
 constexpr int    DotsPerBlock = 256;       ///< grains of one block the panel is told about at most
 constexpr float  HallPreDelayMs = 25.0f;   ///< the hall's pre-delay
 constexpr float  FarDry = 0.12f;           ///< how much of the far grains is heard dry, beside the hall
+constexpr float  GroundLevel = 1.0f;       ///< the ground voice at full envelope (one voice against a chord's)
+constexpr float  GroundOverlap = 4.0f;     ///< the ground's grains overlapping at once
+constexpr int    GroundLow = 36;           ///< the ground's octave begins at C2
+constexpr double GroundHold = 4.0;         ///< seconds the ground stays before it follows the lowest voice
+constexpr float  SubShare = 0.45f;         ///< the sub's level at one (Noctuary's Foundation)
+constexpr double SubHighest = 50.0;        ///< the sub stays under this (the floor's sub band ends at 56 Hz)
+constexpr float  GroundRms = 0.15f;        ///< the ground's level at one, after its leveler
+constexpr float GroundMaxGain = 100.0f;   ///< and the most the leveler lifts it (40 dB: a bright clip two octaves down)
+constexpr float GroundCorner = 1.6f;      ///< the ground's low pass, times its fundamental
+constexpr float LoopDrive = 0.2f;         ///< the long loop's saturation
+constexpr double CorpusFade = 1.5;        ///< seconds a new corpus fades in at least (a glide's rest when longer)
 
 /**
  * @brief Denormals off while it lives (flush to zero, denormals are zero): the hall's and the echo's tails decay
@@ -195,6 +206,35 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_hall.setMode( 2 );
     m_hall.setSendLowcut( 150.0f );
     m_echo.prepare( config.m_sampleRate );
+    m_nearRev.prepare( config.m_sampleRate );
+    m_early.prepare( config.m_sampleRate );
+    m_loop.prepare( config.m_sampleRate );
+    m_diffuser.prepare( config.m_sampleRate );
+    m_unmask.prepare( config.m_sampleRate );
+    m_farLp[0].reset();
+    m_farLp[1].reset();
+    m_midSide.prepare( config.m_sampleRate );
+    m_prevLoopMix = 0.0f;
+    {   // the master's aims: Noctuary's (ultimae+polymorph, Family/tools/mix_audit.py, corrected 11.11.2026)
+        static const float ImageLo[ImageMatch::Bands] = { -14.9f, -6.1f, -4.2f, -5.6f, -7.9f };
+        static const float ImageHi[ImageMatch::Bands] = { -5.7f, -2.3f, -1.3f, -2.1f, -2.7f };
+        m_image.prepare( config.m_sampleRate );
+        m_image.setRanges( ImageLo, ImageHi );
+        static const float BalanceLo[BalanceMatch::Bands] = { -11.2f, -5.2f, -10.0f, -14.0f, -21.2f, -30.2f };
+        static const float BalanceHi[BalanceMatch::Bands] = { -4.6f, -2.4f, -5.6f, -9.3f, -14.9f, -19.5f };
+        m_balance.prepare( config.m_sampleRate );
+        m_balance.setRanges( BalanceLo, BalanceHi );
+        // the floor at the first quartile of those masters' bass band and sub (-5.2 and -11.2 dB of the whole)
+        m_floorMatch.prepare( config.m_sampleRate );
+        m_floorMatch.setAims( -5.2f, -11.2f );
+    }
+    for ( auto &b : m_floorBuf ) b.assign( static_cast<size_t>( n ), 0.0f );
+    for ( auto &gv : m_ground ) gv = Voice{};
+    m_groundNote = -1;
+    m_groundHeld = 0.0;
+    m_subPhase = m_subHz = 0.0;
+    m_subLevel = m_groundPow = m_groundGain = m_groundLpHz = 0.0f;
+    for ( auto &f : m_groundLp ) f.reset();
     m_limiter.prepare( config.m_sampleRate );
     m_limiter.set( -1.0f, 120.0f );
     m_master = dbToGain( m_cur[ParamIdE::MASTER] );
@@ -497,6 +537,7 @@ void Engine::requestCorpus()
         m_wantSeed = seed;
         if ( !m_loadingKey.empty() && m_loadingKey != key ) m_progress.m_cancel.store( true );
     }
+    if ( m_prevGen >= 0 ) m_genFadeRate = std::max( m_genFadeRate, 2.0f );
     m_loadCv.notify_all();
 }
 
@@ -859,16 +900,20 @@ void Engine::pushRequest( const GrainRequest &r, int gen, int voice, float pan, 
  * @param[in,out] v      the voice
  * @param[in]     n      samples in the block
  * @param[in]     dt     seconds in the block
+ * @param[in]     ground  a ground voice: long, dark, tonal grains chosen with little freedom, read on slowly, near and
+ *                        narrow, on the floor's bus (12.11.2026)
  */
-void Engine::scheduleVoice( int index, Voice &v, int n, double dt )
+void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground )
 {
     const ParamValues &p = m_cur;
     const float        fdt = static_cast<float>( dt );
-    // the envelope: linear rise, exponential fall (-60 dB over Release)
+    // the envelope: linear rise, exponential fall (-60 dB over Release); the ground's slower, it carries
+    const float attack = ground ? std::max( p[ParamIdE::ATTACK], 2.0f ) : p[ParamIdE::ATTACK];
+    const float release = ground ? std::max( p[ParamIdE::RELEASE], 4.0f ) : p[ParamIdE::RELEASE];
     if ( v.m_releasing )
-        v.m_env *= std::exp( -6.9f * fdt / std::max( p[ParamIdE::RELEASE], 0.01f ) );
+        v.m_env *= std::exp( -6.9f * fdt / std::max( release, 0.01f ) );
     else
-        v.m_env = std::min( 1.0f, v.m_env + fdt / std::max( p[ParamIdE::ATTACK], 0.005f ) );
+        v.m_env = std::min( 1.0f, v.m_env + fdt / std::max( attack, 0.005f ) );
     if ( v.m_releasing && v.m_env < 0.001f )
     {
         v.m_note = -1;
@@ -884,14 +929,15 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt )
     const float centsOff = swarm * 40.0f * sw[2];
     const float densFactor = std::exp( swarm * 0.7f * sw[3] );
 
-    const float density = p[ParamIdE::DENSITY] * densFactor * std::max( v.m_env, 0.05f );
-    const float length = p[ParamIdE::LENGTH];
-    const float overlap = std::max( 1.0f, p[ParamIdE::DENSITY] * densFactor * length );
+    const float length = ground ? p[ParamIdE::GROUND_LENGTH] : p[ParamIdE::LENGTH];
+    const float density =
+        ground ? GroundOverlap / length : p[ParamIdE::DENSITY] * densFactor * std::max( v.m_env, 0.05f );
+    const float overlap = ground ? GroundOverlap : std::max( 1.0f, p[ParamIdE::DENSITY] * densFactor * length );
     const float velGain = 1.0f - p[ParamIdE::VELOCITY] + p[ParamIdE::VELOCITY] * v.m_vel;
-    const float level = VoiceLevel * velGain * std::sqrt( v.m_env ) / std::sqrt( overlap );
+    const float level = ( ground ? GroundLevel : VoiceLevel * velGain ) * std::sqrt( v.m_env ) / std::sqrt( overlap );
 
     float tmpl[12];
-    makeTemplate( v.m_note, p[ParamIdE::CHORD], tmpl );
+    makeTemplate( v.m_note, ground ? 0.15f : p[ParamIdE::CHORD], tmpl );
     std::uint32_t h = 2166136261u;
     for ( float t : tmpl ) h = ( h ^ static_cast<std::uint32_t>( std::lround( t * 64.0f ) ) ) * 16777619u;
     const bool newChord = h != v.m_tmplHash;
@@ -901,7 +947,6 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt )
     const float branch = 0.9f * p[ParamIdE::BURST];
     const float base = density * ( 1.0f - branch );
     const float fs = static_cast<float>( m_cfg.m_sampleRate );
-    const int   gen = m_currentGen.load( std::memory_order_relaxed );
     const float tune = centsOf( v.m_note );
     const std::int64_t blockStart = m_renderPos.load( std::memory_order_relaxed );
     double             t = v.m_untilNext;
@@ -922,8 +967,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt )
         r.m_shift = p[ParamIdE::SHIFT];
         r.m_bright = std::clamp( p[ParamIdE::BRIGHT] + brightOff + 0.05f * m_rng.bipolar(), 0.0f, 1.0f );
         r.m_noise = p[ParamIdE::NOISE];
-        r.m_onset = 0.0f;
-        r.m_onsetWeight = 0.0f;
+        r.m_onset = 0.0f;   // Calm (12.11.2026): a strike's first moment is chosen less the calmer the voice
+        r.m_onsetWeight = 2.0f * p[ParamIdE::CALM];
         r.m_focus = p[ParamIdE::FOCUS];
         const float variety = p[ParamIdE::VARIETY];
         r.m_temperature = 0.005f + 0.25f * variety * variety;
@@ -956,7 +1001,44 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt )
         // a follower reads on from its voice's anchor; the first grain and the first after a new chord choose
         if ( v.m_anchor >= 0 && !( newChord && births == 1 ) && m_rng.uniform() < p[ParamIdE::COHERENCE] )
             r.m_flags |= REQ_FOLLOW;
-        pushRequest( r, gen, index, pan, r.m_centre, len, gain );
+        // a follower reads on in its anchor's corpus while that is still played; a choice takes the fade's
+        const bool anchorLive =
+            v.m_anchorGen >= 0 &&
+            ( v.m_anchorGen == m_currentGen.load( std::memory_order_relaxed ) || v.m_anchorGen == m_prevGen );
+        if ( ( r.m_flags & REQ_FOLLOW ) && !anchorLive ) r.m_flags &= ~REQ_FOLLOW;
+        if ( ground )
+        {   // one octave, dark and tonal, chosen with little freedom, read on slowly, near and narrow
+            r.m_centre = static_cast<float>( v.m_note );
+            r.m_harmony = std::max( p[ParamIdE::HARMONY], 0.85f );
+            r.m_shift = std::max( p[ParamIdE::SHIFT], 3.0f );
+            r.m_bright = std::clamp( 0.15f + 0.3f * p[ParamIdE::BRIGHT] + 0.5f * brightOff, 0.0f, 1.0f );
+            r.m_noise = 0.0f;
+            r.m_focus = 0.6f;
+            r.m_onsetWeight = 2.0f;
+            r.m_temperature = 0.01f;
+            r.m_cents = tune + 0.3f * centsOff + 3.0f * g;
+            r.m_length = std::max( 16.0f, length * std::exp( 0.15f * m_rng.bipolar() ) * fs );
+            const float gp = std::clamp( 0.2f * m_rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
+            const float gt = ( gp + 1.0f ) * 0.78539816f;
+            r.m_gainL = std::cos( gt ) * 1.41421356f * gain;
+            r.m_gainR = std::sin( gt ) * 1.41421356f * gain;
+            r.m_far = 0.0f;
+            r.m_shape = 0.0f;
+            r.m_flat = 0.4f;
+            r.m_sourceWidth = 0.3f;
+            r.m_spray = 0.02f;
+            r.m_flags = REQ_OCTAVE;
+            if ( v.m_anchor >= 0 && !( newChord && births == 1 ) && m_rng.uniform() < 0.95f ) r.m_flags |= REQ_FOLLOW;
+            r.m_bus = 1;
+            if ( ( r.m_flags & REQ_FOLLOW ) && !anchorLive ) r.m_flags &= ~REQ_FOLLOW;
+            r.m_gen = ( r.m_flags & REQ_FOLLOW ) ? v.m_anchorGen : birthGen();
+            pushRequest( r, r.m_gen, index, gp, r.m_centre, r.m_length / fs, gain );
+        }
+        else
+        {
+            r.m_gen = ( r.m_flags & REQ_FOLLOW ) ? v.m_anchorGen : birthGen();
+            pushRequest( r, r.m_gen, index, pan, r.m_centre, len, gain );
+        }
         // the next birth: Poisson to an even pulse, lifted by the burst's excitation
         v.m_excite += branch / BurstTau;
         const float rateNow = std::max( 1e-3f, base + v.m_excite );
@@ -973,12 +1055,13 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt )
         {
             m_requests[i].m_flags |= REQ_ANCHOR;
             v.m_anchor = blockStart + m_requests[i].m_onsetSample;
+            v.m_anchorGen = m_requests[i].m_gen;
             break;
         }
     for ( size_t i = firstRequest; i < m_requests.size(); ++i )
         if ( m_requests[i].m_flags & REQ_FOLLOW )
-            m_requests[i].m_scan =
-                static_cast<float>( blockStart + m_requests[i].m_onsetSample - v.m_anchor ) / fs * p[ParamIdE::SCAN];
+            m_requests[i].m_scan = static_cast<float>( blockStart + m_requests[i].m_onsetSample - v.m_anchor ) / fs *
+                                   p[ParamIdE::SCAN] * ( ground ? 0.5f : 1.0f );
     if ( births == 0 ) v.m_excite *= std::exp( -fdt / BurstTau );
 }
 
@@ -1037,7 +1120,24 @@ void Engine::scheduleDrops( int n )
     r.m_onsetSample = onset;
     r.m_seed = static_cast<std::uint32_t>( m_rng.next() );
     r.m_flags = REQ_OCTAVE;
-    pushRequest( r, m_currentGen.load( std::memory_order_relaxed ), DropStream, pan, r.m_centre, len, gain );
+    r.m_gen = birthGen();
+    pushRequest( r, r.m_gen, DropStream, pan, r.m_centre, len, gain );
+}
+
+void Engine::beginGlide( double seconds )
+{
+    m_glideAsk.store( std::max( 0.05, seconds ), std::memory_order_release );
+}
+
+/**
+ * @brief The generation a birth chooses from: the new corpus with the fade's share, else the one it leaves.
+ * @return the generation
+ */
+int Engine::birthGen()
+{
+    const int cur = m_currentGen.load( std::memory_order_relaxed );
+    if ( m_prevGen >= 0 && m_rng.uniform() >= m_genFade ) return m_prevGen;
+    return cur;
 }
 
 void Engine::setModText( const std::string &text )
@@ -1077,7 +1177,8 @@ void Engine::modulate( float dt )
         std::unique_lock<std::mutex> lock( m_modMutex, std::try_to_lock );
         if ( lock.owns_lock() )
         {
-            modRowsFromText( m_modPending, m_rows, ModRows );
+            for ( auto &r : m_rows ) r = ModRow{};
+            modRowsFromText( m_modPending, m_rows, MorphRows );
             m_modDirty.store( false, std::memory_order_relaxed );
         }
     }
@@ -1121,10 +1222,16 @@ void Engine::modulate( float dt )
         m_sourceView[s].store( m_mods.value( static_cast<ModSourceE>( s ) ), std::memory_order_relaxed );
 
     // the matrix: depth times the source (times the via, 0 .. 1) on the target's normalised axis
-    float norm[NumParams];
-    bool  moved[NumParams] = {};
-    for ( const ModRow &r : m_rows )
+    // (during a glide the matrix it leaves fades out as the new one fades in)
+    float       norm[NumParams];
+    bool        moved[NumParams] = {};
+    const float wNew = m_glideT < 1.0f ? morphCurve( m_glideT ) : 1.0f;
+    for ( int k = 0; k < 2 * MorphRows; ++k )
     {
+        const bool old = k >= MorphRows;
+        if ( old && wNew >= 1.0f ) break;
+        ModRow r = old ? m_fromRows[k - MorphRows] : m_rows[k];
+        r.m_depth *= old ? 1.0f - wNew : wNew;
         if ( r.m_source == ModSourceE::OFF || r.m_target < 0 || r.m_target >= NumParams || r.m_depth == 0.0f ) continue;
         const ParamIdE id = static_cast<ParamIdE>( r.m_target );
         if ( !moved[r.m_target] )
@@ -1146,6 +1253,288 @@ void Engine::modulate( float dt )
         if ( moved[i] ) m_cur.m_v[i] = clampParam( id, paramFromNorm( id, norm[i] ) );
         m_played[i].store( paramToNorm( id, m_cur.m_v[i] ), std::memory_order_relaxed );
     }
+}
+
+/**
+ * @brief The ground (12.11.2026): a voice of long grains on the pitch class of the lowest voice playing, in the octave
+ *        from C2 -- what a bass player would hold. It follows the lowest voice once it has stood GroundHold seconds,
+ *        at once when its own pitch class has left the chord; the old ground fades over its release as the new one
+ *        comes in. Nothing playing, it lets go.
+ * @param[in] dt  seconds in the block
+ */
+void Engine::updateGround( double dt )
+{
+    m_groundHeld += dt;
+    int  lowest = -1;
+    bool any = false;
+    for ( const auto &v : m_voices )
+        if ( v.m_note >= 0 )
+        {
+            any = true;
+            if ( !v.m_releasing && ( lowest < 0 || v.m_note < lowest ) ) lowest = v.m_note;
+        }
+    int want = m_groundNote;
+    if ( !any )
+        want = -1;
+    else if ( lowest >= 0 )
+    {
+        const int  candidate = GroundLow + ( ( lowest % 12 ) + 12 ) % 12;
+        const bool gone = m_groundNote < 0 || m_chord[( ( m_groundNote % 12 ) + 12 ) % 12] < 0.3f;
+        if ( candidate != m_groundNote && ( gone || m_groundHeld >= GroundHold ) ) want = candidate;
+    }
+    if ( want == m_groundNote ) return;
+    for ( auto &g : m_ground )
+        if ( g.m_note >= 0 ) g.m_releasing = true;
+    m_groundNote = want;
+    m_groundHeld = 0.0;
+    if ( want < 0 ) return;
+    // the slot that is free, else the quieter
+    Voice &v = m_ground[0].m_note < 0                                            ? m_ground[0]
+               : m_ground[1].m_note < 0 || m_ground[1].m_env < m_ground[0].m_env ? m_ground[1]
+                                                                                 : m_ground[0];
+    v = Voice{};
+    v.m_note = want;
+    v.m_source = 2;
+    v.m_age = ++m_voiceClock;
+    v.m_untilNext = m_rng.uniform() * m_cfg.m_gpuBlock;
+    for ( float &w : v.m_walk ) w = m_rng.bipolar();
+}
+
+/**
+ * @brief The sub (12.11.2026, Noctuary's Foundation): a sine an octave under the ground (two over 50 Hz), Sub Tone
+ *        towards a triangle, gliding to a new ground over about a second; its level is the ground voices' envelope.
+ *        Writes m_floorBuf[2] and [3] at a level of one (SubShare).
+ * @param[in] n  samples in the block
+ */
+void Engine::renderSub( int n )
+{
+    float env = 0.0f;
+    for ( const auto &g : m_ground )
+        if ( g.m_note >= 0 ) env = std::max( env, g.m_env );
+    float *L = m_floorBuf[2].data(), *R = m_floorBuf[3].data();
+    if ( env <= 0.0f && m_subLevel < 1e-5f )
+    {
+        m_subLevel = 0.0f;
+        std::fill_n( L, n, 0.0f );
+        std::fill_n( R, n, 0.0f );
+        return;
+    }
+    const double fs = m_cfg.m_sampleRate;
+    if ( m_groundNote >= 0 )
+    {
+        // an octave under the ground, two where that stands over 50 Hz: the floor's meters part sub and bass at
+        // 56 Hz, and a sub on the edge counted half as bass (the test chord's floor came out 70 % instead of 38 %)
+        double want = 0.5 * scaleFrequency( m_scale, m_groundNote, 60 + m_rootPc, 440.0 );
+        if ( want > SubHighest ) want *= 0.5;
+        if ( m_subHz <= 0.0 ) m_subHz = want;
+        m_subHz *= std::pow( want / m_subHz, 1.0 - std::exp( -static_cast<double>( n ) / fs ) );
+    }
+    if ( m_subHz <= 0.0 ) m_subHz = 40.0;
+    const float  tone = m_cur[ParamIdE::SUB_TONE];
+    const float  l0 = m_subLevel, dl = ( env - l0 ) / static_cast<float>( n );
+    const double inc = m_subHz / fs;
+    for ( int i = 0; i < n; ++i )
+    {
+        m_subPhase += inc;
+        if ( m_subPhase >= 1.0 ) m_subPhase -= 1.0;
+        const float s = static_cast<float>( std::sin( 6.283185307179586 * m_subPhase ) );
+        const float t = 4.0f * std::fabs( static_cast<float>( m_subPhase ) - 0.5f ) - 1.0f;
+        const float y = SubShare * ( l0 + dl * static_cast<float>( i + 1 ) ) * ( ( 1.0f - tone ) * s + tone * t );
+        L[i] = y;
+        R[i] = y;
+    }
+    m_subLevel = env;
+}
+
+/**
+ * @brief The mix of a block (12.11.2026, after Noctuary's and Empyrean's). The near plane: the grains, the echo, the
+ *        long loop, a small reverb and the early reflections of a room. The far plane: its lows dry (Far Low Cut), the
+ *        rest diffused into the hall, which steps aside for the near plane band by band (Unmask). Then bass mono and
+ *        width, the image, the floor (FloorMatch: the ground and the sub by what the rest holds), the tonal balance,
+ *        the master, a DC blocker and the ceiling. Leaves the output in m_fx[0] and m_fx[1].
+ * @param[in] n  samples in the block
+ */
+void Engine::mixDown( int n )
+{
+    const float  fs = static_cast<float>( m_cfg.m_sampleRate );
+    const float *gpu = m_gpuOut.data();
+    float       *nl = m_fx[0].data(), *nr = m_fx[1].data(), *fl = m_fx[2].data(), *fr = m_fx[3].data();
+    float       *el = m_fx[4].data(), *er = m_fx[5].data(), *dl = m_fx[6].data(), *dr = m_fx[7].data();
+    float       *lowL = m_fx[8].data(), *lowR = m_fx[9].data(), *gl = m_fx[10].data(), *gr = m_fx[11].data();
+    for ( int i = 0; i < n; ++i )
+    {
+        nl[i] = dl[i] = gpu[i];
+        nr[i] = dr[i] = gpu[n + i];
+        fl[i] = gpu[2 * n + i];
+        fr[i] = gpu[3 * n + i];
+        gl[i] = dl[i] + fl[i];   // all the grains, for the echo and the loop
+        gr[i] = dr[i] + fr[i];
+    }
+    // The far plane's lows stand dry beside the hall (Empyrean's Far Low Cut, 11.11.2026): a hall of many seconds
+    // makes mud of the bass, and a grain's fundamental loses nothing by standing dry. Until 12.11.2026 the hall's send
+    // cut everything under 150 Hz and only 12 % of the far grains were heard dry -- the bass of every far grain was lost.
+    const float fc = m_cur[ParamIdE::FAR_LOWCUT];
+    if ( fc > 21.0f )
+    {
+        m_farLp[0].setQ( fc, 0.7071f, fs );
+        m_farLp[1].copyCoefficients( m_farLp[0] );
+        for ( int i = 0; i < n; ++i )
+        {
+            lowL[i] = m_farLp[0].lp( fl[i] );
+            lowR[i] = m_farLp[1].lp( fr[i] );
+            fl[i] -= lowL[i];
+            fr[i] -= lowR[i];
+        }
+    }
+    else
+    {
+        std::fill_n( lowL, n, 0.0f );
+        std::fill_n( lowR, n, 0.0f );
+    }
+    // the echo, from all the grains
+    const float echoTime = m_cur[ParamIdE::ECHO_TIME];
+    m_echo.set( echoTime, echoTime * 1.333f, m_cur[ParamIdE::ECHO_FEEDBACK], 0.35f, 0.4f, 0.2f );
+    m_echo.process( gl, gr, el, er, n );
+    // the long loop (Noctuary's and Empyrean's, Rich's way): seconds of delay going round, onto the near plane and
+    // partly into the far one
+    float       loopL[256], loopR[256];
+    const float ml = m_cur[ParamIdE::LOOP_MIX], toFar = m_cur[ParamIdE::LOOP_TO_FAR];
+    if ( ml > 0.0f || m_prevLoopMix > 0.0f )
+    {
+        m_loop.set( m_cur[ParamIdE::LOOP_TIME], m_cur[ParamIdE::LOOP_FEEDBACK], m_cur[ParamIdE::LOOP_TONE], LoopDrive );
+        m_loop.process( gl, gr, loopL, loopR, n );
+        for ( int i = 0; i < n; ++i )
+        {
+            const float m =
+                m_prevLoopMix + ( ml - m_prevLoopMix ) * static_cast<float>( i + 1 ) / static_cast<float>( n );
+            nl[i] += m * loopL[i];
+            nr[i] += m * loopR[i];
+            fl[i] += m * toFar * loopL[i];
+            fr[i] += m * toFar * loopR[i];
+        }
+    }
+    m_prevLoopMix = ml;
+    // the near plane's room: a small reverb, the early reflections from the dry grains
+    m_nearRev.setSpace( 0.3f, 20000.0f, 80.0f );
+    m_nearRev.set( 0.6f, m_cur[ParamIdE::NEAR_DECAY], 0.5f, 5.0f, false, m_cur[ParamIdE::NEAR_MIX] );
+    m_nearRev.process( nl, nr, n );
+    m_early.setRoom( 14.0f, 0.4f, 1.0f );
+    m_early.setSource( 0.0f, 0.3f + 0.6f * m_cur[ParamIdE::DISTANCE] );
+    m_early.setLevel( m_cur[ParamIdE::EARLY] );
+    m_early.process( dl, dr, nl, nr, n );
+    // the far plane: the hall's send, the swell, the hall, and the hall stepping aside for the near plane
+    const float send = m_cur[ParamIdE::HALL_SEND];
+    float       hallL[256], hallR[256];
+    for ( int i = 0; i < n; ++i )
+    {
+        hallL[i] = fl[i] + send * dl[i];
+        hallR[i] = fr[i] + send * dr[i];
+    }
+    m_diffuser.set( m_cur[ParamIdE::DIFFUSE] );
+    m_diffuser.process( hallL, hallR, n );
+    m_hall.set( m_cur[ParamIdE::HALL_SIZE], m_cur[ParamIdE::HALL_DECAY], m_cur[ParamIdE::HALL_DAMP], HallPreDelayMs,
+                false, 1.0f );
+    m_hall.setSpace( 0.4f, 9000.0f, 60.0f );
+    m_hall.process( hallL, hallR, n );
+    m_unmask.set( m_cur[ParamIdE::UNMASK], 0.3f, 0.5f );
+    m_unmask.process( nl, nr, hallL, hallR, n );
+    const float echo = m_cur[ParamIdE::ECHO];
+    for ( int i = 0; i < n; ++i )
+    {
+        nl[i] += hallL[i] + FarDry * fl[i] + lowL[i] + echo * el[i];
+        nr[i] += hallR[i] + FarDry * fr[i] + lowR[i] + echo * er[i];
+    }
+    // the master: bass mono and width, the image
+    m_midSide.set( m_cur[ParamIdE::BASS_MONO], 0.0f, m_cur[ParamIdE::STEREO_WIDTH] );
+    m_midSide.process( nl, nr, n );
+    m_image.set( m_cur[ParamIdE::IMAGE] );
+    m_image.process( nl, nr, n );
+    // The floor: the ground and the sub at their own levels, and by Floor as FloorMatch sets them from the rest.
+    {
+        float *gL = m_floorBuf[0].data(), *gR = m_floorBuf[1].data(), *sL = m_floorBuf[2].data(),
+              *sR = m_floorBuf[3].data(), *oL = m_floorBuf[4].data(), *oR = m_floorBuf[5].data();
+        // The ground's leveler: its grains differ by the place they read (a strike, a decay two octaves down), and
+        // FloorMatch, which follows over seconds, would carry a quiet stretch's lift into the next loud grain (Cloud
+        // Bowl rose 12 dB for seconds at a time). Up within 30 ms, down over 1.5 s, to GroundRms times the envelope.
+        {
+            // and its low pass (24 dB an octave at 1.6 times its fundamental): a struck bowl two octaves down keeps
+            // its upper partials, and they filled the low mids instead of the bass (Cloud Bowl: low mids over the
+            // references' range, bass under it)
+            if ( m_groundNote >= 0 )
+            {
+                const float want =
+                    GroundCorner * static_cast<float>( scaleFrequency( m_scale, m_groundNote, 60 + m_rootPc, 440.0 ) );
+                m_groundLpHz = m_groundLpHz <= 0.0f ? want : m_groundLpHz + 0.05f * ( want - m_groundLpHz );
+                m_groundLp[0].setQ( m_groundLpHz, 0.5412f, fs );
+                m_groundLp[2].setQ( m_groundLpHz, 1.3066f, fs );
+                m_groundLp[1].copyCoefficients( m_groundLp[0] );
+                m_groundLp[3].copyCoefficients( m_groundLp[2] );
+            }
+            double pw = 0.0;
+            for ( int i = 0; i < n; ++i )
+            {
+                gL[i] = m_groundLp[2].lp( m_groundLp[0].lp( gpu[4 * n + i] ) );
+                gR[i] = m_groundLp[3].lp( m_groundLp[1].lp( gpu[5 * n + i] ) );
+                pw += 0.5 * ( static_cast<double>( gL[i] ) * gL[i] + static_cast<double>( gR[i] ) * gR[i] );
+            }
+            const float p = static_cast<float>( pw / n );
+            const float tau = p > m_groundPow ? 0.03f : 1.5f;
+            m_groundPow += ( 1.0f - std::exp( -static_cast<float>( n ) / ( tau * fs ) ) ) * ( p - m_groundPow );
+            float env = 0.0f;
+            for ( const auto &gv : m_ground )
+                if ( gv.m_note >= 0 ) env = std::max( env, gv.m_env );
+            const float g1 = m_groundPow > 1e-12f
+                                 ? std::min( GroundMaxGain, GroundRms * std::sqrt( env ) / std::sqrt( m_groundPow ) )
+                                 : 0.0f;
+            const float a = m_groundGain, da = ( g1 - a ) / static_cast<float>( n );
+            m_groundGain = g1;
+            for ( int i = 0; i < n; ++i )
+            {
+                const float k = a + da * static_cast<float>( i + 1 );
+                gL[i] *= k;
+                gR[i] *= k;
+            }
+        }
+        renderSub( n );
+        const float floor = m_cur[ParamIdE::FLOOR], keep = 1.0f - floor;
+        const float ground = m_cur[ParamIdE::GROUND], sub = m_cur[ParamIdE::SUB];
+        if ( floor > 0.0f )
+            m_floorMatch.process( nl, nr, gL, gR, sL, sR, oL, oR, n );
+        else
+        {
+            std::fill_n( oL, n, 0.0f );
+            std::fill_n( oR, n, 0.0f );
+        }
+        for ( int i = 0; i < n; ++i )
+        {
+            nl[i] += keep * ( ground * gL[i] + sub * sL[i] ) + floor * oL[i];
+            nr[i] += keep * ( ground * gR[i] + sub * sR[i] ) + floor * oR[i];
+        }
+    }
+    // the tonal balance, on everything with the floor in it
+    m_balance.set( m_cur[ParamIdE::BALANCE] );
+    m_balance.process( nl, nr, n );
+    const float target = dbToGain( m_cur[ParamIdE::MASTER] );
+    const float step = ( target - m_master ) / static_cast<float>( n );
+    for ( int i = 0; i < n; ++i )
+    {
+        m_master += step;
+        nl[i] *= m_master;
+        nr[i] *= m_master;
+    }
+    // a DC blocker (5 Hz) before the ceiling: whatever offset the grains and the hall still make
+    const float dcPole = 1.0f - 6.2831853f * 5.0f / fs;
+    for ( int i = 0; i < n; ++i )
+    {
+        const float l = nl[i], r = nr[i];
+        m_dc[2] = l - m_dc[0] + dcPole * m_dc[2];
+        m_dc[3] = r - m_dc[1] + dcPole * m_dc[3];
+        m_dc[0] = l;
+        m_dc[1] = r;
+        nl[i] = m_dc[2];
+        nr[i] = m_dc[3];
+    }
+    if ( m_cfg.m_ceiling ) m_limiter.process( nl, nr, n );
 }
 
 /**
@@ -1258,6 +1647,32 @@ void Engine::renderBlock()
     const double       dt = n / fs;
     const std::int64_t now = m_renderPos.load( std::memory_order_relaxed );
     for ( int i = 0; i < NumParams; ++i ) m_cur.m_v[i] = m_params[i].load( std::memory_order_relaxed );
+    // A glide (12.11.2026): from the last block's sound to the parameters as they are set now. Its matrix is the one in
+    // force before the new one is taken (modulate takes it), merged with the old one where a glide was under way.
+    if ( const double g = m_glideAsk.exchange( -1.0, std::memory_order_acq_rel ); g > 0.0 )
+    {
+        m_glideFrom = m_baseValid ? m_base : m_cur;
+        ModRow    merged[MorphRows];
+        const int count = m_glideT < 1.0f ? blendRows( m_fromRows, MorphRows, m_rows, MorphRows, morphCurve( m_glideT ),
+                                                       merged, MorphRows )
+                                          : blendRows( m_rows, MorphRows, nullptr, 0, 0.0f, merged, MorphRows );
+        for ( int k = 0; k < MorphRows; ++k ) m_fromRows[k] = k < count ? merged[k] : ModRow{};
+        m_glideT = 0.0f;
+        m_glideRate = static_cast<float>( 1.0 / g );
+    }
+    if ( m_glideT < 1.0f )
+    {
+        const float c = morphCurve( m_glideT );
+        for ( int i = 0; i < NumParams; ++i )
+        {
+            const auto id = static_cast<ParamIdE>( i );
+            if ( !isCorpusParam( id ) ) m_cur.m_v[i] = morphValue( id, m_glideFrom.m_v[i], m_cur.m_v[i], c );
+        }
+        m_glideT = std::min( 1.0f, m_glideT + static_cast<float>( dt ) * m_glideRate );
+    }
+    m_glideView.store( m_glideT, std::memory_order_relaxed );
+    m_base = m_cur;
+    m_baseValid = true;
     modulate( static_cast<float>( dt ) );
 
     // 0. A panic: everything off at once.
@@ -1276,6 +1691,21 @@ void Engine::renderBlock()
         m_genLive[1].store( 0 );
         m_hall.clear();
         m_echo.clear();
+        m_glideT = 1.0f;
+        m_prevGen = -1;
+        m_genFade = 1.0f;
+        m_nearRev.clear();
+        m_early.clear();
+        m_loop.clear();
+        m_diffuser.reset();
+        m_unmask.reset();
+        m_farLp[0].reset();
+        m_farLp[1].reset();
+        m_floorMatch.reset();
+        for ( auto &g : m_ground ) g = Voice{};
+        m_groundNote = -1;
+        m_subLevel = m_groundPow = m_groundGain = 0.0f;
+        for ( auto &f : m_groundLp ) f.reset();
         std::fill( std::begin( m_dc ), std::end( m_dc ), 0.0f );
         for ( auto &voice : m_res )
             for ( auto &r : voice ) r = Resonator{};
@@ -1300,7 +1730,27 @@ void Engine::renderBlock()
             Sleep( 1 );
         }
     }
-    if ( const int ready = m_readyGen.exchange( -1 ); ready >= 0 ) m_currentGen.store( ready );
+    if ( const int ready = m_readyGen.exchange( -1 ); ready >= 0 )
+    {
+        const int old = m_currentGen.load();
+        m_currentGen.store( ready );
+        if ( old >= 0 && old != ready )
+        {   // the grains move over one by one: each birth chooses the new corpus with the fade's share
+            m_prevGen = old;
+            m_genFade = 0.0f;
+            const double rest = m_glideT < 1.0f ? ( 1.0 - m_glideT ) / std::max( m_glideRate, 1e-6f ) : 0.0;
+            m_genFadeRate = static_cast<float>( 1.0 / std::max( CorpusFade, rest ) );
+        }
+    }
+    if ( m_prevGen >= 0 )
+    {
+        m_genFade += static_cast<float>( dt ) * m_genFadeRate;
+        if ( m_genFade >= 1.0f )
+        {
+            m_prevGen = -1;
+            m_genFade = 1.0f;
+        }
+    }
     freeLives( now );
 
     // 2. Notes, tuning, the conductor.
@@ -1348,10 +1798,25 @@ void Engine::renderBlock()
         }
     }
     if ( haveCorpus ) scheduleDrops( n );
+    updateGround( dt );
+    for ( int k = 0; k < 2; ++k )
+    {
+        Voice &g = m_ground[static_cast<size_t>( k )];
+        if ( g.m_note < 0 ) continue;
+        if ( haveCorpus && m_cur[ParamIdE::GROUND] + m_cur[ParamIdE::FLOOR] > 0.0f )
+            scheduleVoice( GroundStream + k, g, n, dt, true );
+        else
+        {   // no corpus, or the ground off: its envelope still runs, so the sub fades with it
+            if ( g.m_releasing )
+                g.m_env *= std::exp( -6.9f * static_cast<float>( dt ) / 4.0f );
+            else
+                g.m_env = std::min( 1.0f, g.m_env + static_cast<float>( dt ) / 2.0f );
+            if ( g.m_releasing && g.m_env < 0.001f ) g.m_note = -1;
+        }
+    }
 
     // 4. The GPU.
-    const int gen = std::max( 0, m_currentGen.load() );
-    if ( !m_gpu.render( m_requests.data(), static_cast<int>( m_requests.size() ), gen, m_highWater, m_gpuOut.data() ) )
+    if ( !m_gpu.render( m_requests.data(), static_cast<int>( m_requests.size() ), m_highWater, m_gpuOut.data() ) )
         std::fill( m_gpuOut.begin(), m_gpuOut.end(), 0.0f );
     m_gpuMs.store( 0.98f * m_gpuMs.load( std::memory_order_relaxed ) + 0.02f * m_gpu.lastGpuMs(), std::memory_order_relaxed );
     m_birthRate.store( 0.995f * m_birthRate.load( std::memory_order_relaxed ) +
@@ -1393,59 +1858,9 @@ void Engine::renderBlock()
         resonate( bus, n );
     }
 
-    // 5. The space: the far grains into the hall, the echo, the master.
-    float *nl = m_fx[0].data(), *nr = m_fx[1].data(), *fl = m_fx[2].data(), *fr = m_fx[3].data(),
-          *el = m_fx[4].data(), *er = m_fx[5].data();
-    const float send = m_cur[ParamIdE::HALL_SEND];
-    for ( int i = 0; i < n; ++i )
-    {
-        nl[i] = m_gpuOut[static_cast<size_t>( i )];
-        nr[i] = m_gpuOut[static_cast<size_t>( n + i )];
-        fl[i] = m_gpuOut[static_cast<size_t>( 2 * n + i )] + send * nl[i];
-        fr[i] = m_gpuOut[static_cast<size_t>( 3 * n + i )] + send * nr[i];
-    }
-    float dryFarL[256], dryFarR[256];
-    for ( int i = 0; i < n; ++i )
-    {
-        dryFarL[i] = m_gpuOut[static_cast<size_t>( 2 * n + i )];
-        dryFarR[i] = m_gpuOut[static_cast<size_t>( 3 * n + i )];
-    }
-    m_hall.set( m_cur[ParamIdE::HALL_SIZE], m_cur[ParamIdE::HALL_DECAY], m_cur[ParamIdE::HALL_DAMP], HallPreDelayMs,
-                false, 1.0f );
-    m_hall.setSpace( 0.4f, 9000.0f, 60.0f );
-    m_hall.process( fl, fr, n );
-    const float echoTime = m_cur[ParamIdE::ECHO_TIME];
-    m_echo.set( echoTime, echoTime * 1.333f, m_cur[ParamIdE::ECHO_FEEDBACK], 0.35f, 0.4f, 0.2f );
-    for ( int i = 0; i < n; ++i )
-    {
-        el[i] = nl[i] + dryFarL[i];
-        er[i] = nr[i] + dryFarR[i];
-    }
-    float wetL[256], wetR[256];
-    m_echo.process( el, er, wetL, wetR, n );
-    const float echo = m_cur[ParamIdE::ECHO];
-    const float target = dbToGain( m_cur[ParamIdE::MASTER] );
-    const float step = ( target - m_master ) / n;
-    float       outL[256], outR[256];
-    for ( int i = 0; i < n; ++i )
-    {
-        m_master += step;
-        outL[i] = ( nl[i] + FarDry * dryFarL[i] + fl[i] + echo * wetL[i] ) * m_master;
-        outR[i] = ( nr[i] + FarDry * dryFarR[i] + fr[i] + echo * wetR[i] ) * m_master;
-    }
-    // a DC blocker (5 Hz) before the ceiling: whatever offset the grains and the hall still make
-    const float dcPole = 1.0f - 6.2831853f * 5.0f / static_cast<float>( fs );
-    for ( int i = 0; i < n; ++i )
-    {
-        const float l = outL[i], r = outR[i];
-        m_dc[2] = l - m_dc[0] + dcPole * m_dc[2];
-        m_dc[3] = r - m_dc[1] + dcPole * m_dc[3];
-        m_dc[0] = l;
-        m_dc[1] = r;
-        outL[i] = m_dc[2];
-        outR[i] = m_dc[3];
-    }
-    m_limiter.process( outL, outR, n );
+    // 5. The mix: the planes, the space, the floor, the master (mixDown).
+    mixDown( n );
+    const float *outL = m_fx[0].data(), *outR = m_fx[1].data();
     {   // what the instrument hears of itself, for the Loudness and Heard Brightness sources
         const float a = 1.0f - std::exp( -6.2831853f * 2000.0f / static_cast<float>( fs ) );
         double      all = 0.0, high = 0.0;

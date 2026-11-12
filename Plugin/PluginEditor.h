@@ -138,6 +138,11 @@ private:
     void showPage( int index );
     /** @brief Fills the bank's menu, grouped. */
     void fillBank();
+    /**
+     * @param[in] index  a page
+     * @return whether it takes the picture's place too (the map, the journeys)
+     */
+    bool isBigPage( int index ) const;
 
     ZodiacalProcessor                       &m_proc;          ///< the processor
     frame::LookAndFeel                       m_look;          ///< the family's look in Zodiacal's colours

@@ -80,40 +80,65 @@ enum class ParamIdE : int
     ROOT,    ///< its root
 
     // Space
-    DISTANCE,       ///< how much of every grain stands far (into the hall) rather than near
-    HALL_SIZE,      ///< the hall's size
-    HALL_DECAY,     ///< seconds to -60 dB
-    HALL_DAMP,      ///< the hall's damping of the highs
-    HALL_SEND,      ///< how much of the near grains also feed the hall
-    ECHO,           ///< the echo's level
-    ECHO_TIME,      ///< seconds between echoes
-    ECHO_FEEDBACK,  ///< how long the echoes go on
-    MASTER,         ///< the output's level, dB
+    DISTANCE,        ///< how much of every grain stands far (into the hall) rather than near
+    HALL_SIZE,       ///< the hall's size
+    HALL_DECAY,      ///< seconds to -60 dB
+    HALL_DAMP,       ///< the hall's damping of the highs
+    HALL_SEND,       ///< how much of the near grains also feed the hall
+    ECHO,            ///< the echo's level
+    ECHO_TIME,       ///< seconds between echoes
+    ECHO_FEEDBACK,   ///< how long the echoes go on
+    MASTER,          ///< the output's level, dB
 
     // Resonance: the grains through resonators on the chord sounding (noise turns tonal and moves with the harmony)
     RESONANCE,   ///< how much of the grains is heard through the resonators
     RING,        ///< how narrow they are, how long they ring
 
     // Modulators (Modulation.h)
-    LFO1_SHAPE,   ///< LFO 1's shape (LfoShapeNames)
-    LFO1_RATE,    ///< its rate, Hz
-    LFO2_SHAPE,   ///< LFO 2's shape
-    LFO2_RATE,    ///< its rate
-    LFO3_SHAPE,   ///< LFO 3's shape
-    LFO3_RATE,    ///< its rate
-    LFO4_SHAPE,   ///< LFO 4's shape
-    LFO4_RATE,    ///< its rate
-    ENV1_SHAPE,   ///< envelope 1's shape (EnvShapeNames)
-    ENV1_RATE,    ///< its speed (1: as the shape is written)
-    ENV2_SHAPE,   ///< envelope 2's shape
-    ENV2_RATE,    ///< its speed
-    MACRO1,       ///< macro 1
-    MACRO2,       ///< macro 2
-    MACRO3,       ///< macro 3
-    MACRO4,       ///< macro 4
-    CHAOS_PERIOD, ///< seconds the attractors and the Kuramoto bank take for a turn
-    COUPLING,     ///< how strongly the Kuramoto oscillators pull each other into step
-    CHORD_FADE,   ///< seconds the Chord source fades over after a change
+    LFO1_SHAPE,     ///< LFO 1's shape (LfoShapeNames)
+    LFO1_RATE,      ///< its rate, Hz
+    LFO2_SHAPE,     ///< LFO 2's shape
+    LFO2_RATE,      ///< its rate
+    LFO3_SHAPE,     ///< LFO 3's shape
+    LFO3_RATE,      ///< its rate
+    LFO4_SHAPE,     ///< LFO 4's shape
+    LFO4_RATE,      ///< its rate
+    ENV1_SHAPE,     ///< envelope 1's shape (EnvShapeNames)
+    ENV1_RATE,      ///< its speed (1: as the shape is written)
+    ENV2_SHAPE,     ///< envelope 2's shape
+    ENV2_RATE,      ///< its speed
+    MACRO1,         ///< macro 1
+    MACRO2,         ///< macro 2
+    MACRO3,         ///< macro 3
+    MACRO4,         ///< macro 4
+    CHAOS_PERIOD,   ///< seconds the attractors and the Kuramoto bank take for a turn
+    COUPLING,       ///< how strongly the Kuramoto oscillators pull each other into step
+    CHORD_FADE,     ///< seconds the Chord source fades over after a change
+
+    // Floor (12.11.2026): the bass under the music
+    FLOOR,           ///< how much of the floor's level FloorMatch sets (0: Ground and Sub at their own levels)
+    GROUND,          ///< the ground voice's own level (long grains on the root, in the octave from C2)
+    GROUND_LENGTH,   ///< its grains' length
+    SUB,             ///< the sub's own level (a sine an octave under the ground)
+    SUB_TONE,        ///< the sub's tone: 0 a sine .. 1 a triangle
+
+    // Mix (12.11.2026, after Noctuary's and Empyrean's): the near plane, the far plane, the long loop, the master
+    NEAR_MIX,        ///< the near plane's small reverb
+    NEAR_DECAY,      ///< its decay
+    EARLY,           ///< the early reflections of a room, from the near grains
+    FAR_LOWCUT,      ///< under this the far plane stands dry beside the hall (20 Hz: all of it goes into the hall)
+    DIFFUSE,         ///< the far plane's diffusion before the hall
+    UNMASK,          ///< the hall stepping aside for the near plane, band by band
+    LOOP_MIX,        ///< the long loop's level (0 off)
+    LOOP_TIME,       ///< its length
+    LOOP_FEEDBACK,   ///< how long it goes round
+    LOOP_TONE,       ///< its tone (a low pass in the loop)
+    LOOP_TO_FAR,     ///< how much of it goes on into the far plane
+    BASS_MONO,       ///< under this the master is mono
+    STEREO_WIDTH,    ///< the side's level
+    IMAGE,           ///< the width per band toward Ultimae's and Polymorph's masters (Image.h)
+    BALANCE,         ///< the tonal balance toward them (Balance.h)
+    CALM,            ///< how much the grains shun the attacks in the recordings (strikes, clicks, plucks)
 
     COUNT   ///< the number of parameters
 };

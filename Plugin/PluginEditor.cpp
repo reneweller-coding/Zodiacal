@@ -5,6 +5,8 @@
  */
 #include "PluginEditor.h"
 
+#include "MapView.h"
+
 #include "Theme.h"
 #include "granular/Presets.h"
 
@@ -32,24 +34,32 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
         { "Selection",
           { { "Scan", F::SOURCE, { P::COHERENCE, P::SCAN, P::SPRAY } },
             { "Fit", F::FILTER, { P::HARMONY, P::CHORD, P::SHIFT, P::REGISTER } },
-            { "Timbre", F::FILTER, { P::BRIGHT, P::NOISE, P::FOCUS, P::VARIETY } },
+            { "Timbre", F::FILTER, { P::BRIGHT, P::NOISE, P::FOCUS, P::VARIETY, P::CALM } },
             { "Pitch", F::FILTER, { P::DETUNE, P::OCTAVES } } } },
         { "Motion",
           { { "Swarm", F::MOTION, { P::SWARM, P::SWARM_RATE, P::WIDTH, P::SOURCE_WIDTH } },
             { "Rhythm", F::MOTION, { P::BURST, P::PULSE } },
             { "Drops", F::ENVELOPE, { P::DROPS, P::DROP_LENGTH, P::DROP_LEVEL, P::DROP_HEIGHT } } } },
         { "Harmony",
-          { { "Conductor", F::MOTION,
-              { P::AUTO, P::AUTO_MODE, P::AUTO_NOTES, P::AUTO_RATE, P::AUTO_LOW, P::AUTO_HIGH, P::CONSONANCE, P::WANDER } },
-            { "Tuning", F::FILTER, { P::SCALE, P::ROOT } } } },
+          { { "Conductor",
+              F::MOTION,
+              { P::AUTO, P::AUTO_MODE, P::AUTO_NOTES, P::AUTO_RATE, P::AUTO_LOW, P::AUTO_HIGH, P::CONSONANCE,
+                P::WANDER } },
+            { "Tuning", F::FILTER, { P::SCALE, P::ROOT } },
+            { "Floor", F::ENVELOPE, { P::FLOOR, P::GROUND, P::GROUND_LENGTH, P::SUB, P::SUB_TONE } } } },
         { "Space",
           { { "Distance", F::SPACE, { P::DISTANCE } },
             { "Resonance", F::FILTER, { P::RESONANCE, P::RING } },
             { "Hall", F::SPACE, { P::HALL_SIZE, P::HALL_DECAY, P::HALL_DAMP, P::HALL_SEND } },
             { "Echo", F::SPACE, { P::ECHO, P::ECHO_TIME, P::ECHO_FEEDBACK } },
-            { "Master", F::SPACE, { P::MASTER } } } },
+            { "Near", F::SPACE, { P::NEAR_MIX, P::NEAR_DECAY, P::EARLY } },
+            { "Far", F::SPACE, { P::FAR_LOWCUT, P::DIFFUSE, P::UNMASK } } } },
+        { "Mix",
+          { { "Loop", F::MOTION, { P::LOOP_MIX, P::LOOP_TIME, P::LOOP_FEEDBACK, P::LOOP_TONE, P::LOOP_TO_FAR } },
+            { "Master", F::SPACE, { P::BASS_MONO, P::STEREO_WIDTH, P::IMAGE, P::BALANCE, P::MASTER } } } },
         { "Modulators",
-          { { "LFOs", F::MOTION,
+          { { "LFOs",
+              F::MOTION,
               { P::LFO1_SHAPE, P::LFO1_RATE, P::LFO2_SHAPE, P::LFO2_RATE, P::LFO3_SHAPE, P::LFO3_RATE, P::LFO4_SHAPE,
                 P::LFO4_RATE } },
             { "Envelopes", F::ENVELOPE, { P::ENV1_SHAPE, P::ENV1_RATE, P::ENV2_SHAPE, P::ENV2_RATE } },
@@ -248,6 +258,18 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         m_pages.push_back( std::make_unique<MatrixView>( proc ) );
         addChildComponent( *m_pages.back() );
     }
+    for ( int k = 0; k < 2; ++k )
+    {   // the map and the journeys (12.11.2026): big pages, in the picture's place
+        const int at = static_cast<int>( m_pages.size() );
+        auto     *tab = m_tabs.add( new frame::FlatTab( k == 0 ? "Map" : "Journeys" ) );
+        tab->onClick = [this, at] { showPage( at ); };
+        addAndMakeVisible( tab );
+        if ( k == 0 )
+            m_pages.push_back( std::make_unique<MapPage>( proc ) );
+        else
+            m_pages.push_back( std::make_unique<JourneyPage>( proc ) );
+        addChildComponent( *m_pages.back() );
+    }
     m_keyboard.setAvailableRange( 24, 108 );
     m_keyboard.setOctaveForMiddleC( 4 );   // C4 = MIDI 60, as the panel's other names count
     m_keyboard.setKeyWidth( 14.0f );
@@ -273,18 +295,45 @@ ZodiacalEditor::~ZodiacalEditor()
 
 void ZodiacalEditor::fillBank()
 {
+    // 10,240 presets (12.11.2026): a menu per group, in it one per mood -- the bank writes its group as "Group/Mood"
     m_bank.clear( juce::dontSendNotification );
-    juce::String group;
+    juce::PopupMenu *root = m_bank.getRootMenu();
+    juce::String     group, mood;
+    juce::PopupMenu  groupMenu, moodMenu;
+    auto             closeMood = [&]()
+    {
+        if ( moodMenu.getNumItems() > 0 ) groupMenu.addSubMenu( mood, moodMenu );
+        moodMenu = juce::PopupMenu();
+    };
+    auto closeGroup = [&]()
+    {
+        closeMood();
+        if ( groupMenu.getNumItems() > 0 ) root->addSubMenu( group, groupMenu );
+        groupMenu = juce::PopupMenu();
+    };
     for ( int i = 0; i < granular::numPresets(); ++i )
     {
-        const auto &p = granular::factoryPreset( i );
-        if ( group != p.m_group )
+        const auto        &p = granular::factoryPreset( i );
+        const juce::String full( p.m_group );
+        const juce::String g = full.upToFirstOccurrenceOf( "/", false, false );
+        const juce::String m = full.fromFirstOccurrenceOf( "/", false, false );
+        if ( g != group )
         {
-            group = p.m_group;
-            m_bank.addSectionHeading( group );
+            closeGroup();
+            group = g;
+            mood = m;
         }
-        m_bank.addItem( p.m_name, i + 1 );
+        else if ( m != mood )
+        {
+            closeMood();
+            mood = m;
+        }
+        if ( m.isEmpty() )
+            groupMenu.addItem( i + 1, p.m_name );
+        else
+            moodMenu.addItem( i + 1, p.m_name );
     }
+    closeGroup();
 }
 
 void ZodiacalEditor::showPage( int index )
@@ -295,6 +344,8 @@ void ZodiacalEditor::showPage( int index )
         m_pages[i]->setVisible( static_cast<int>( i ) == index );
         m_tabs[static_cast<int>( i )]->setToggleState( static_cast<int>( i ) == index, juce::dontSendNotification );
     }
+    m_view.setVisible( !isBigPage( index ) );
+    resized();   // the tabs move above a big page
 }
 
 void ZodiacalEditor::timerCallback()
@@ -347,12 +398,18 @@ void ZodiacalEditor::resized()
     for ( const auto &p : m_pages )
         if ( const auto *pp = dynamic_cast<const ParamPageView *>( p.get() ) )
             pageHeight = std::max( pageHeight, pp->heightFor( r.getWidth() ) );
-    auto      page = r.removeFromBottom( pageHeight );
-    auto      tabs = r.removeFromBottom( 30 );
+    // the map and the journeys take the picture's place as well, their tabs above them
+    const bool big = isBigPage( m_page );
+    auto       whole = r;
+    auto       page = r.removeFromBottom( pageHeight );
+    auto       tabs = big ? whole.removeFromTop( 30 ) : r.removeFromBottom( 30 );
     for ( auto *t : m_tabs ) t->setBounds( tabs.removeFromLeft( 110 ).reduced( 2, 2 ) );
     for ( auto &p : m_pages ) p->setBounds( page );
     r.removeFromBottom( 6 );
     m_view.setBounds( r );
+    whole.removeFromTop( 6 );
+    for ( size_t i = 0; i < m_pages.size(); ++i )
+        if ( isBigPage( static_cast<int>( i ) ) ) m_pages[i]->setBounds( whole );
 }
 
 MatrixView::MatrixView( ZodiacalProcessor &proc ) : m_proc( proc )
@@ -493,4 +550,11 @@ void MatrixView::paint( juce::Graphics &g )
         g.setColour( ( v >= 0.0f ? s.m_accent : s.family( F::SPACE ) ).withAlpha( 0.25f + 0.75f * std::fabs( v ) ) );
         g.fillEllipse( cx - 4.0f, cy - 4.0f, 8.0f, 8.0f );
     }
+}
+
+bool ZodiacalEditor::isBigPage( int index ) const
+{
+    if ( index < 0 || index >= static_cast<int>( m_pages.size() ) ) return false;
+    const juce::Component *p = m_pages[static_cast<size_t>( index )].get();
+    return dynamic_cast<const MapPage *>( p ) != nullptr || dynamic_cast<const JourneyPage *>( p ) != nullptr;
 }

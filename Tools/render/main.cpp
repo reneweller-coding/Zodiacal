@@ -8,6 +8,8 @@
  *     zodi_render --notes 50,57,62 --seconds 30 --out chord.wav
  *     zodi_render --preset 3 --mod "lfo1>bright:0.3;random>density:-0.4"   (the preset's own matrix otherwise)
  *     zodi_render --measure-bank work/levels.json [--from 0 --to 255] [--warmup 20 --seconds 45]
+ *         every preset as played, the ceiling off (a limited peak would read quieter than the level scales):
+ *         name -> [loudest 3 s LUFS, centroid log2 Hz, moving, share under 141 Hz, under 56 Hz] (resumable)
  *     zodi_render --list | --library
  * @author Rene Weller
  */
@@ -16,7 +18,10 @@
 #include "granular/Loudness.h"
 #include "granular/Presets.h"
 
+#include <array>
 #include <chrono>
+#include <cmath>
+#include <complex>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -73,6 +78,142 @@ bool writeWav( const std::string &path, const std::vector<float> &L, const std::
     return static_cast<bool>( o );
 }
 
+/** @brief What a stretch sounds like, for the preset map (make_map.py). */
+struct Descriptors
+{
+    double m_bright = 0.0;   ///< the spectral centroid, log2 Hz, weighted by the frames' power
+    double m_moving = 0.0;   ///< how much the spectrum changes over a quarter of a second, a second and three, a share
+    double m_low = 0.0;      ///< the share of the power under 141 Hz (the bass and the sub)
+    double m_sub = 0.0;      ///< and under 56 Hz
+};
+
+/**
+ * @brief An in-place radix-2 FFT.
+ * @param[in,out] x  the samples, a power of two of them; receives the spectrum
+ */
+void fft( std::vector<std::complex<double>> &x )
+{
+    const size_t n = x.size();
+    for ( size_t i = 1, j = 0; i < n; ++i )
+    {
+        size_t bit = n >> 1;
+        for ( ; j & bit; bit >>= 1 ) j ^= bit;
+        j ^= bit;
+        if ( i < j ) std::swap( x[i], x[j] );
+    }
+    for ( size_t len = 2; len <= n; len <<= 1 )
+    {
+        const double               a = -2.0 * 3.14159265358979323846 / static_cast<double>( len );
+        const std::complex<double> w( std::cos( a ), std::sin( a ) );
+        for ( size_t i = 0; i < n; i += len )
+        {
+            std::complex<double> u( 1.0, 0.0 );
+            for ( size_t k = 0; k < len / 2; ++k )
+            {
+                const std::complex<double> t = u * x[i + k + len / 2];
+                x[i + k + len / 2] = x[i + k] - t;
+                x[i + k] += t;
+                u *= w;
+            }
+        }
+    }
+}
+
+/**
+ * @brief Describes a stretch for the map: frames of 4096 samples every 2048 (Hann) of both channels, their power summed
+ *        (not the mono sum: the bass is mono and the highs are wide, so a sum of the two would weigh the bass double --
+ *        the first night's measure, 12.11.2026, read Cloud Bowl's share under 141 Hz as 78 % against 51 %), their
+ *        centroid, and the change of
+ *        24 log bands (50 Hz .. 16 kHz) between frames a quarter of a second, a second and three seconds apart, as a
+ *        share of the two frames' sum (Empyrean's measure, 13.10.2026: the stillest presets differ by little in it, and
+ *        that little is heard; make_map.py takes its log).
+ * @param[in] L     left
+ * @param[in] R     right
+ * @param[in] rate  the sample rate
+ * @return the descriptors
+ */
+Descriptors describe( const std::vector<float> &L, const std::vector<float> &R, double rate )
+{
+    constexpr int N = 4096, Hop = 2048, Bands = 24;
+    Descriptors   d;
+    if ( L.size() < static_cast<size_t>( N ) ) return d;
+    std::vector<std::complex<double>>      buf( N ), bufR( N );
+    std::vector<std::array<double, Bands>> frames;
+    double                                 cw = 0.0, cs = 0.0, all = 0.0, low = 0.0, sub = 0.0;
+    const double                           binHz = rate / N;
+    for ( size_t at = 0; at + N <= L.size(); at += Hop )
+    {
+        for ( int i = 0; i < N; ++i )
+        {
+            const double w = 0.5 - 0.5 * std::cos( 2.0 * 3.14159265358979323846 * i / N );
+            buf[static_cast<size_t>( i )] = { w * L[at + i], 0.0 };
+            bufR[static_cast<size_t>( i )] = { w * R[at + i], 0.0 };
+        }
+        fft( buf );
+        fft( bufR );
+        std::array<double, Bands> b{};
+        double                    p = 0.0, pf = 0.0;
+        for ( int k = 1; k < N / 2; ++k )
+        {
+            const double f = k * binHz,
+                         e = std::norm( buf[static_cast<size_t>( k )] ) + std::norm( bufR[static_cast<size_t>( k )] );
+            all += e;
+            if ( f < 141.0 ) low += e;
+            if ( f < 56.0 ) sub += e;
+            if ( f < 30.0 || f > 20000.0 ) continue;
+            p += e;
+            pf += e * f;
+            if ( f >= 50.0 && f < 16000.0 )
+            {
+                const int band =
+                    std::min( Bands - 1, static_cast<int>( std::log( f / 50.0 ) / std::log( 320.0 ) * Bands ) );
+                b[static_cast<size_t>( band )] += e;
+            }
+        }
+        if ( p > 1e-12 )
+        {
+            cw += p;
+            cs += p * std::log2( pf / p );
+        }
+        frames.push_back( b );
+    }
+    d.m_bright = cw > 0.0 ? cs / cw : 0.0;
+    d.m_low = all > 0.0 ? low / all : 0.0;
+    d.m_sub = all > 0.0 ? sub / all : 0.0;
+    const double hopSeconds = Hop / rate;
+    double       sum = 0.0;
+    int          used = 0;
+    for ( double lagSeconds : { 0.25, 1.0, 3.0 } )
+    {
+        const size_t lag = std::max<size_t>( 1, static_cast<size_t>( std::lround( lagSeconds / hopSeconds ) ) );
+        double       s = 0.0;
+        int          n = 0;
+        for ( size_t t = lag; t < frames.size(); ++t )
+        {
+            double diff = 0.0, both = 0.0;
+            for ( int k = 0; k < Bands; ++k )
+            {
+                const double a = std::sqrt( frames[t][static_cast<size_t>( k )] ),
+                             c = std::sqrt( frames[t - lag][static_cast<size_t>( k )] );
+                diff += std::fabs( a - c );
+                both += a + c;
+            }
+            if ( both > 1e-9 )
+            {
+                s += diff / both;
+                ++n;
+            }
+        }
+        if ( n > 0 )
+        {
+            sum += s / n;
+            ++used;
+        }
+    }
+    d.m_moving = used > 0 ? sum / used : 0.0;
+    return d;
+}
+
 /** @brief What the command line asked for. */
 struct Options
 {
@@ -89,6 +230,7 @@ struct Options
     std::string                                      m_bank;              ///< --measure-bank: the JSON written
     int                                              m_from = 0;          ///< the bank's first preset
     int                                              m_to = 1 << 30;      ///< and its last
+    bool                                             m_ceiling = true;    ///< the limiter on (--no-ceiling)
 };
 
 /**
@@ -109,6 +251,7 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
     EngineConfig cfg;
     cfg.m_seed = o.m_seed;
     cfg.m_realtimeGpuClass = false;
+    cfg.m_ceiling = o.m_ceiling;
     std::string error;
     engine->setParams( values );
     engine->setModText( mod );
@@ -201,6 +344,8 @@ int main( int argc, char **argv )
             o.m_haveMod = true;
         }
         else if ( a == "--measure" ) o.m_measure = true;
+        else if ( a == "--no-ceiling" )
+            o.m_ceiling = false;
         else if ( a == "--measure-bank" ) o.m_bank = next();
         else if ( a == "--from" ) o.m_from = std::atoi( next().c_str() );
         else if ( a == "--to" ) o.m_to = std::atoi( next().c_str() );
@@ -230,20 +375,25 @@ int main( int argc, char **argv )
     }
 
     if ( !o.m_bank.empty() )
-    {   // every preset's loudest 3 s as played, resumable: what the file has is kept
-        std::map<std::string, double> done;
+    {                                              // every preset as played, resumable: what the file has is kept
+        std::map<std::string, std::string> done;   // name -> its value as written
         {
             std::ifstream in( o.m_bank );
             std::string   line;
             while ( std::getline( in, line ) )
             {
                 const size_t q1 = line.find( '"' ), q2 = line.find( '"', q1 + 1 ), colon = line.find( ':', q2 );
-                if ( q1 != std::string::npos && q2 != std::string::npos && colon != std::string::npos )
-                    done[line.substr( q1 + 1, q2 - q1 - 1 )] = std::atof( line.c_str() + colon + 1 );
+                if ( q1 == std::string::npos || q2 == std::string::npos || colon == std::string::npos ) continue;
+                std::string v = line.substr( colon + 1 );
+                while ( !v.empty() && ( v.back() == ',' || v.back() == ' ' || v.back() == '\r' ) ) v.pop_back();
+                while ( !v.empty() && v.front() == ' ' ) v.erase( v.begin() );
+                if ( !v.empty() && v.front() == '[' )
+                    done[line.substr( q1 + 1, q2 - q1 - 1 )] = v;   // old files: levels only, measured again
             }
         }
         if ( o.m_warmup <= 0.0 ) o.m_warmup = 20.0;
         if ( o.m_seconds == 60.0 ) o.m_seconds = 45.0;
+        o.m_ceiling = false;
         for ( int p = std::max( 0, o.m_from ); p < numPresets() && p <= o.m_to; ++p )
         {
             const std::string name = factoryPreset( p ).m_name;
@@ -257,17 +407,26 @@ int main( int argc, char **argv )
             const auto         t0 = std::chrono::steady_clock::now();
             if ( !render( o, v, o.m_haveMod ? o.m_mod : factoryPreset( p ).m_mod, L, R, st, cs ) ) return 1;
             const LoudnessResult lr = measureLoudness( L.data(), R.data(), L.size(), DefaultSampleRate );
-            done[name] = lr.m_loudest3s;
+            const Descriptors    d = describe( L, R, DefaultSampleRate );
+            char                 value[160];
+            std::snprintf( value, sizeof( value ), "[%.2f, %.4f, %.5f, %.4f, %.4f]", lr.m_loudest3s, d.m_bright,
+                           d.m_moving, d.m_low, d.m_sub );
+            done[name] = value;
             const double secs = std::chrono::duration<double>( std::chrono::steady_clock::now() - t0 ).count();
-            std::printf( "%3d %-26s %6.1f LUFS  peak %5.1f  live %6d  %5.1f s\n", p, name.c_str(), lr.m_loudest3s,
-                         lr.m_peakDb, st.m_live, secs );
+            std::printf( "%5d %-30s %6.1f LUFS  peak %5.1f  bright %5.2f  moving %.3f  low %4.2f  %5.1f s\n", p,
+                         name.c_str(), lr.m_loudest3s, lr.m_peakDb, d.m_bright, d.m_moving, d.m_low, secs );
             std::fflush( stdout );
-            std::ofstream out( o.m_bank );
-            out << "{\n";
-            size_t k = 0;
-            for ( const auto &kv : done )
-                out << "  \"" << kv.first << "\": " << kv.second << ( ++k < done.size() ? ",\n" : "\n" );
-            out << "}\n";
+            const std::string tmp = o.m_bank + ".tmp";
+            {
+                std::ofstream out( tmp );
+                out << "{\n";
+                size_t k = 0;
+                for ( const auto &kv : done )
+                    out << "  \"" << kv.first << "\": " << kv.second << ( ++k < done.size() ? ",\n" : "\n" );
+                out << "}\n";
+            }
+            std::remove( o.m_bank.c_str() );
+            std::rename( tmp.c_str(), o.m_bank.c_str() );   // a stop never leaves half a file
         }
         return 0;
     }

@@ -1,10 +1,14 @@
 """Writes Core/src/Presets.inc: Zodiacal's factory bank.
 
-Sixteen groups, each a corner of Noctuary's library (one or two palettes), crossed with sixteen archetypes -- the ways
+Forty groups, each a corner of Noctuary's library (one or two palettes), crossed with thirty-two archetypes -- the ways
 a cloud of grains can behave: a slow cloud, a scan through one recording, a frozen moment, a mosaic chosen grain by
 grain from the whole corpus, a swarm, the dust of thousands of tiny grains, the haze of a hundred thousand, rain,
-an even pulse, bursts, glides, a choir that sings each voice's note, breathing, reverse, bright air, the deep.
-Every value is drawn round the archetype's own by the preset's name, so the bank is the same on every run.
+an even pulse, bursts, glides, a choir that sings each voice's note, breathing, reverse, bright air, the deep; since
+12.11.2026 also ebb and flow, blooms, shimmer, murmur, a lattice, a veil, cinders, drift, halos, a loom, canticles,
+sediment, aurora, a monolith, mist and a lull -- and with eight moods: as it is, Deep, Far, Slow, Bright, Looping,
+Night and Wide. 10,240 presets; the first 256 (the sixteen first groups and archetypes as they are) stay as they were.
+Every value is drawn round the archetype's own by the preset's name, so the bank is the same on every run. Only the
+values that differ from the parameters' defaults are written (Params.cpp's table, read here).
 
     python Tools/presets/make_presets.py [--levels work/levels.json] [--target -16.8]
 
@@ -47,12 +51,42 @@ GROUPS = [
     ("Space & Ritual", ["Deep Space", "Ritual"], False, ["Orbit", "Void", "Ritual", "Rite", "Pulsar", "Altar"]),
     ("Grain & Crackle", ["Grain & Crackle"], True, ["Crackle", "Sand", "Ash", "Leaves", "Grit", "Spark"]),
     ("Mosaics", ["Tonal Mix", "Field Mix", "Everything"], False, ["Mosaic", "Atlas", "Collage", "Archive", "Catalogue", "Prism"]),
+    # 12.11.2026: pairs of a tonal corner and a field, and the field palettes on their own (field: by the palette)
+    ("Bells & Water", ["Bowls & Bells", "Water"], None, ["Fountain", "Well", "Basin", "Spring", "Pool", "Font"]),
+    ("Glass & Weather", ["Glass & Ice", "Weather"], None, ["Hail", "Sleet", "Thaw", "Haze", "Gust", "Storm"]),
+    ("Choir & Night", ["Choir & Chant", "Night Country"], None, ["Vigil", "Compline", "Lantern", "Owl", "Matins", "Nocturne"]),
+    ("Strings & Earth", ["Strings", "Earth"], None, ["Root", "Loam", "Clay", "Furrow", "Quarry", "Moss"]),
+    ("Organs & Space", ["Organs & Horns", "Deep Space"], None, ["Nave", "Apse", "Quasar", "Nebula", "Transept", "Comet"]),
+    ("Drones & Industry", ["Pads & Drones", "Industrial"], None, ["Turbine", "Foundry", "Piston", "Boiler", "Kiln", "Dynamo"]),
+    ("Keys & Rain", ["Keys & Mallets", "Water"], None, ["Droplet", "Puddle", "Gutter", "Eaves", "Drizzle", "Brook"]),
+    ("Breath & Wind", ["Breath", "Weather"], None, ["Sigh", "Zephyr", "Draught", "Exhale", "Breeze", "Whisper"]),
+    ("Metal & Harbour", ["Metal & Wire", "Cities & Ports"], None, ["Pier", "Chain", "Buoy", "Crane", "Anchor", "Dock"]),
+    ("Tape & City", ["Tape & Radio", "Cities & Ports"], None, ["Tram", "Avenue", "Neon", "Subway", "Platform", "Arcade"]),
+    ("Pure & Space", ["Pure & Just", "Deep Space"], None, ["Zenith", "Nadir", "Apogee", "Perigee", "Meridian", "Equinox"]),
+    ("Ritual & Earth", ["Ritual", "Earth"], None, ["Cairn", "Dolmen", "Henge", "Barrow", "Totem", "Menhir"]),
+    ("Bells & Glass", ["Bowls & Bells", "Glass & Ice"], None, ["Lens", "Facet", "Chandelier", "Icicle", "Glint", "Mirror"]),
+    ("Choir & Strings", ["Choir & Chant", "Strings"], None, ["Requiem", "Motet", "Anthem", "Cantus", "Lament", "Elegy"]),
+    ("Pads & Organs", ["Pads & Drones", "Organs & Horns"], None, ["Cathedral", "Loft", "Vault", "Crypt", "Cloister", "Undercroft"]),
+    ("Plucked & Night", ["Plucked", "Night Country"], None, ["Lute", "Firefly", "Moth", "Dusk", "Lyre", "Glowworm"]),
+    ("Deep Space", ["Deep Space"], None, ["Magnetar", "Corona", "Ion", "Plasma", "Parsec", "Redshift"]),
+    ("Night Country", ["Night Country"], None, ["Meadow", "Marsh", "Heath", "Moor", "Fen", "Hollow"]),
+    ("Weather", ["Weather"], None, ["Front", "Thunder", "Monsoon", "Cyclone", "Fog", "Lightning"]),
+    ("Industrial", ["Industrial"], None, ["Rivet", "Gantry", "Silo", "Conveyor", "Pylon", "Smelter"]),
+    ("Earth & Water", ["Earth", "Water"], None, ["Delta", "Estuary", "Fjord", "Lagoon", "Shoal", "Reef"]),
+    ("Glass & Space", ["Glass & Ice", "Deep Space"], None, ["Nova", "Polaris", "Glacier", "Starlight", "Frostfire", "Lumen"]),
+    ("Strings & Water", ["Strings", "Water"], None, ["Current", "Rapids", "Ripple", "Torrent", "Eddy", "Cascade"]),
+    ("Archives", ["Tonal Mix", "Field Mix", "Everything"], None, ["Journal", "Almanac", "Ledger", "Chronicle", "Herbarium", "Anthology"]),
 ]
+FIELD_PALETTES = {"Water", "Weather", "Night Country", "Industrial", "Cities & Ports", "Earth", "Grain & Crackle",
+                  "Field Mix"}
 
 # archetype: (word, values); a value is a number or (lo, hi) drawn per preset
 ARCHETYPES = [
-    ("Cloud", dict(density=(50, 160), length=(0.3, 0.8), coherence=(0.2, 0.45), harmony=(0.7, 0.9), chord=(0.4, 0.7),
-                   swarm=(0.2, 0.4), drops=(1, 4))),
+    # a cloud that melts into one surface (12.11.2026: grains of 0.3-0.8 s chosen anew from everywhere sounded like
+    # musique concrete): long, overlapping, reading on, few attacks, little freedom of choice
+    ("Cloud", dict(density=(30, 90), length=(0.8, 2.0), coherence=(0.55, 0.8), harmony=(0.75, 0.9), chord=(0.4, 0.7),
+                   swarm=(0.2, 0.35), drops=(0, 2), variety=(0.1, 0.25), spray=(0.02, 0.08), length_jitter=(0.1, 0.25),
+                   flat=(0.3, 0.5), shape=(-0.1, 0.1), octaves=(0.0, 0.1), calm=(0.75, 0.95))),
     ("Scan", dict(density=(18, 40), length=(0.4, 1.2), coherence=(0.9, 0.98), scan=(0.15, 0.9), spray=(0.02, 0.12),
                   harmony=0.6, drops=(0, 3))),
     ("Frozen", dict(density=(20, 45), length=(0.6, 1.6), coherence=1.0, scan=0.0, spray=(0.15, 0.5), flat=(0.3, 0.6),
@@ -60,17 +94,19 @@ ARCHETYPES = [
     # a slow collage (12.11.2026: short grains from anywhere at a high variety sounded like noise, not ambient)
     ("Mosaic", dict(density=(14, 35), length=(0.35, 0.8), coherence=(0.0, 0.15), harmony=(0.85, 1.0),
                     chord=(0.8, 1.0), shift=(4, 7), variety=(0.15, 0.35), focus=(0.5, 0.7), flat=(0.3, 0.5))),
-    ("Swarm", dict(density=(200, 600), length=(0.06, 0.16), swarm=(0.7, 0.95), swarm_rate=(0.2, 0.6), width=(0.8, 1.0),
+    ("Swarm", dict(density=(200, 600), length=(0.06, 0.16), swarm=(0.7, 0.95), swarm_rate=(0.08, 0.3), width=(0.8, 1.0),
                    coherence=(0.2, 0.5))),
     ("Dust", dict(density=(1500, 8000), length=(0.02, 0.06), bright=(0.6, 0.85), focus=(0.4, 0.7), width=1.0,
                   coherence=(0.0, 0.3), distance=(0.5, 0.75))),
     ("Haze", dict(density=(30000, 100000), length=(0.08, 0.25), coherence=(0.1, 0.4), variety=(0.5, 0.8),
                   width=1.0, swarm=(0.3, 0.6), distance=(0.45, 0.7))),
-    ("Rain", dict(density=(6, 16), length=(0.08, 0.3), burst=(0.5, 0.75), shape=(-0.8, -0.5), drops=(8, 16),
-                  coherence=(0.0, 0.2), width=1.0)),
+    # showers rather than a hail (12.11.2026: Rain River was hectic)
+    ("Rain", dict(density=(5, 12), length=(0.12, 0.4), burst=(0.35, 0.6), shape=(-0.6, -0.3), drops=(4, 10),
+                  coherence=(0.0, 0.2), width=1.0, calm=(0.0, 0.25))),
     ("Pulse", dict(density=(5, 12), pulse=(0.85, 1.0), length=(0.15, 0.4), shape=(-0.7, -0.3), coherence=(0.5, 0.8),
-                   echo=(0.2, 0.4))),
-    ("Burst", dict(density=(10, 25), burst=(0.8, 0.95), length=(0.08, 0.2), shape=(-0.5, 0.0), coherence=(0.3, 0.6))),
+                   echo=(0.2, 0.4), calm=(0.0, 0.3))),
+    ("Burst", dict(density=(6, 15), burst=(0.6, 0.85), length=(0.1, 0.25), shape=(-0.5, 0.0), coherence=(0.3, 0.6),
+                   calm=(0.1, 0.4))),
     ("Glide", dict(density=(40, 100), length=(0.3, 0.7), swarm=(0.55, 0.8), swarm_rate=(0.03, 0.08), detune=(18, 35),
                    octaves=(0.2, 0.4))),
     ("Choir", dict(density=(40, 90), length=(0.25, 0.6), chord=(0.0, 0.1), harmony=1.0, shift=(9, 12), register=1.0,
@@ -82,7 +118,98 @@ ARCHETYPES = [
                  auto_high=84)),
     ("Deep", dict(density=(25, 60), length=(0.5, 1.2), bright=(0.1, 0.25), auto_low=31, auto_high=62,
                   hall_decay=(10, 18))),
+    # 12.11.2026, for the bank of ten thousand
+    ("Ebb", dict(density=(15, 40), length=(1.0, 2.5), coherence=(0.85, 0.97), scan=(-0.6, -0.15), reverse=(0.2, 0.5),
+                 swarm=(0.2, 0.4), calm=(0.7, 0.9))),
+    ("Bloom", dict(density=(20, 60), length=(0.6, 1.5), attack=(5, 10), release=(8, 14), chord=(0.6, 0.9),
+                   resonance=(0.2, 0.45), calm=(0.6, 0.85))),
+    ("Shimmer", dict(density=(60, 180), length=(0.15, 0.5), octaves=(0.5, 0.8), bright=(0.7, 0.9), auto_low=52,
+                     auto_high=86, register=1.0, echo=(0.15, 0.35))),
+    ("Murmur", dict(density=(80, 250), length=(0.2, 0.5), bright=(0.15, 0.35), noise=(0.3, 0.55), auto_low=31,
+                    auto_high=60, swarm=(0.4, 0.6), distance=(0.4, 0.6))),
+    ("Lattice", dict(density=(3, 8), pulse=(0.9, 1.0), length=(0.3, 0.8), coherence=(0.7, 0.9), echo=(0.25, 0.45),
+                     calm=(0.3, 0.6), shape=(-0.4, -0.1))),
+    ("Veil", dict(density=(200, 800), length=(0.6, 1.5), distance=(0.6, 0.8), hall_send=(0.3, 0.5), variety=(0.3, 0.5),
+                  width=1.0, bright=(0.3, 0.5))),
+    ("Cinder", dict(density=(2, 6), length=(1.0, 2.5), drops=(10, 20), drop_level=(0.5, 0.8), calm=(0.6, 0.9))),
+    ("Drift", dict(density=(25, 70), length=(0.8, 1.6), swarm=(0.6, 0.85), swarm_rate=(0.02, 0.06), detune=(10, 25),
+                   width=1.0)),
+    ("Halo", dict(density=(40, 120), length=(0.3, 0.8), resonance=(0.5, 0.85), ring=(0.6, 0.9), noise=(0.3, 0.6))),
+    ("Loom", dict(density=(20, 60), length=(0.5, 1.2), loop_mix=(0.3, 0.5), loop_feedback=(0.8, 0.93),
+                  coherence=(0.5, 0.8))),
+    ("Canticle", dict(density=(30, 70), length=(0.8, 1.8), harmony=1.0, chord=(0.0, 0.1), register=1.0, shift=(9, 12),
+                      calm=(0.8, 0.95), coherence=(0.6, 0.85))),
+    ("Sediment", dict(density=(10, 30), length=(1.5, 3.0), coherence=1.0, scan=(0.02, 0.15), bright=(0.1, 0.3),
+                      auto_low=31, auto_high=60)),
+    ("Aurora", dict(density=(50, 150), length=(0.5, 1.2), bright=(0.6, 0.8), swarm=(0.5, 0.75), swarm_rate=(0.03, 0.08),
+                    resonance=(0.2, 0.4))),
+    ("Monolith", dict(density=(4, 12), length=(2.5, 4.0), coherence=1.0, scan=0.0, spray=(0.05, 0.2), flat=(0.5, 0.8),
+                      bright=(0.15, 0.35))),
+    ("Mist", dict(density=(300, 1500), length=(0.1, 0.3), distance=(0.5, 0.8), calm=(0.6, 0.9), variety=(0.2, 0.4),
+                  width=1.0)),
+    ("Lull", dict(density=(15, 40), length=(1.0, 2.5), attack=(8, 15), release=(15, 25), auto_rate=(40, 90),
+                  drops=(0, 1), calm=0.9, bright=(0.25, 0.45))),
 ]
+
+# the moods: a word before the name, and what they change (drawn by their own dice, after the archetype)
+MOODS = ["", "Deep", "Far", "Slow", "Bright", "Looping", "Night", "Wide"]
+MOOD_TITLES = ["As It Is", "Deep", "Far", "Slow", "Bright", "Looping", "Night", "Wide"]
+
+
+def mood(v, m, r):
+    """Moves the values toward a mood (m an index of MOODS); r its dice."""
+    def clamp(k, lo, hi):
+        v[k] = max(lo, min(hi, v[k]))
+    if m == 1:   # Deep: lower, darker, a longer floor
+        v["auto_low"] = max(28, int(v["auto_low"]) - r.choice([5, 7]))
+        v["auto_high"] = max(v["auto_low"] + 19, int(v["auto_high"]) - r.choice([7, 10]))
+        v["bright"] *= r.uniform(0.6, 0.8)
+        v["ground_length"] = min(4.0, v["ground_length"] * 1.3)
+        v["hall_decay"] = min(30.0, v["hall_decay"] * 1.3)
+    elif m == 2:   # Far: into the hall
+        v["distance"] = min(0.85, v["distance"] + r.uniform(0.2, 0.3))
+        v["hall_send"] = min(0.6, v["hall_send"] + r.uniform(0.1, 0.2))
+        v["hall_decay"] = min(30.0, v["hall_decay"] * r.uniform(1.3, 1.8))
+        v["diffuse"] = r.uniform(0.6, 0.85)
+        v["unmask"] = r.uniform(0.4, 0.6)
+        v["near_mix"] *= 0.5
+    elif m == 3:   # Slow: everything takes longer
+        v["attack"] = min(20.0, v["attack"] * 2.0)
+        v["release"] = min(30.0, v["release"] * 1.8)
+        v["auto_rate"] = min(120.0, v["auto_rate"] * 1.6)
+        for k in ("lfo1_rate", "lfo2_rate", "lfo3_rate", "lfo4_rate", "swarm_rate"):
+            v[k] *= 0.5
+        v["chaos_period"] = min(600.0, v["chaos_period"] * 1.6)
+        v["drops"] *= 0.5
+        v["calm"] = min(1.0, v["calm"] + 0.15)
+    elif m == 4:   # Bright: up, airy
+        v["bright"] = min(0.95, v["bright"] + r.uniform(0.15, 0.25))
+        v["octaves"] = min(1.0, v["octaves"] + r.uniform(0.1, 0.2))
+        v["auto_high"] = min(96, int(v["auto_high"]) + 5)
+        v["hall_damp"] *= 0.6
+    elif m == 5:   # Looping: the long loop carries
+        v["loop_mix"] = r.uniform(0.25, 0.45)
+        v["loop_feedback"] = r.uniform(0.75, 0.92)
+        v["loop_time"] = r.uniform(8, 16)
+        v["echo"] = min(1.0, v["echo"] + 0.1)
+    elif m == 6:   # Night: calm, slow, dark, few events
+        v["calm"] = r.uniform(0.85, 1.0)
+        v["attack"] = max(v["attack"], r.uniform(8, 15))
+        v["release"] = max(v["release"], r.uniform(15, 25))
+        v["auto_rate"] = max(v["auto_rate"], r.uniform(30, 60))
+        v["drops"] = min(v["drops"], r.uniform(0, 2))
+        v["bright"] *= 0.75
+        v["variety"] *= 0.7
+        v["burst"] *= 0.5
+        for k in ("lfo1_rate", "lfo2_rate", "lfo3_rate", "lfo4_rate"):
+            v[k] *= 0.4
+    elif m == 7:   # Wide: the space opens
+        v["stereo_width"] = r.uniform(1.3, 1.6)
+        v["width"] = 1.0
+        v["swarm"] = min(1.0, v["swarm"] + 0.2)
+        v["source_width"] = r.uniform(0.8, 1.0)
+    for k, lo, hi in (("bright", 0.0, 1.0), ("variety", 0.0, 1.0), ("calm", 0.0, 1.0)):
+        clamp(k, lo, hi)
 
 SCALES = [0, 1, 2, 3, 5, 6]
 
@@ -100,11 +227,14 @@ def draw(r, v):
     return v
 
 
-def preset(group, gi, arch, ai):
+def preset(group, gi, arch, ai, mi=0):
     gname, palettes, field, nouns = group
     word, values = arch
-    name = "%s %s" % (word, nouns[ai % len(nouns)])
-    r = rng_for(gname + "/" + name)
+    base = "%s %s" % (word, nouns[ai % len(nouns)])
+    name = (MOODS[mi] + " " + base) if mi else base
+    if field is None:
+        field = palettes[ai % len(palettes)] in FIELD_PALETTES
+    r = rng_for(gname + "/" + base)
     v = dict(
         palette=P[palettes[ai % len(palettes)]],
         palette_clips=r.choice([32, 40, 48, 56, 64]),
@@ -130,11 +260,23 @@ def preset(group, gi, arch, ai):
     if field:   # recordings: little transposition, the noise they are
         v.update(harmony=r.uniform(0.25, 0.5), shift=r.choice([0, 1, 2, 3]), register=0.0,
                  noise=r.uniform(0.45, 0.75), octaves=0.0, detune=r.uniform(0, 5))
+    # the floor and the mix (12.11.2026): their own dice, so the values above stay as they were
+    m = rng_for("mix/" + gname + "/" + base)
+    v.update(calm=m.uniform(0.5, 0.8), floor=1.0, ground=0.5, ground_length=m.uniform(1.2, 2.4), sub=0.3,
+             sub_tone=m.uniform(0.0, 0.3), near_mix=m.uniform(0.05, 0.2), near_decay=m.uniform(0.8, 2.5),
+             early=m.uniform(0.05, 0.25), far_lowcut=m.uniform(120, 200), diffuse=m.uniform(0.3, 0.7),
+             unmask=m.uniform(0.2, 0.5), loop_mix=0.0, loop_time=m.uniform(6, 14), loop_feedback=m.uniform(0.6, 0.9),
+             loop_tone=m.uniform(1500, 5000), loop_to_far=m.uniform(0.3, 0.6), bass_mono=m.uniform(90, 150),
+             stereo_width=m.uniform(0.9, 1.3), image=1.0, balance=1.0)
+    if m.random() < 0.3:
+        v["loop_mix"] = m.uniform(0.15, 0.35)
+    if word == "Deep":
+        v["ground_length"] = m.uniform(2.0, 3.5)
     for k, x in values.items():
         v[k] = draw(r, x)
-    if field and word in ("Choir", "Mosaic"):
+    if field and word in ("Choir", "Mosaic", "Canticle"):
         v["shift"] = min(v["shift"], 4)
-    if field and word not in ("Mosaic", "Dust", "Haze"):
+    if field and word not in ("Mosaic", "Dust", "Haze", "Mist", "Veil", "Murmur"):
         # a recording lives by its course (gusts, waves, showers): the grains read on in it rather than scatter
         v["coherence"] = max(v["coherence"], r.uniform(0.7, 0.95))
         v["scan"] = r.uniform(0.5, 1.0)
@@ -148,13 +290,22 @@ def preset(group, gi, arch, ai):
     else:
         v["resonance"] = r.uniform(0.1, 0.35) if r.random() < 0.3 else 0.0
     v["ring"] = r.uniform(0.3, 0.8)
+    if word in ("Bloom", "Halo", "Aurora"):   # their own resonance (drawn above with the archetype)
+        v["resonance"] = draw(rng_for("res/" + gname + "/" + base), values["resonance"])
+    if "ring" in values:
+        v["ring"] = draw(rng_for("ring/" + gname + "/" + base), values["ring"])
     # the modulators: slow, so that the sound changes over minutes as well as seconds
     v.update(lfo1_shape=0, lfo1_rate=draw(r, (0.004, 0.02)), lfo2_shape=1, lfo2_rate=draw(r, (0.01, 0.05)),
              lfo3_shape=5, lfo3_rate=draw(r, (0.02, 0.12)), lfo4_shape=r.choice([5, 6]),
              lfo4_rate=draw(r, (0.008, 0.04)), env1_shape=r.choice([0, 2, 4, 5]), env1_rate=r.uniform(0.05, 0.25),
              env2_shape=r.choice([0, 1, 3]), env2_rate=r.uniform(0.1, 0.5), macro1=0.0, macro2=0.0, macro3=0.0,
              macro4=0.0, chaos_period=r.uniform(60, 300), coupling=r.uniform(0.1, 0.6), chord_fade=r.uniform(4, 15))
-    return name, gname, v
+    for k in ("loop_mix", "loop_feedback"):   # the Loom's own loop (drawn above with the archetype)
+        if k in values:
+            v[k] = draw(rng_for("loop/" + gname + "/" + base), values[k])
+    if mi:
+        mood(v, mi, rng_for("mood/" + gname + "/" + name))
+    return name, gname + "/" + MOOD_TITLES[mi], v, field
 
 
 # The matrix's pool: target -> (depth range on the normalised axis, the sources that suit it). Density's axis is
@@ -180,6 +331,11 @@ MOTION = {
     "resonance": ((0.10, 0.30), ["lfo2", "rossler_x", "kura3", "env1"]),
     "ring": ((0.10, 0.20), ["lfo4", "random", "kura4"]),
 }
+# 12.11.2026: the user heard the dense textures (Dust, Haze, Choir) as still too static; every depth up by a third
+MOTION = {t: ((lo * 1.3, hi * 1.3), s) for t, ((lo, hi), s) in MOTION.items()}
+# what the dense ones get besides: a brightness sweep and a near-far drift within a minute, a slow swell of the level
+DENSE = {"Dust", "Haze", "Choir", "Swarm", "Cloud", "Veil", "Murmur", "Mist", "Aurora"}
+DENSE_ROWS = [("lfo3", "bright", (0.25, 0.35)), ("kura2", "distance", (0.2, 0.35)), ("lfo1", "master", (0.06, 0.09))]
 # always some of these: brightness and density move in every preset, the drops follow the chord changes
 FIRST = ["bright", "density"]
 # for the hands: the macros and the wheel (still at 0, nothing moves until they are turned)
@@ -208,45 +364,86 @@ def mod_text(name, gname, word, field, v):
         if r.random() < 0.2:
             via = "*" + r.choice(["env1", "env2", "kura4", "lfo2"])
         rows.append("%s>%s:%.3g%s" % (src, t, depth, via))
+    if word in DENSE:   # in place of the last drawn rows, so the hands keep theirs
+        rows = rows[:max(len(FIRST), len(rows) - len(DENSE_ROWS))]
+        for src, t, (lo, hi) in DENSE_ROWS:
+            rows.append("%s>%s:%.3g" % (src, t, r.uniform(lo, hi) * (1 if t == "master" else r.choice([-1, 1]))))
     rows.append("chord>drops:%.3g" % r.uniform(0.2, 0.45))
     rows += HANDS
     return ";".join(rows[:16])
 
 
+def param_defaults():
+    """Every parameter's default, read from Core/src/Params.cpp's table."""
+    import re
+    text = open(os.path.join(ROOT, "Core", "src", "Params.cpp"), encoding="utf-8").read()
+    out = {}
+    for m in re.finditer(r'\b([FICT])\( P::\w+, "(\w+)", "[^"]*", "[^"]*", ([^)]*)\)', text):
+        kind, key, rest = m.group(1), m.group(2), [s.strip() for s in m.group(3).split(",")]
+        num = lambda s: float(s.rstrip("f"))
+        out[key] = num(rest[2]) if kind in "FI" else num(rest[0]) if kind == "T" else num(rest[2])
+    return out
+
+
+DEFAULTS = None
+
+
 def fmt(v):
+    global DEFAULTS
+    if DEFAULTS is None:
+        DEFAULTS = param_defaults()
     parts = []
     for k, x in v.items():
+        assert k in DEFAULTS, k
+        if abs(float(x) - DEFAULTS[k]) <= 1e-6 * max(1.0, abs(DEFAULTS[k])):
+            continue
         if isinstance(x, float):
-            parts.append("%s=%s" % (k, ("%.4f" % x).rstrip("0").rstrip(".")))
+            parts.append("%s=%s" % (k, "%.5g" % x))
         else:
             parts.append("%s=%d" % (k, x))
     return ";".join(parts)
 
 
+def build():
+    """The bank in its order: (name, "Group/Mood", values, matrix text) per preset -- every group's moods in a row,
+    every mood's thirty-two archetypes in a row."""
+    out, names = [], set()
+    for gi, g in enumerate(GROUPS):
+        for mi in range(len(MOODS)):
+            for ai, a in enumerate(ARCHETYPES):
+                name, gname, v, field = preset(g, gi, a, ai, mi)
+                assert name not in names, name
+                names.add(name)
+                out.append((name, gname, v, mod_text(name, g[0], a[0], field, v)))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--levels", help="JSON of name -> loudest 3 s LUFS (zodi_render --measure-bank)")
+    ap.add_argument("--levels", help="JSON of name -> loudest 3 s LUFS, or [LUFS, ...] (zodi_render --measure-bank)")
     ap.add_argument("--target", type=float, default=-16.8)
     args = ap.parse_args()
     levels = {}
     if args.levels:
-        with open(args.levels, encoding="utf-8") as f:
-            levels = json.load(f)
+        for path in args.levels.split(","):   # several files: the later ones win
+            with open(path, encoding="utf-8") as f:
+                levels.update(json.load(f))
     rows, names = [], set()
-    for gi, g in enumerate(GROUPS):
-        for ai, a in enumerate(ARCHETYPES):
-            name, gname, v = preset(g, gi, a, ai)
-            assert name not in names, name
-            names.add(name)
-            if name in levels and levels[name] is not None and levels[name] > -80:
-                v["master"] = max(-24.0, min(12.0, args.target - levels[name]))
-            rows.append('    { "%s", "%s", "%s", "%s" },' % (name, gname, fmt(v), mod_text(name, gname, a[0], g[2], v)))
+    for name, gname, v, mod in build():
+        names.add(name)
+        lv = levels.get(name)
+        if isinstance(lv, list):
+            lv = lv[0]
+        if lv is not None and lv > -80:
+            v["master"] = max(-24.0, min(12.0, args.target - lv))
+        rows.append('    { "%s", "%s", "%s", "%s" },' % (name, gname, fmt(v), mod))
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("// Zodiacal's factory bank: written by Tools/presets/make_presets.py -- do not edit.\n\n")
         f.write("/** @brief The factory presets: name, group, values and modulation matrix as text. */\n")
         f.write("constexpr FactoryPreset FactoryPresets[] = {\n" + "\n".join(rows) + "\n};\n")
         f.write("constexpr int NumFactoryPresets = %d;   ///< entries of FactoryPresets\n" % len(rows))
-    print("%d presets -> %s (%d levelled)" % (len(rows), OUT, sum(1 for n in names if n in levels)))
+    print("%d presets -> %s (%d levelled, %.1f MB)" % (len(rows), OUT, sum(1 for n in names if n in levels),
+                                                    os.path.getsize(OUT) / 1e6))
 
 
 if __name__ == "__main__":

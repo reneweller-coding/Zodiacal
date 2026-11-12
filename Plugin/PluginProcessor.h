@@ -1,12 +1,17 @@
 /**
  * @file PluginProcessor.h
  * @brief The plugin: the engine behind the host's parameters, the factory bank as the host's programs, MIDI in, and
- *        the state (every parameter and the program chosen).
+ *        the state (every parameter and the program chosen); the preset map, its routes and the journeys
+ *        (12.11.2026), walked ten times a second on the message thread: a step sets the parameters and the matrix of
+ *        the sound it goes to and lets the engine glide there (Engine::beginGlide).
  * @author Rene Weller
  */
 #pragma once
 
 #include "granular/Engine.h"
+#include "granular/Journey.h"
+#include "granular/PresetMap.h"
+#include "granular/Route.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -15,9 +20,19 @@
 #include <string>
 
 /** @brief The processor. */
-class ZodiacalProcessor final : public juce::AudioProcessor
+class ZodiacalProcessor final : public juce::AudioProcessor, private juce::Timer
 {
 public:
+    /** @brief The map's cursor and how it plays. */
+    struct MapSettings
+    {
+        bool  m_on = false;      ///< the cursor plays (the blend of the presets round it)
+        float m_x = 0.5f;        ///< across, 0 .. 1
+        float m_y = 0.5f;        ///< up, 0 .. 1
+        float m_radius = 0.6f;   ///< the blend's width in the spacing of the presets there
+        float m_glide = 3.0f;    ///< seconds the sound takes to follow the cursor
+    };
+
     ZodiacalProcessor();
     ~ZodiacalProcessor() override;
 
@@ -115,9 +130,79 @@ public:
     /** @return the panel's keyboard (its notes join the host's) */
     juce::MidiKeyboardState &keys() { return m_keys; }
 
+    /**
+     * @brief Glides into a factory preset (a journey's step, the map's click on a point).
+     * @param[in] index    the preset
+     * @param[in] seconds  the glide
+     */
+    void glideToPreset( int index, double seconds );
+    /** @return the map's cursor and settings */
+    const MapSettings &map() const { return m_map; }
+    /**
+     * @brief Switches the map's cursor on (its blend plays) or off.
+     * @param[in] on  on
+     */
+    void setMapOn( bool on );
+    /**
+     * @brief Moves the map's cursor (the sound follows while the map is on).
+     * @param[in] x  across, 0 .. 1
+     * @param[in] y  up, 0 .. 1
+     */
+    void setMapCursor( float x, float y );
+    /**
+     * @brief The blend's width.
+     * @param[in] radius  in the spacing of the presets there, 0.1 .. 4
+     */
+    void setMapRadius( float radius );
+    /**
+     * @brief How fast the sound follows the cursor.
+     * @param[in] seconds  the glide, 0.2 .. 30
+     */
+    void setMapGlide( float seconds );
+    /** @return the presets round the cursor at the last blend, with their weights */
+    const granular::MapNeighbours &mapAround() const { return m_around; }
+    /** @return the route (the panel draws it) */
+    const granular::Route &route() const { return m_route; }
+    /**
+     * @brief Walks a built-in route from where the cursor is; the map switches on.
+     * @param[in] index  0 .. numRoutePresets() - 1
+     * @param[in] loop   start over after the last point
+     */
+    void startRoute( int index, bool loop );
+    /** @brief Stops the walk; the cursor stays. */
+    void stopRoute();
+    /**
+     * @brief The route's pace.
+     * @param[in] speed  1 as written, 0.1 .. 10
+     */
+    void setRouteSpeed( float speed ) { m_routeSpeed = std::clamp( speed, 0.1f, 10.0f ); }
+    /** @return the route's pace */
+    float routeSpeed() const { return m_routeSpeed; }
+    /** @return the built-in route walked, -1 none */
+    int routeIndex() const { return m_routeIndex; }
+    /**
+     * @brief Plays a built-in journey from its first step; the map switches off.
+     * @param[in] index  0 .. numBuiltinJourneys() - 1
+     */
+    void startJourney( int index );
+    /** @brief Stops the journey; the sound stays where it is. */
+    void stopJourney();
+    /** @return the journey's player (its step, what is left of it) */
+    const granular::JourneyPlayer &journey() const { return m_journey; }
+    /** @return the built-in journey played, -1 none */
+    int journeyIndex() const { return m_journeyIndex; }
+
 private:
     /** @return the host's parameters, from the table */
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
+    /** @brief The walk, the map's blend and the journey, ten times a second. */
+    void timerCallback() override;
+    /**
+     * @brief Sets a sound's parameters and matrix and lets the engine glide there.
+     * @param[in] s        the sound
+     * @param[in] seconds  the glide
+     */
+    void applySound( const granular::MorphState &s, double seconds );
 
     juce::AudioProcessorValueTreeState                       m_state;    ///< the host's parameters
     granular::Engine                                         m_engine;   ///< the instrument
@@ -126,6 +211,17 @@ private:
     mutable std::mutex                                       m_errorLock;     ///< guards m_error
     std::string                                              m_error;         ///< why the engine did not open
     juce::MidiKeyboardState                                  m_keys;          ///< the panel's keyboard
+    MapSettings                                              m_map;           ///< the map's cursor
+    bool                    m_mapMoved = false;                               ///< the cursor moved since the last blend
+    double                  m_lastBlend = 0.0;                                ///< when the last blend went out (ms)
+    granular::MapBlender    m_blender;                                        ///< the presets as sounds
+    granular::MapNeighbours m_around;                                         ///< the last blend's neighbours
+    granular::Route         m_route;                                          ///< the route walked
+    float                   m_routeSpeed = 1.0f;                              ///< its pace
+    int                     m_routeIndex = -1;                                ///< the built-in route, -1 none
+    granular::JourneyPlayer m_journey;                                        ///< the journey played
+    int                     m_journeyIndex = -1;                              ///< the built-in journey, -1 none
+    double                  m_lastTick = 0.0;                                 ///< the timer's last tick (ms)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( ZodiacalProcessor )
 };

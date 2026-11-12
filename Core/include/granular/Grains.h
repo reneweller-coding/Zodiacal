@@ -39,7 +39,7 @@ namespace granular
 
 constexpr int GrainsPerBlock = 64;     ///< slots one render block sums
 constexpr int SearchCap = 65536;       ///< units one request scores at most (an even sample of a larger corpus)
-constexpr int OutChannels = 4;         ///< near L, near R, far L, far R
+constexpr int OutChannels = 6;         ///< near L, near R, far L, far R, floor L, floor R
 
 /** @brief How the GPU half is laid out; fixed while it is open. */
 struct GrainConfig
@@ -90,7 +90,9 @@ struct GrainRequest
     std::int32_t  m_onsetSample;    ///< the sample of the block it starts on
     std::int32_t  m_flags;          ///< RequestFlagE
     std::uint32_t m_seed;           ///< its dice
-    std::int32_t  m_pad[4];         ///< to 160 bytes
+    std::int32_t  m_bus;            ///< 0 the near and far buses (by m_far), 1 the floor's (the ground voice)
+    std::int32_t  m_gen;            ///< the generation it chooses from (12.11.2026: a glide fades between two)
+    std::int32_t  m_pad[2];         ///< to 160 bytes
 };
 static_assert( sizeof( GrainRequest ) == 160, "one request is 160 bytes" );
 
@@ -148,12 +150,11 @@ public:
      * @brief Renders one block: the births, then every live grain.
      * @param[in]  requests  the births, count of them
      * @param[in]  count     how many (at most maxRequests)
-     * @param[in]  gen       the generation the births choose from
      * @param[in]  highWater one past the highest slot in use
      * @param[out] out       receives OutChannels x blockSize samples, channel after channel
      * @return false when the GPU failed
      */
-    bool render( const GrainRequest *requests, int count, int gen, int highWater, float *out );
+    bool render( const GrainRequest *requests, int count, int highWater, float *out );
     /**
      * @brief What the last render() chose, one per request.
      * @return the choices, as many as that render's requests
