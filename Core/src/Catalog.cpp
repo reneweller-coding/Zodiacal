@@ -1,0 +1,197 @@
+/**
+ * @file Catalog.cpp
+ * @brief The catalogue (Catalog.inc), the palettes and where the library lies (Catalog.h).
+ * @author Rene Weller
+ */
+#include "granular/Catalog.h"
+
+#include "granular/Dsp.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+
+namespace granular
+{
+namespace
+{
+#include "Catalog.inc"
+
+/** @brief A palette: its name and the categories it draws from (empty lists with a kind: all of that kind). */
+struct PaletteDef
+{
+    const char *m_name;           ///< as the panel shows it
+    int         m_allKinds = -1;  ///< -1: the list below; 0 every texture category; 1 every field one; 2 every one
+    const char *m_cats[10];       ///< the categories, ends at the first null
+};
+
+/** @brief The palettes, in the order of PaletteNames. */
+const PaletteDef Palettes[NumPalettes] = {
+    { "Bowls & Bells", -1, { "singing-bowl", "crystal-bowl", "bell", "digital-bell", "gong", "tine" } },
+    { "Glass & Ice", -1, { "glass", "ice", "crystal-bowl", "water-tone", "fr-ice-snow" } },
+    { "Choir & Chant", -1, { "choir", "chant", "solo-voice", "overtone-voice" } },
+    { "Strings", -1, { "string-ensemble", "long-string", "bowed-low-string", "drone-string", "bowed-folk" } },
+    { "Organs & Horns", -1, { "pipe-organ", "reed-organ", "overtone-horn", "brass", "blown-vessel" } },
+    { "Pads & Drones", -1,
+      { "analog-pad", "modular-drone", "drone-ensemble", "sub-drone", "feedback-drone", "just-chord" } },
+    { "Keys & Mallets", -1, { "piano", "electric-piano", "mallet", "gamelan", "tape-keyboard" } },
+    { "Plucked", -1, { "guitar", "steel-guitar", "zither-harp", "tine" } },
+    { "Breath", -1, { "flute", "blown-vessel", "pipe-tank", "low-wind", "cave-wind" } },
+    { "Metal & Wire", -1, { "bowed-metal", "singing-wire", "waterphone", "gong", "pipe-tank" } },
+    { "Tape & Radio", -1,
+      { "tape-loop", "tape-keyboard", "radio", "electrical-hum", "fr-radio-space", "fr-crackle-media" } },
+    { "Pure & Just", -1, { "pure-tone", "just-chord", "crystal-bowl", "overtone-voice" } },
+    { "Water", -1,
+      { "water-tone", "waterphone", "fr-river", "fr-sea", "fr-underwater", "fr-rain-roof", "fr-rain-land",
+        "fr-wetland" } },
+    { "Weather", -1,
+      { "low-wind", "cave-wind", "fr-wind", "fr-rain-roof", "fr-rain-land", "fr-ice-snow", "fr-cave" } },
+    { "Night Country", -1, { "fr-night-country", "fr-insects", "fr-foliage", "fr-wetland", "fr-rainforest" } },
+    { "Industrial", -1,
+      { "engine-hull", "electrical-hum", "fr-factory", "fr-ventilation", "fr-metal-creak", "fr-electric",
+        "fr-contact-structure", "fr-ship-port" } },
+    { "Deep Space", -1,
+      { "radio", "sub-drone", "feedback-drone", "fr-radio-space", "fr-empty-space", "fr-dark-drone-noise",
+        "fr-seismic" } },
+    { "Ritual", -1,
+      { "gong", "chant", "singing-bowl", "overtone-voice", "fr-ritual-objects", "fr-fire", "fr-cave" } },
+    { "Grain & Crackle", -1, { "fr-grain-texture", "fr-crackle-media", "fr-fire", "fr-foliage", "fr-mud-bubbles" } },
+    { "Cities & Ports", -1, { "fr-city", "fr-transport", "fr-ship-port", "fr-murmur", "fr-tunnel", "fr-abandoned" } },
+    { "Earth", -1, { "fr-geothermal", "fr-seismic", "fr-cave", "fr-desert", "fr-polar-station", "sub-drone" } },
+    { "Tonal Mix", 0, {} },
+    { "Field Mix", 1, {} },
+    { "Everything", 2, {} },
+};
+
+/**
+ * @brief A category's index by name.
+ * @param[in] name  the category
+ * @return its index, -1 when there is none of that name
+ */
+int categoryByName( const char *name )
+{
+    for ( int i = 0; i < NumCatalogCategories; ++i )
+        if ( std::strcmp( CatalogCategories[i], name ) == 0 ) return i;
+    return -1;
+}
+
+/**
+ * @brief Whether a folder holds the library's audio.
+ * @param[in] dir  the folder
+ * @return true when it has Textures or FieldRecordings in it
+ */
+bool holdsLibrary( const std::filesystem::path &dir )
+{
+    std::error_code ec;
+    return std::filesystem::is_directory( dir / "Textures", ec ) ||
+           std::filesystem::is_directory( dir / "FieldRecordings", ec );
+}
+}   // namespace
+
+const char *const PaletteNames[NumPalettes] = {
+    Palettes[0].m_name,  Palettes[1].m_name,  Palettes[2].m_name,  Palettes[3].m_name,  Palettes[4].m_name,
+    Palettes[5].m_name,  Palettes[6].m_name,  Palettes[7].m_name,  Palettes[8].m_name,  Palettes[9].m_name,
+    Palettes[10].m_name, Palettes[11].m_name, Palettes[12].m_name, Palettes[13].m_name, Palettes[14].m_name,
+    Palettes[15].m_name, Palettes[16].m_name, Palettes[17].m_name, Palettes[18].m_name, Palettes[19].m_name,
+    Palettes[20].m_name, Palettes[21].m_name, Palettes[22].m_name, Palettes[23].m_name,
+};
+
+int catalogSize()
+{
+    return NumCatalogClips;
+}
+
+const CatalogClip &catalogClip( int i )
+{
+    return CatalogClips[std::clamp( i, 0, NumCatalogClips - 1 )];
+}
+
+int catalogCategories()
+{
+    return NumCatalogCategories;
+}
+
+const char *catalogCategory( int i )
+{
+    return i >= 0 && i < NumCatalogCategories ? CatalogCategories[i] : "";
+}
+
+const char *catalogWorld( int i )
+{
+    return i >= 0 && i < NumCatalogWorlds ? CatalogWorlds[i] : "";
+}
+
+const char *catalogGesture( int i )
+{
+    return i >= 0 && i < NumCatalogGestures ? CatalogGestures[i] : "";
+}
+
+std::vector<int> paletteCategories( int palette )
+{
+    const PaletteDef &p = Palettes[std::clamp( palette, 0, NumPalettes - 1 )];
+    std::vector<int>  cats;
+    if ( p.m_allKinds >= 0 )
+    {
+        for ( int c = 0; c < NumCatalogCategories; ++c )
+        {
+            const bool field = std::strncmp( CatalogCategories[c], "fr-", 3 ) == 0;
+            if ( p.m_allKinds == 2 || ( p.m_allKinds == 1 ) == field ) cats.push_back( c );
+        }
+        return cats;
+    }
+    for ( const char *name : p.m_cats )
+    {
+        if ( name == nullptr ) break;
+        if ( const int c = categoryByName( name ); c >= 0 ) cats.push_back( c );
+    }
+    return cats;
+}
+
+std::vector<int> paletteClips( int palette, int count, std::uint32_t seed )
+{
+    const std::vector<int>        cats = paletteCategories( palette );
+    std::vector<std::vector<int>> byCat( cats.size() );
+    for ( int i = 0; i < NumCatalogClips; ++i )
+        for ( size_t k = 0; k < cats.size(); ++k )
+            if ( CatalogClips[i].m_category == cats[k] ) byCat[k].push_back( i );
+    Rng rng;
+    rng.seed( 0x2D1AC00Bull ^ ( static_cast<std::uint64_t>( seed ) * 0x9E3779B97F4A7C15ull ) ^
+              static_cast<std::uint64_t>( palette ) << 32 );
+    auto shuffle = [&rng]( std::vector<int> &v )
+    {
+        for ( size_t i = v.size(); i > 1; --i ) std::swap( v[i - 1], v[rng.next() % i] );
+    };
+    for ( auto &v : byCat ) shuffle( v );
+    std::vector<int> order( cats.size() );
+    for ( size_t k = 0; k < order.size(); ++k ) order[k] = static_cast<int>( k );
+    shuffle( order );
+    std::vector<int> out;
+    for ( size_t round = 0; static_cast<int>( out.size() ) < count; ++round )
+    {
+        bool any = false;
+        for ( int k : order )
+            if ( round < byCat[k].size() && static_cast<int>( out.size() ) < count )
+            {
+                out.push_back( byCat[k][round] );
+                any = true;
+            }
+        if ( !any ) break;
+    }
+    return out;
+}
+
+std::string findLibrary()
+{
+    std::vector<std::filesystem::path> roots;
+    for ( const char *env : { "ZODIACAL_LIBRARY", "AMBIENT_LIBRARY" } )
+        if ( const char *v = std::getenv( env ); v != nullptr && *v ) roots.emplace_back( v );
+    if ( const char *home = std::getenv( "USERPROFILE" ) ) roots.push_back( std::filesystem::path( home ) / "Documents" / "Noctuary" );
+    if ( const char *shared = std::getenv( "ProgramData" ) ) roots.push_back( std::filesystem::path( shared ) / "Noctuary" );
+    if ( const char *local = std::getenv( "LOCALAPPDATA" ) ) roots.push_back( std::filesystem::path( local ) / "Noctuary" );
+    for ( const auto &r : roots )
+        if ( holdsLibrary( r ) ) return r.string();
+    return {};
+}
+
+}   // namespace granular

@@ -1,0 +1,334 @@
+/**
+ * @file PluginEditor.cpp
+ * @brief The panel (PluginEditor.h).
+ * @author Rene Weller
+ */
+#include "PluginEditor.h"
+
+#include "Theme.h"
+#include "granular/Presets.h"
+
+using granular::ParamIdE;
+using P = granular::ParamIdE;   ///< short for the pages' lists
+using F = frame::FamilyE;       ///< short for the boxes' families
+
+namespace
+{
+constexpr int KnobWidth = 74;     ///< a knob's cell
+constexpr int ChoiceWidth = 150;  ///< a menu's cell
+constexpr int CellHeight = 96;    ///< a cell's height
+constexpr int BoxTitle = 22;      ///< a box's title
+constexpr int HeaderHeight = 48;  ///< the header
+
+/** @return the pages: their names and boxes */
+std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
+{
+    return {
+        { "Grains",
+          { { "Corpus", F::SOURCE, { P::PALETTE, P::PALETTE_CLIPS, P::PALETTE_SEED } },
+            { "Grains", F::SOURCE, { P::DENSITY, P::LENGTH, P::LENGTH_JITTER, P::SHAPE, P::FLAT, P::REVERSE } },
+            { "Voice", F::ENVELOPE, { P::ATTACK, P::RELEASE, P::VELOCITY } } } },
+        { "Selection",
+          { { "Scan", F::SOURCE, { P::COHERENCE, P::SCAN, P::SPRAY } },
+            { "Fit", F::FILTER, { P::HARMONY, P::CHORD, P::SHIFT, P::REGISTER } },
+            { "Timbre", F::FILTER, { P::BRIGHT, P::NOISE, P::FOCUS, P::VARIETY } },
+            { "Pitch", F::FILTER, { P::DETUNE, P::OCTAVES } } } },
+        { "Motion",
+          { { "Swarm", F::MOTION, { P::SWARM, P::SWARM_RATE, P::WIDTH, P::SOURCE_WIDTH } },
+            { "Rhythm", F::MOTION, { P::BURST, P::PULSE } },
+            { "Drops", F::ENVELOPE, { P::DROPS, P::DROP_LENGTH, P::DROP_LEVEL, P::DROP_HEIGHT } } } },
+        { "Harmony",
+          { { "Conductor", F::MOTION,
+              { P::AUTO, P::AUTO_MODE, P::AUTO_NOTES, P::AUTO_RATE, P::AUTO_LOW, P::AUTO_HIGH, P::CONSONANCE, P::WANDER } },
+            { "Tuning", F::FILTER, { P::SCALE, P::ROOT } } } },
+        { "Space",
+          { { "Distance", F::SPACE, { P::DISTANCE } },
+            { "Hall", F::SPACE, { P::HALL_SIZE, P::HALL_DECAY, P::HALL_DAMP, P::HALL_SEND } },
+            { "Echo", F::SPACE, { P::ECHO, P::ECHO_TIME, P::ECHO_FEEDBACK } },
+            { "Master", F::SPACE, { P::MASTER } } } },
+    };
+}
+
+/**
+ * @brief The width a control's cell needs.
+ * @param[in] id  the parameter
+ * @return pixels
+ */
+int cellWidth( ParamIdE id )
+{
+    return granular::paramDesc( id ).m_kind == granular::ParamKindE::CHOICE ? ChoiceWidth : KnobWidth;
+}
+}   // namespace
+
+ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups ) : m_groups( std::move( groups ) )
+{
+    for ( const auto &grp : m_groups )
+    {
+        std::vector<Control> row;
+        for ( ParamIdE id : grp.m_ids )
+        {
+            const auto &d = granular::paramDesc( id );
+            Control     c;
+            c.m_id = id;
+            const juce::String key = ZodiacalProcessor::paramId( id );
+            if ( d.m_kind == granular::ParamKindE::CHOICE )
+            {
+                auto box = std::make_unique<frame::Choice>( nullptr, static_cast<int>( id ) );
+                for ( int k = 0; k < d.m_numChoices; ++k ) box->addItem( d.m_choices[k], k + 1 );
+                c.m_combo = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>( proc.state(), key, *box );
+                c.m_widget = std::move( box );
+            }
+            else if ( d.m_kind == granular::ParamKindE::TOGGLE )
+            {
+                auto sw = std::make_unique<frame::Switch>( nullptr, static_cast<int>( id ) );
+                sw->setButtonText( d.m_name );
+                c.m_button = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>( proc.state(), key, *sw );
+                c.m_widget = std::move( sw );
+            }
+            else
+            {
+                auto knob = std::make_unique<frame::Knob>( juce::Slider::RotaryHorizontalVerticalDrag,
+                                                           juce::Slider::TextBoxBelow, nullptr, static_cast<int>( id ) );
+                knob->setTextBoxStyle( juce::Slider::TextBoxBelow, false, KnobWidth - 6, 16 );
+                c.m_slider = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>( proc.state(), key, *knob );
+                knob->setTextValueSuffix( d.m_unit[0] ? juce::String( " " ) + d.m_unit : juce::String() );
+                c.m_widget = std::move( knob );
+            }
+            if ( d.m_kind != granular::ParamKindE::TOGGLE )
+            {
+                c.m_label = std::make_unique<juce::Label>( juce::String(), d.m_name );
+                c.m_label->setJustificationType( juce::Justification::centred );
+                c.m_label->setFont( juce::FontOptions( 12.0f ) );
+                c.m_label->setColour( juce::Label::textColourId, zodiacalui::colour::Dim );
+                addAndMakeVisible( *c.m_label );
+            }
+            addAndMakeVisible( *c.m_widget );
+            row.push_back( std::move( c ) );
+        }
+        m_controls.push_back( std::move( row ) );
+    }
+}
+
+ParamPageView::~ParamPageView() = default;
+
+int ParamPageView::heightFor( int width ) const
+{
+    int x = 4, rows = 1;
+    for ( size_t g = 0; g < m_groups.size(); ++g )
+    {
+        int w = 12;
+        for ( const auto &c : m_controls[g] ) w += cellWidth( c.m_id );
+        if ( x > 4 && x + w > width - 4 )
+        {
+            x = 4;
+            ++rows;
+        }
+        x += w + 10;
+    }
+    return rows * ( BoxTitle + CellHeight + 14 ) + 4;
+}
+
+void ParamPageView::resized()
+{
+    m_boxes.clear();
+    int       x = 4, y = 4;
+    const int right = getWidth() - 4;
+    for ( size_t g = 0; g < m_groups.size(); ++g )
+    {
+        int width = 12;
+        for ( const auto &c : m_controls[g] ) width += cellWidth( c.m_id );
+        if ( x > 4 && x + width > right )
+        {
+            x = 4;
+            y += BoxTitle + CellHeight + 14;
+        }
+        const juce::Rectangle<int> box( x, y, width, BoxTitle + CellHeight + 6 );
+        m_boxes.push_back( box );
+        int cx = box.getX() + 6;
+        for ( auto &c : m_controls[g] )
+        {
+            const int                  w = cellWidth( c.m_id );
+            const juce::Rectangle<int> cell( cx, box.getY() + BoxTitle, w, CellHeight );
+            const auto                &d = granular::paramDesc( c.m_id );
+            if ( d.m_kind == granular::ParamKindE::CHOICE )
+            {
+                c.m_label->setBounds( cell.withHeight( 18 ).translated( 0, 14 ) );
+                c.m_widget->setBounds( cell.reduced( 6, 0 ).withHeight( 24 ).translated( 0, 36 ) );
+            }
+            else if ( d.m_kind == granular::ParamKindE::TOGGLE )
+                c.m_widget->setBounds( cell.reduced( 4, 30 ) );
+            else
+            {
+                c.m_label->setBounds( cell.withHeight( 16 ) );
+                c.m_widget->setBounds( cell.withTrimmedTop( 16 ).reduced( 2, 0 ) );
+            }
+            cx += w;
+        }
+        x += width + 10;
+    }
+}
+
+void ParamPageView::paint( juce::Graphics &g )
+{
+    const frame::Skin &s = zodiacalui::skin();
+    for ( size_t i = 0; i < m_boxes.size(); ++i )
+    {
+        const auto        r = m_boxes[i].toFloat();
+        const juce::Colour c = s.family( m_groups[i].m_family );
+        g.setColour( s.m_group );
+        g.fillRoundedRectangle( r, s.m_radius );
+        g.setColour( c.withAlpha( 0.35f ) );
+        g.drawRoundedRectangle( r.reduced( 0.5f ), s.m_radius, 1.0f );
+        g.setColour( c );
+        g.fillRoundedRectangle( r.getX() + 8.0f, r.getY() + 7.0f, 3.0f, 10.0f, 1.5f );
+        g.setFont( juce::FontOptions( 13.0f ) );
+        g.drawText( m_groups[i].m_title.toUpperCase(), r.withHeight( static_cast<float>( BoxTitle ) ).withTrimmedLeft( 16.0f ).toNearestInt(),
+                    juce::Justification::centredLeft );
+    }
+}
+
+ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
+    : AudioProcessorEditor( proc ), m_proc( proc ), m_look( zodiacalui::skin() ), m_view( proc.engine() ),
+      m_keyboard( proc.keys(), juce::MidiKeyboardComponent::horizontalKeyboard )
+{
+    setLookAndFeel( &m_look );
+    m_title.setText( "ZODIACAL", juce::dontSendNotification );
+    m_title.setFont( juce::FontOptions( "Segoe UI Light", 26.0f, juce::Font::plain ).withKerningFactor( 0.3f ) );
+    m_title.setColour( juce::Label::textColourId, zodiacalui::colour::Accent );
+    addAndMakeVisible( m_title );
+    fillBank();
+    m_bank.onChange = [this]
+    {
+        const int i = m_bank.getSelectedId() - 1;
+        if ( i >= 0 && i != m_proc.getCurrentProgram() ) m_proc.setCurrentProgram( i );
+    };
+    addAndMakeVisible( m_bank );
+    m_prev.onClick = [this] { m_proc.setCurrentProgram( ( m_proc.getCurrentProgram() + m_proc.getNumPrograms() - 1 ) % m_proc.getNumPrograms() ); };
+    m_next.onClick = [this] { m_proc.setCurrentProgram( ( m_proc.getCurrentProgram() + 1 ) % m_proc.getNumPrograms() ); };
+    addAndMakeVisible( m_prev );
+    addAndMakeVisible( m_next );
+    m_autoBinding = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        proc.state(), ZodiacalProcessor::paramId( P::AUTO ), m_auto );
+    addAndMakeVisible( m_auto );
+    m_fill.onClick = [this] { m_proc.engine().requestFill(); };
+    m_fill.setTooltip( "The conductor fills its chord at once" );
+    addAndMakeVisible( m_fill );
+    m_panic.onClick = [this] { m_proc.engine().panic(); };
+    m_panic.setTooltip( "Everything silent at once: voices, grains, hall, echo" );
+    addAndMakeVisible( m_panic );
+    m_error.setColour( juce::Label::textColourId, zodiacalui::colour::Bad );
+    addChildComponent( m_error );
+    addAndMakeVisible( m_view );
+    int index = 0;
+    for ( auto &page : pages() )
+    {
+        auto *tab = m_tabs.add( new frame::FlatTab( page.first ) );
+        tab->onClick = [this, index] { showPage( index ); };
+        addAndMakeVisible( tab );
+        m_pages.push_back( std::make_unique<ParamPageView>( proc, page.second ) );
+        addChildComponent( *m_pages.back() );
+        ++index;
+    }
+    m_keyboard.setAvailableRange( 24, 108 );
+    m_keyboard.setKeyWidth( 14.0f );
+    m_keyboard.setColour( juce::MidiKeyboardComponent::keyDownOverlayColourId, zodiacalui::colour::Accent.withAlpha( 0.7f ) );
+    addAndMakeVisible( m_keyboard );
+    showPage( 0 );
+    setResizable( true, true );
+    setResizeLimits( 960, 700, 3000, 2000 );
+    setSize( 1180, 820 );
+    // ZODIACAL_SHOT=<file.png>[;page]: a picture of the panel once the corpus plays, then the program ends (silent)
+    if ( const auto shot = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ); shot.isNotEmpty() )
+    {
+        m_shot = juce::File( shot.upToFirstOccurrenceOf( ";", false, false ) );
+        showPage( shot.fromFirstOccurrenceOf( ";", false, false ).getIntValue() );
+    }
+    startTimerHz( 4 );
+}
+
+ZodiacalEditor::~ZodiacalEditor()
+{
+    setLookAndFeel( nullptr );
+}
+
+void ZodiacalEditor::fillBank()
+{
+    m_bank.clear( juce::dontSendNotification );
+    juce::String group;
+    for ( int i = 0; i < granular::numPresets(); ++i )
+    {
+        const auto &p = granular::factoryPreset( i );
+        if ( group != p.m_group )
+        {
+            group = p.m_group;
+            m_bank.addSectionHeading( group );
+        }
+        m_bank.addItem( p.m_name, i + 1 );
+    }
+}
+
+void ZodiacalEditor::showPage( int index )
+{
+    m_page = index;
+    for ( size_t i = 0; i < m_pages.size(); ++i )
+    {
+        m_pages[i]->setVisible( static_cast<int>( i ) == index );
+        m_tabs[static_cast<int>( i )]->setToggleState( static_cast<int>( i ) == index, juce::dontSendNotification );
+    }
+}
+
+void ZodiacalEditor::timerCallback()
+{
+    if ( const int p = m_proc.getCurrentProgram(); p != m_shownProgram )
+    {
+        m_shownProgram = p;
+        m_bank.setSelectedId( p + 1, juce::dontSendNotification );
+    }
+    const std::string error = m_proc.engineError();
+    m_error.setText( error.empty() ? juce::String() : "The GPU did not open: " + juce::String( error ), juce::dontSendNotification );
+    m_error.setVisible( !error.empty() );
+    if ( m_shot != juce::File() && ++m_shotTicks >= 60 )   // 15 s: the palette read and the cloud grown
+    {
+        const juce::Image  img = createComponentSnapshot( getLocalBounds() );
+        juce::PNGImageFormat png;
+        m_shot.deleteFile();
+        if ( auto out = m_shot.createOutputStream() ) png.writeImageToStream( img, *out );
+        m_shot = juce::File();
+        juce::MessageManager::callAsync( [] { juce::JUCEApplicationBase::quit(); } );
+    }
+}
+
+void ZodiacalEditor::paint( juce::Graphics &g )
+{
+    m_backdrop.paint( g, getLocalBounds(), HeaderHeight + 8, zodiacalui::skin(), true );
+    zodiacalui::drawLogo( g, m_logoArea );
+}
+
+void ZodiacalEditor::resized()
+{
+    auto r = getLocalBounds().reduced( 10, 8 );
+    auto header = r.removeFromTop( HeaderHeight );
+    m_logoArea = header.removeFromLeft( HeaderHeight ).toFloat().reduced( 4.0f );
+    m_title.setBounds( header.removeFromLeft( 170 ) );
+    m_panic.setBounds( header.removeFromRight( 70 ).reduced( 2, 10 ) );
+    m_fill.setBounds( header.removeFromRight( 60 ).reduced( 2, 10 ) );
+    m_auto.setBounds( header.removeFromRight( 100 ).reduced( 2, 10 ) );
+    m_prev.setBounds( header.removeFromLeft( 34 ).reduced( 2, 10 ) );
+    m_bank.setBounds( header.removeFromLeft( std::min( 340, header.getWidth() - 40 ) ).reduced( 2, 10 ) );
+    m_next.setBounds( header.removeFromLeft( 34 ).reduced( 2, 10 ) );
+    m_error.setBounds( header.reduced( 8, 10 ) );
+    r.removeFromTop( 6 );
+    m_keyboard.setBounds( r.removeFromBottom( 64 ) );
+    // the keys from C1 to C8 across the whole width (50 white keys)
+    m_keyboard.setKeyWidth( static_cast<float>( m_keyboard.getWidth() ) / 50.0f );
+    m_keyboard.setLowestVisibleKey( 24 );
+    r.removeFromBottom( 6 );
+    int pageHeight = 0;
+    for ( const auto &p : m_pages ) pageHeight = std::max( pageHeight, p->heightFor( r.getWidth() ) );
+    auto      page = r.removeFromBottom( pageHeight );
+    auto      tabs = r.removeFromBottom( 30 );
+    for ( auto *t : m_tabs ) t->setBounds( tabs.removeFromLeft( 110 ).reduced( 2, 2 ) );
+    for ( auto &p : m_pages ) p->setBounds( page );
+    r.removeFromBottom( 6 );
+    m_view.setBounds( r );
+}

@@ -1,0 +1,543 @@
+/**
+ * @file Corpus.cpp
+ * @brief Decoding, analysing and caching the corpus (Corpus.h).
+ * @author Rene Weller
+ */
+#include "granular/Corpus.h"
+
+#include "granular/Catalog.h"
+#include "granular/Dsp.h"
+
+#define DR_FLAC_IMPLEMENTATION
+#include "dr_flac.h"
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+
+#if defined( _WIN32 )
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
+namespace granular
+{
+namespace
+{
+constexpr int          Half = UnitWindow / 2;   ///< bins of the spectrum used
+constexpr std::uint32_t CacheMagic = 0x494E555Au;   ///< "ZUNI"
+constexpr std::uint32_t CacheVersion = 5;           ///< bumped whenever the analysis changes
+constexpr float         Partial = 0.5f;   ///< how far a unit's own level is levelled (0 the clip's only .. 1 fully)
+
+/** @brief The FFT's tables for UnitWindow points, made once. */
+struct FftTables
+{
+    std::vector<std::complex<float>> m_twiddle;   ///< e^{-2 pi i k / N}, k < N/2
+    std::vector<int>                 m_rev;       ///< the bit reversal
+    std::vector<float>               m_hann;      ///< the analysis window
+
+    FftTables() : m_twiddle( Half ), m_rev( UnitWindow ), m_hann( UnitWindow )
+    {
+        for ( int k = 0; k < Half; ++k )
+            m_twiddle[k] = std::polar( 1.0f, static_cast<float>( -2.0 * 3.14159265358979 * k / UnitWindow ) );
+        int bits = 0;
+        while ( ( 1 << bits ) < UnitWindow ) ++bits;
+        for ( int i = 0; i < UnitWindow; ++i )
+        {
+            int r = 0;
+            for ( int b = 0; b < bits; ++b )
+                if ( i & ( 1 << b ) ) r |= 1 << ( bits - 1 - b );
+            m_rev[i] = r;
+        }
+        for ( int i = 0; i < UnitWindow; ++i )
+            m_hann[i] = static_cast<float>( 0.5 - 0.5 * std::cos( 2.0 * 3.14159265358979 * i / UnitWindow ) );
+    }
+};
+
+/** @return the tables */
+const FftTables &fftTables()
+{
+    static const FftTables t;
+    return t;
+}
+
+/**
+ * @brief An in-place radix-2 FFT of UnitWindow points.
+ * @param[in,out] x  the signal in, the spectrum out
+ */
+void fft( std::vector<std::complex<float>> &x )
+{
+    const FftTables &t = fftTables();
+    for ( int i = 0; i < UnitWindow; ++i )
+        if ( i < t.m_rev[i] ) std::swap( x[i], x[t.m_rev[i]] );
+    for ( int len = 2; len <= UnitWindow; len <<= 1 )
+    {
+        const int step = UnitWindow / len;
+        for ( int i = 0; i < UnitWindow; i += len )
+            for ( int k = 0; k < len / 2; ++k )
+            {
+                const std::complex<float> w = t.m_twiddle[k * step];
+                const std::complex<float> a = x[i + k], b = x[i + k + len / 2] * w;
+                x[i + k] = a + b;
+                x[i + k + len / 2] = a - b;
+            }
+    }
+}
+
+/** @brief The units of one clip as the cache keeps them. */
+struct CachedUnits
+{
+    float                   m_loudDb = -20.0f;   ///< the clip's RMS after normalisation
+    std::vector<CorpusUnit> m_units;             ///< its units (m_clip 0)
+    std::vector<float>      m_unitDb;            ///< their RMS
+};
+
+/**
+ * @brief Where a clip's units are cached.
+ * @param[in] rel  the clip's path in the library
+ * @return the cache file, empty when there is no place for one
+ */
+std::filesystem::path cachePath( const std::string &rel )
+{
+    const char *local = std::getenv( "LOCALAPPDATA" );
+    if ( local == nullptr ) return {};
+    std::string name = rel;
+    for ( char &c : name )
+        if ( c == '/' || c == '\\' || c == ':' ) c = '_';
+    return std::filesystem::path( local ) / "Zodiacal" / "Units" / ( name + ".units" );
+}
+
+/**
+ * @brief The stamp of a file: its size and time, so that a changed clip is analysed again.
+ * @param[in] file  the file
+ * @return size xor time, 0 when it cannot be read
+ */
+std::uint64_t stampOf( const std::filesystem::path &file )
+{
+    std::error_code ec;
+    const auto      size = std::filesystem::file_size( file, ec );
+    if ( ec ) return 0;
+    const auto t = std::filesystem::last_write_time( file, ec );
+    if ( ec ) return 0;
+    return static_cast<std::uint64_t>( size ) * 0x9E3779B97F4A7C15ull ^
+           static_cast<std::uint64_t>( t.time_since_epoch().count() );
+}
+
+/**
+ * @brief Reads a clip's units from the cache.
+ * @param[in]  file   the cache file
+ * @param[in]  stamp  the clip's stamp
+ * @param[out] out    receives the units
+ * @return true when the cache had them for this stamp
+ */
+bool readCache( const std::filesystem::path &file, std::uint64_t stamp, CachedUnits &out )
+{
+    std::ifstream in( file, std::ios::binary );
+    if ( !in ) return false;
+    std::uint32_t magic = 0, version = 0, count = 0;
+    std::uint64_t st = 0;
+    in.read( reinterpret_cast<char *>( &magic ), 4 );
+    in.read( reinterpret_cast<char *>( &version ), 4 );
+    in.read( reinterpret_cast<char *>( &st ), 8 );
+    in.read( reinterpret_cast<char *>( &count ), 4 );
+    in.read( reinterpret_cast<char *>( &out.m_loudDb ), 4 );
+    if ( !in || magic != CacheMagic || version != CacheVersion || st != stamp || count > 1000000 ) return false;
+    out.m_units.resize( count );
+    out.m_unitDb.resize( count );
+    in.read( reinterpret_cast<char *>( out.m_units.data() ), static_cast<std::streamsize>( count * sizeof( CorpusUnit ) ) );
+    in.read( reinterpret_cast<char *>( out.m_unitDb.data() ), static_cast<std::streamsize>( count * sizeof( float ) ) );
+    return static_cast<bool>( in );
+}
+
+/**
+ * @brief Writes a clip's units into the cache (through a temporary file, so a reader never sees half of one).
+ * @param[in] file   the cache file
+ * @param[in] stamp  the clip's stamp
+ * @param[in] u      the units
+ */
+void writeCache( const std::filesystem::path &file, std::uint64_t stamp, const CachedUnits &u )
+{
+    std::error_code ec;
+    std::filesystem::create_directories( file.parent_path(), ec );
+    const std::filesystem::path tmp = file.string() + ".tmp" + std::to_string( GetCurrentThreadId() );
+    {
+        std::ofstream o( tmp, std::ios::binary );
+        if ( !o ) return;
+        const std::uint32_t magic = CacheMagic, version = CacheVersion,
+                            count = static_cast<std::uint32_t>( u.m_units.size() );
+        o.write( reinterpret_cast<const char *>( &magic ), 4 );
+        o.write( reinterpret_cast<const char *>( &version ), 4 );
+        o.write( reinterpret_cast<const char *>( &stamp ), 8 );
+        o.write( reinterpret_cast<const char *>( &count ), 4 );
+        o.write( reinterpret_cast<const char *>( &u.m_loudDb ), 4 );
+        o.write( reinterpret_cast<const char *>( u.m_units.data() ),
+                 static_cast<std::streamsize>( count * sizeof( CorpusUnit ) ) );
+        o.write( reinterpret_cast<const char *>( u.m_unitDb.data() ), static_cast<std::streamsize>( count * sizeof( float ) ) );
+    }
+    std::filesystem::rename( tmp, file, ec );
+    if ( ec ) std::filesystem::remove( tmp, ec );
+}
+
+/** @brief One clip, decoded and analysed, waiting to be joined to the corpus. */
+struct Loaded
+{
+    bool                      m_ok = false;   ///< it could be read
+    std::vector<std::int16_t> m_audio;        ///< interleaved stereo, normalised
+    double                    m_rate = 44100.0;   ///< its rate
+    CachedUnits               m_units;        ///< its units
+    std::int64_t              m_offset = 0;   ///< where the excerpt begins in the file, frames
+    bool                      m_whole = true; ///< the excerpt is the whole clip
+};
+
+/**
+ * @brief Normalises float stereo to 16 bits.
+ * @param[in]  L       left
+ * @param[in]  R       right
+ * @param[in]  frames  length
+ * @param[in]  rate    its sample rate
+ * @param[out] out     receives interleaved 16-bit stereo
+ * @param[out] mono    receives the normalised mono sum
+ * @return false when the clip is silent
+ */
+bool normalise( const float *L, const float *R, std::int64_t frames, double rate, std::vector<std::int16_t> &out,
+                std::vector<float> &mono )
+{
+    // the offset and the rumble under 20 Hz out first (some recordings carry a DC offset that every grain would turn
+    // into a thump): the mean, then a DC blocker
+    double ml = 0.0, mr = 0.0;
+    for ( std::int64_t i = 0; i < frames; ++i )
+    {
+        ml += L[i];
+        mr += R[i];
+    }
+    ml /= static_cast<double>( frames );
+    mr /= static_cast<double>( frames );
+    std::vector<float> l( static_cast<size_t>( frames ) ), r( static_cast<size_t>( frames ) );
+    const float        pole = static_cast<float>( 1.0 - 2.0 * 3.14159265358979 * 20.0 / rate );
+    float              xl = 0.0f, xr = 0.0f, yl = 0.0f, yr = 0.0f;
+    float              peak = 0.0f;
+    for ( std::int64_t i = 0; i < frames; ++i )
+    {
+        const float a = L[i] - static_cast<float>( ml ), b = R[i] - static_cast<float>( mr );
+        yl = a - xl + pole * yl;
+        yr = b - xr + pole * yr;
+        xl = a;
+        xr = b;
+        l[static_cast<size_t>( i )] = yl;
+        r[static_cast<size_t>( i )] = yr;
+        peak = std::max( { peak, std::fabs( yl ), std::fabs( yr ) } );
+    }
+    if ( !( peak > 1e-6f ) ) return false;
+    const float g = 0.98f / peak;
+    out.resize( static_cast<size_t>( frames ) * 2 );
+    mono.resize( static_cast<size_t>( frames ) );
+    for ( std::int64_t i = 0; i < frames; ++i )
+    {
+        const float lv = l[static_cast<size_t>( i )] * g, rv = r[static_cast<size_t>( i )] * g;
+        out[static_cast<size_t>( 2 * i )] = static_cast<std::int16_t>( std::lrint( lv * 32767.0f ) );
+        out[static_cast<size_t>( 2 * i + 1 )] = static_cast<std::int16_t>( std::lrint( rv * 32767.0f ) );
+        mono[static_cast<size_t>( i )] = 0.5f * ( lv + rv );
+    }
+    return true;
+}
+
+/**
+ * @brief The RMS of a signal, dB.
+ * @param[in] x  the signal
+ * @param[in] n  its length
+ * @return dB, -120 for silence
+ */
+float rmsDb( const float *x, std::int64_t n )
+{
+    double s = 0.0;
+    for ( std::int64_t i = 0; i < n; ++i ) s += static_cast<double>( x[i] ) * x[i];
+    return n > 0 && s > 0.0 ? static_cast<float>( 10.0 * std::log10( s / static_cast<double>( n ) ) ) : -120.0f;
+}
+
+/**
+ * @brief Sets the units' gains from their level and the clip's.
+ * @param[in,out] u  the clip's units
+ */
+void levelUnits( CachedUnits &u )
+{
+    for ( size_t i = 0; i < u.m_units.size(); ++i )
+    {
+        const float own = u.m_loudDb + Partial * ( u.m_unitDb[i] - u.m_loudDb );
+        u.m_units[i].m_gain = dbToGain( std::clamp( UnitLevelDb - own, -30.0f, 24.0f ) );
+    }
+}
+
+/**
+ * @brief Lowers the calling thread's priority while it lives (the loader must not stutter the audio or the desktop).
+ */
+struct BelowNormal
+{
+#if defined( _WIN32 )
+    int m_was = GetThreadPriority( GetCurrentThread() );   ///< the priority it had
+    BelowNormal() { SetThreadPriority( GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL ); }   ///< lowers it
+    ~BelowNormal() { SetThreadPriority( GetCurrentThread(), m_was ); }                          ///< restores it
+#endif
+    BelowNormal( const BelowNormal & ) = delete;              ///< one per scope
+    BelowNormal &operator=( const BelowNormal & ) = delete;   ///< one per scope
+};
+
+/**
+ * @brief Decodes and analyses one clip of the catalogue.
+ * @param[in] library  the library's folder
+ * @param[in] index    the clip's index in the catalogue
+ * @return the clip, m_ok false when it could not be read
+ */
+Loaded loadOne( const std::string &library, int index, std::uint32_t seed, double clipSeconds )
+{
+    Loaded                      out;
+    const CatalogClip          &c = catalogClip( index );
+    const std::filesystem::path file = std::filesystem::path( library ) / c.m_rel;
+    drflac                     *f = drflac_open_file( file.string().c_str(), nullptr );
+    if ( f == nullptr ) return out;
+    const unsigned int  channels = f->channels, rate = f->sampleRate;
+    const drflac_uint64 total = f->totalPCMFrameCount;
+    // the excerpt: clipSeconds of the clip, from a place the draw decides (the whole clip when it is shorter)
+    drflac_uint64 want = total;
+    if ( clipSeconds > 0.0 ) want = std::min<drflac_uint64>( total, static_cast<drflac_uint64>( clipSeconds * rate ) );
+    drflac_uint64 offset = 0;
+    if ( total > want )
+    {
+        std::uint64_t h =
+            ( static_cast<std::uint64_t>( seed ) << 32 ) ^ static_cast<std::uint64_t>( index ) * 0x9E3779B97F4A7C15ull;
+        h ^= h >> 29;
+        h *= 0xBF58476D1CE4E5B9ull;
+        h ^= h >> 32;
+        offset = h % ( total - want );
+        if ( !drflac_seek_to_pcm_frame( f, offset ) ) offset = 0;
+    }
+    std::vector<float>  pcm( static_cast<size_t>( want ) * std::max( 1u, channels ) );
+    const drflac_uint64 frames = channels > 0 ? drflac_read_pcm_frames_f32( f, want, pcm.data() ) : 0;
+    drflac_close( f );
+    if ( frames < static_cast<drflac_uint64>( UnitWindow ) || channels < 1 ) return out;
+    out.m_offset = static_cast<std::int64_t>( offset );
+    out.m_whole = frames >= total;
+    const std::int64_t n = static_cast<std::int64_t>( frames );
+    std::vector<float> L( static_cast<size_t>( n ) ), R( static_cast<size_t>( n ) );
+    for ( std::int64_t i = 0; i < n; ++i )
+    {
+        L[static_cast<size_t>( i )] = pcm[static_cast<size_t>( i ) * channels];
+        R[static_cast<size_t>( i )] = pcm[static_cast<size_t>( i ) * channels + ( channels > 1 ? 1 : 0 )];
+    }
+    std::vector<float> mono;
+    if ( !normalise( L.data(), R.data(), n, rate, out.m_audio, mono ) ) return out;
+    out.m_rate = rate;
+    const std::filesystem::path cache =
+        cachePath( std::string( c.m_rel ) + "@" + std::to_string( offset ) + "+" + std::to_string( frames ) );
+    const std::uint64_t         stamp = stampOf( file );
+    if ( cache.empty() || !readCache( cache, stamp, out.m_units ) )
+    {
+        out.m_units = {};
+        out.m_units.m_loudDb = rmsDb( mono.data(), n );
+        analyseUnits( mono.data(), n, rate, c.m_kind == 1 && out.m_whole, out.m_units.m_units, out.m_units.m_unitDb );
+        levelUnits( out.m_units );
+        if ( !cache.empty() ) writeCache( cache, stamp, out.m_units );
+    }
+    out.m_ok = true;
+    return out;
+}
+
+/**
+ * @brief Joins a decoded clip to the corpus.
+ * @param[in,out] corpus    the corpus
+ * @param[in,out] l         the clip (its audio is moved out)
+ * @param[in]     name      its name
+ * @param[in]     midi      its note, -1 none
+ * @param[in]     loop      a seamless loop
+ * @param[in]     catalog   its catalogue index
+ * @param[in]     category  its category
+ */
+void join( CorpusData &corpus, Loaded &l, const std::string &name, int midi, bool loop, int catalog, int category )
+{
+    CorpusClip clip;
+    clip.m_catalog = catalog;
+    clip.m_name = name;
+    clip.m_category = category;
+    clip.m_midi = midi;
+    clip.m_rate = l.m_rate;
+    clip.m_offset = corpus.frames();
+    clip.m_frames = static_cast<std::int64_t>( l.m_audio.size() / 2 );
+    clip.m_loop = loop;
+    clip.m_loudDb = l.m_units.m_loudDb;
+    clip.m_firstUnit = static_cast<int>( corpus.m_units.size() );
+    clip.m_units = static_cast<int>( l.m_units.m_units.size() );
+    const int index = static_cast<int>( corpus.m_clips.size() );
+    corpus.m_audio.insert( corpus.m_audio.end(), l.m_audio.begin(), l.m_audio.end() );
+    std::vector<std::int16_t>().swap( l.m_audio );
+    for ( size_t i = 0; i < l.m_units.m_units.size(); ++i )
+    {
+        CorpusUnit u = l.m_units.m_units[i];
+        u.m_clip = index;
+        u.m_midi = midi;
+        u.m_flags = loop ? UNIT_LOOP : 0;
+        corpus.m_units.push_back( u );
+        corpus.m_unitDb.push_back( l.m_units.m_unitDb[i] );
+    }
+    corpus.m_clips.push_back( std::move( clip ) );
+}
+}   // namespace
+
+double CorpusData::seconds() const
+{
+    double s = 0.0;
+    for ( const CorpusClip &c : m_clips ) s += static_cast<double>( c.m_frames ) / c.m_rate;
+    return s;
+}
+
+void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loop, std::vector<CorpusUnit> &units,
+                   std::vector<float> &unitDb )
+{
+    (void)loop;
+    const FftTables                 &t = fftTables();
+    std::vector<std::complex<float>> x( UnitWindow );
+    std::vector<float>               mag( Half ), prev( Half, 0.0f ), flux;
+    std::vector<int>                 pcOf( Half, -1 );
+    const double                     binHz = rate / UnitWindow;
+    int                              lo = 1, hi = Half - 1, flatLo = 1, flatHi = Half - 1;
+    for ( int k = 1; k < Half; ++k )
+    {
+        const double f = k * binHz;
+        if ( f >= 50.0 && f <= 5000.0 )
+            pcOf[k] = ( ( static_cast<int>( std::lround( 69.0 + 12.0 * std::log2( f / 440.0 ) ) ) % 12 ) + 12 ) % 12;
+        if ( f < 100.0 ) flatLo = k + 1;
+        if ( f <= 10000.0 ) flatHi = k;
+    }
+    const size_t first = units.size();
+    bool         havePrev = false;
+    for ( std::int64_t s = 0; s + UnitWindow <= frames; s += UnitHop )
+    {
+        const float *w = mono + s;
+        const float  db = rmsDb( w, UnitWindow );
+        for ( int i = 0; i < UnitWindow; ++i ) x[i] = { w[i] * t.m_hann[i], 0.0f };
+        fft( x );
+        double pSum = 0.0, fSum = 0.0, magSum = 0.0, fluxSum = 0.0, logSum = 0.0, linSum = 0.0;
+        float  chroma[12] = {};
+        for ( int k = lo; k <= hi; ++k )
+        {
+            const float p = std::norm( x[k] );
+            mag[k] = std::sqrt( p );
+            pSum += p;
+            fSum += p * ( k * binHz );
+            magSum += mag[k];
+            if ( havePrev ) fluxSum += std::max( 0.0f, mag[k] - prev[k] );
+            if ( pcOf[k] >= 0 ) chroma[pcOf[k]] += mag[k];
+            if ( k >= flatLo && k <= flatHi )
+            {
+                logSum += std::log( p + 1e-12 );
+                linSum += p + 1e-12;
+            }
+        }
+        std::swap( mag, prev );
+        havePrev = true;
+        if ( db < -70.0f || !( pSum > 0.0 ) ) continue;
+        CorpusUnit u{};
+        double     norm = 0.0;
+        for ( float c : chroma ) norm += static_cast<double>( c ) * c;
+        norm = std::sqrt( norm );
+        for ( int k = 0; k < 12; ++k ) u.m_chroma[k] = norm > 0.0 ? static_cast<float>( chroma[k] / norm ) : 0.0f;
+        const double centroid = fSum / pSum;
+        u.m_bright = std::clamp( static_cast<float>( std::log2( std::max( centroid, 1.0 ) / 100.0 ) / std::log2( 100.0 ) ),
+                                 0.0f, 1.0f );
+        const int    nf = std::max( 1, flatHi - flatLo + 1 );
+        const double flat = std::exp( logSum / nf ) / ( linSum / nf );
+        // four decades of flatness: 1e-4 (a clean tone) 0, 1e-3 0.25, 1e-2 0.5, 0.1 0.75, white noise 1
+        u.m_noise = std::clamp( static_cast<float>( 1.0 + std::log10( std::max( flat, 1e-9 ) ) / 4.0 ), 0.0f, 1.0f );
+        u.m_onset = static_cast<float>( magSum > 0.0 ? fluxSum / magSum : 0.0 );
+        u.m_gain = 1.0f;
+        u.m_frame = static_cast<std::int32_t>( s );
+        u.m_midi = -1;
+        u.m_clip = 0;
+        u.m_flags = 0;
+        units.push_back( u );
+        unitDb.push_back( db );
+    }
+    // The flux relative to what is usual for this clip: noise always changes, a held tone never does; an onset is
+    // more change than the clip's median.
+    for ( size_t i = first; i < units.size(); ++i ) flux.push_back( units[i].m_onset );
+    if ( !flux.empty() )
+    {
+        std::nth_element( flux.begin(), flux.begin() + static_cast<std::ptrdiff_t>( flux.size() / 2 ), flux.end() );
+        const float median = flux[flux.size() / 2];
+        for ( size_t i = first; i < units.size(); ++i )
+            units[i].m_onset = std::clamp( ( units[i].m_onset - median ) / 0.4f, 0.0f, 1.0f );
+    }
+}
+
+bool addClip( CorpusData &corpus, const float *L, const float *R, std::int64_t frames, double rate, int midi, bool loop,
+              const std::string &name, int catalog, int category )
+{
+    Loaded             l;
+    std::vector<float> mono;
+    if ( frames < UnitWindow || !normalise( L, R, frames, rate, l.m_audio, mono ) ) return false;
+    l.m_rate = rate;
+    l.m_units.m_loudDb = rmsDb( mono.data(), frames );
+    analyseUnits( mono.data(), frames, rate, loop, l.m_units.m_units, l.m_units.m_unitDb );
+    levelUnits( l.m_units );
+    if ( l.m_units.m_units.empty() ) return false;
+    l.m_ok = true;
+    join( corpus, l, name, midi, loop, catalog, category );
+    return true;
+}
+
+CorpusData loadCorpus( const std::vector<int> &clips, const std::string &library, const std::string &key,
+                       CorpusProgress *progress, int threads, std::uint32_t seed, double clipSeconds )
+{
+    CorpusData corpus;
+    corpus.m_key = key;
+    const int n = static_cast<int>( clips.size() );
+    if ( progress )
+    {
+        progress->m_total.store( n );
+        progress->m_done.store( 0 );
+    }
+    std::vector<Loaded> loaded( static_cast<size_t>( n ) );
+    std::atomic<int>    next{ 0 };
+    auto                work = [&]
+    {
+        BelowNormal low;
+        for ( int i; ( i = next.fetch_add( 1 ) ) < n; )
+        {
+            if ( progress && progress->m_cancel.load() ) break;
+            loaded[static_cast<size_t>( i )] = loadOne( library, clips[static_cast<size_t>( i )], seed, clipSeconds );
+            if ( progress ) progress->m_done.fetch_add( 1 );
+        }
+    };
+    std::vector<std::thread> pool;
+    for ( int t = 1; t < std::clamp( threads, 1, 16 ); ++t ) pool.emplace_back( work );
+    work();
+    for ( auto &t : pool ) t.join();
+    size_t bytes = 0;
+    for ( const Loaded &l : loaded ) bytes += l.m_audio.size();
+    corpus.m_audio.reserve( bytes );
+    for ( int i = 0; i < n; ++i )
+    {
+        Loaded &l = loaded[static_cast<size_t>( i )];
+        if ( !l.m_ok )
+        {
+            ++corpus.m_failed;
+            continue;
+        }
+        const CatalogClip &c = catalogClip( clips[static_cast<size_t>( i )] );
+        std::string        name = std::filesystem::path( c.m_rel ).filename().string();
+        if ( !l.m_whole )
+        {
+            const int at = static_cast<int>( static_cast<double>( l.m_offset ) / l.m_rate );
+            name += " @ " + std::to_string( at / 60 ) + ":" + ( at % 60 < 10 ? "0" : "" ) + std::to_string( at % 60 );
+        }
+        // an excerpt of a loop is no loop any more: its end does not meet its start
+        join( corpus, l, name, c.m_midi, c.m_kind == 1 && l.m_whole, clips[static_cast<size_t>( i )], c.m_category );
+    }
+    return corpus;
+}
+
+}   // namespace granular

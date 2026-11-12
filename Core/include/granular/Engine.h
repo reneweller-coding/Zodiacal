@@ -1,0 +1,413 @@
+/**
+ * @file Engine.h
+ * @brief The instrument: voices that are clouds of grains, the conductor that plays them, the corpus that feeds them,
+ *        the drops, the hall and the echo -- rendered ahead of the audio callback by a worker thread.
+ *
+ * The audio callback never waits for the GPU (Empyrean's design, measured there in Phase 0): a worker renders the
+ * timeline in GPU blocks (128 samples) into a ring and keeps it filled ahead of what the callback has taken; offline
+ * (a DAW's bounce, the renderer, the tests) process() renders the same blocks itself.
+ *
+ * Per block the worker: applies the notes that are due, lets the conductor (Noctuary's ClusterBrain) decide, moves
+ * every voice's envelope and swarm, schedules its grains' births (Poisson, Hawkes bursts or an even pulse), writes a
+ * request per birth -- what it should fit: the voice's note or the whole chord, a brightness, a noisiness; how freely
+ * it may be chosen; its length, window, place and distance --, lets the GPU choose and render (Grains.h), sends the
+ * far grains through the hall, adds the echo and the master.
+ *
+ * The corpus is loaded by a thread of its own when the palette changes and goes up into the generation no grain
+ * reads; the voices move to it at the next grain. Offline, a block waits for a load that is under way, so a bounce
+ * always hears the palette it asked for.
+ *
+ * Threads: setParam() from any thread; noteOn(), noteOff(), allNotesOff() and process() from the audio thread;
+ * prepare(), release() and setRealtime() from one control thread while process() is not running.
+ * @author Rene Weller
+ */
+#pragma once
+
+#include "granular/ClusterBrain.h"
+#include "granular/Corpus.h"
+#include "granular/Dsp.h"
+#include "granular/Effects.h"
+#include "granular/Grains.h"
+#include "granular/Limiter.h"
+#include "granular/Params.h"
+#include "granular/Rate.h"
+#include "granular/Tuning.h"
+
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <queue>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace granular
+{
+
+constexpr int MaxVoices = 24;              ///< voices (clouds) at once
+constexpr int DropStream = MaxVoices;      ///< the drops' stream on the GPU
+constexpr int Streams = MaxVoices + 1;     ///< streams the GPU remembers
+
+/** @brief How an engine is laid out; fixed between prepare() and release(). */
+struct EngineConfig
+{
+    double        m_sampleRate = DefaultSampleRate;   ///< the host's rate; the GPU renders at it
+    int           m_maxHostBlock = 1024;              ///< the largest block process() is asked for
+    int           m_gpuBlock = 128;                   ///< samples per GPU block, a power of two
+    int           m_maxGrains = 262144;               ///< grains alive at once at most
+    int           m_maxRequests = 2048;               ///< births per block at most
+    size_t        m_corpusBytes = 768u << 20;         ///< bytes of audio a palette may take on the card
+    int           m_loaderThreads = 4;                ///< clips decoded at once
+    float         m_lookaheadMs = 10.0f;              ///< how far beyond two host blocks the worker renders ahead
+    bool          m_realtimeGpuClass = true;          ///< raise the GPU scheduling class to REALTIME
+    std::uint64_t m_seed = 0x5EEDu;                   ///< the dice
+};
+
+/** @brief One grain as the panel draws it. */
+struct GrainDot
+{
+    float m_pan = 0.0f;      ///< -1 left .. 1 right
+    float m_pitch = 60.0f;   ///< the note it sounds near (MIDI), its unit's note transposed
+    float m_length = 0.1f;   ///< seconds
+    float m_gain = 0.0f;     ///< its level, 0 .. 1
+    float m_far = 0.0f;      ///< its far share
+    double m_born = 0.0;     ///< seconds of the timeline it began at
+    int   m_unit = -1;       ///< its unit, -1 when it read on from its voice's last
+    int   m_clip = -1;       ///< its clip
+    int   m_voice = -1;      ///< its voice, DropStream for a drop
+};
+
+/** @brief Where the corpus stands, for the panel. */
+struct CorpusStatus
+{
+    /** @brief Where a corpus stands. */
+    enum class StateE
+    {
+        NONE,      ///< nothing asked for yet
+        LOADING,   ///< a palette is being read
+        READY,     ///< the palette asked for plays
+        NO_LIBRARY ///< Noctuary's library was not found
+    };
+    StateE      m_state = StateE::NONE;   ///< where it stands
+    int         m_done = 0;               ///< clips read of the load under way
+    int         m_total = 0;              ///< clips to read
+    int         m_clips = 0;              ///< clips of the playing corpus
+    int         m_units = 0;              ///< its units (places a grain can start)
+    double      m_seconds = 0.0;          ///< its audio, seconds
+    int         m_failed = 0;             ///< clips that could not be read
+    std::string m_key;                    ///< what it was made from
+    std::string m_library;                ///< where the library is
+};
+/** @var CorpusStatus::StateE::NONE
+ *  @brief Nothing asked for yet. */
+/** @var CorpusStatus::StateE::LOADING
+ *  @brief A palette is being read. */
+/** @var CorpusStatus::StateE::READY
+ *  @brief The palette asked for plays. */
+/** @var CorpusStatus::StateE::NO_LIBRARY
+ *  @brief Noctuary's library was not found. */
+
+/** @brief The corpus as the panel draws it: per unit its place on the map and its clip. */
+struct CorpusMap
+{
+    std::vector<float> m_bright;     ///< per unit, 0 .. 1
+    std::vector<float> m_noise;      ///< per unit, 0 .. 1
+    std::vector<int>   m_category;   ///< per unit, its clip's category
+    std::vector<int>   m_clipOf;     ///< per unit, its clip
+    std::vector<std::string> m_clipNames;   ///< per clip, its file name
+    std::uint64_t      m_version = 0;   ///< changes with every new corpus
+};
+
+/** @brief How the engine runs, for the panel and the tools. */
+struct EngineStats
+{
+    int   m_live = 0;           ///< grains alive
+    float m_birthsPerSecond = 0.0f;   ///< grains born per second (smoothed)
+    float m_gpuMs = 0.0f;       ///< the GPU's time per block (smoothed)
+    int   m_underruns = 0;      ///< callbacks the worker could not fill
+    int   m_dropped = 0;        ///< births dropped (no slot, too many in a block)
+    int   m_voices = 0;         ///< voices sounding
+};
+
+/** @brief The instrument (see the file comment). */
+class Engine
+{
+public:
+    Engine();
+    ~Engine();
+    Engine( const Engine & ) = delete;              ///< owns the GPU and threads
+    Engine &operator=( const Engine & ) = delete;   ///< owns the GPU and threads
+
+    /**
+     * @brief Opens the GPU, builds everything and, in real-time mode, starts the worker.
+     * @param[in]  config  the layout
+     * @param[out] error   receives the reason when it fails (may be null)
+     * @return true when the engine can play
+     */
+    bool prepare( const EngineConfig &config, std::string *error );
+    /** @brief Stops the threads and frees the GPU; prepare() may be called again. */
+    void release();
+    /** @return true when prepare() succeeded */
+    bool prepared() const { return m_prepared; }
+    /**
+     * @brief Real time (a worker renders ahead) or offline (process() renders what it needs itself).
+     * @param[in] realtime  true for live playing
+     */
+    void setRealtime( bool realtime );
+    /** @return true in real-time mode */
+    bool realtime() const { return m_realtime; }
+    /** @return how many samples everything is delayed by (the host compensates) */
+    int latencySamples() const;
+    /** @return the card's name */
+    std::string deviceName() const { return m_gpu.deviceName(); }
+
+    /**
+     * @brief Sets a parameter (any thread).
+     * @param[in] id     the parameter
+     * @param[in] value  its plain value
+     */
+    void setParam( ParamIdE id, float value );
+    /**
+     * @brief A parameter's value.
+     * @param[in] id  the parameter
+     * @return its value
+     */
+    float param( ParamIdE id ) const;
+    /**
+     * @brief Sets every parameter.
+     * @param[in] values  the values
+     */
+    void setParams( const ParamValues &values );
+
+    /**
+     * @brief A key goes down (audio thread).
+     * @param[in] note      MIDI note
+     * @param[in] velocity  0 .. 1
+     * @param[in] offset    sample of the coming process() block it belongs to
+     */
+    void noteOn( int note, float velocity, int offset );
+    /**
+     * @brief A key comes up (audio thread).
+     * @param[in] note    MIDI note
+     * @param[in] offset  sample of the coming process() block
+     */
+    void noteOff( int note, int offset );
+    /** @brief Every played note let go (audio thread). */
+    void allNotesOff();
+    /** @brief Everything silent at once: voices, grains, hall, echo (any thread; takes effect at the next block). */
+    void panic();
+    /** @brief The conductor fills its chord at once (any thread). */
+    void requestFill() { m_fillAsked.store( true ); }
+
+    /**
+     * @brief Renders n samples (audio thread).
+     * @param[out] L  left
+     * @param[out] R  right
+     * @param[in]  n  samples
+     */
+    void process( float *L, float *R, int n );
+
+    /**
+     * @brief Asks for the corpus the parameters name now and waits until it plays (tools and tests).
+     * @param[in] seconds  how long to wait at most
+     * @return true when it is there
+     */
+    bool waitCorpus( double seconds );
+    /**
+     * @brief Plays a corpus made elsewhere instead of the palette's (the tests: clips made in memory). The palette
+     *        parameters are then ignored until the next call with an empty corpus.
+     * @param[in] corpus  the corpus (moved)
+     * @return true when it was uploaded
+     */
+    bool useCorpus( CorpusData &&corpus );
+    /** @return where the corpus stands */
+    CorpusStatus corpusStatus() const;
+    /**
+     * @brief The corpus as the panel draws it.
+     * @param[out] out  receives it when its version differs from out's
+     * @return true when out was changed
+     */
+    bool corpusMap( CorpusMap &out ) const;
+    /**
+     * @brief The grains born since a moment, for the panel.
+     * @param[out] out    receives them (appended)
+     * @param[in]  since  seconds of the timeline
+     * @return the timeline's time now, seconds
+     */
+    double grainDots( std::vector<GrainDot> &out, double since ) const;
+    /** @return how it runs */
+    EngineStats stats() const;
+    /**
+     * @brief The notes sounding (for the panel's keys).
+     * @param[out] notes  receives up to MaxVoices notes
+     * @param[out] gains  receives their envelopes
+     * @return how many
+     */
+    int sounding( int *notes, float *gains ) const;
+    /** @return the conductor's root (MIDI) */
+    int conductorRoot() const { return m_rootView.load( std::memory_order_relaxed ); }
+
+private:
+    /** @brief A note event from the audio thread. */
+    struct Event
+    {
+        int          m_type;    ///< 0 on, 1 off, 2 all off
+        int          m_note;    ///< the note
+        float        m_vel;     ///< its velocity
+        std::int64_t m_stamp;   ///< the timeline sample it belongs to
+    };
+    /** @brief One voice: a cloud of grains round a note. */
+    struct Voice
+    {
+        int    m_note = -1;          ///< its note, -1 free
+        int    m_source = 0;         ///< 0 played, 1 the conductor
+        float  m_vel = 1.0f;         ///< its velocity
+        bool   m_releasing = false;  ///< let go
+        float  m_env = 0.0f;         ///< its envelope, 0 .. 1
+        double m_untilNext = 0.0;    ///< samples to its next birth
+        float  m_excite = 0.0f;      ///< the Hawkes process's excitation, births per second
+        float  m_walk[4] = {};       ///< its own swarm: pan, brightness, pitch, density
+        float  m_pan = 0.0f;         ///< where it stands
+        std::int64_t m_anchor = -1;      ///< the timeline sample of its last chosen grain (its followers' anchor), -1 none
+        std::uint32_t m_tmplHash = 0;    ///< its template's hash (a new chord makes it choose anew)
+        std::uint32_t m_age = 0;         ///< when it began (for stealing the oldest)
+    };
+    /** @brief A grain's life, for freeing its slot. */
+    struct Life
+    {
+        std::int64_t m_end;    ///< the timeline sample after which its slot is free
+        int          m_slot;   ///< its slot
+        int          m_gen;    ///< its generation
+        /**
+         * @brief The heap's order: the earliest end on top.
+         * @param[in] o  the other
+         * @return true when this ends later
+         */
+        bool operator<( const Life &o ) const { return m_end > o.m_end; }
+    };
+
+    void startWorker();
+    void stopWorker();
+    void workerLoop();
+    void loaderLoop();
+    void renderBlock();
+    void applyEvents( std::int64_t until );
+    void startVoice( int note, float vel, int source );
+    void stopVoice( int note, int source );
+    void refreshTuning();
+    void requestCorpus();
+    void scheduleVoice( int index, Voice &v, int n, double dt );
+    void scheduleDrops( int n );
+    void pushRequest( const GrainRequest &r, int gen, int voice, float pan, float centre, float length, float gain );
+    void freeLives( std::int64_t now );
+    int  takeSlot();
+    void buildChord();
+    void makeTemplate( int note, float chordShare, float *out ) const;
+    /**
+     * @brief A stamp for an event at a callback offset.
+     * @param[in] offset  sample of the coming process() block
+     * @return the timeline sample
+     */
+    std::int64_t stampFor( int offset ) const;
+    /**
+     * @brief A note's tuning against 12-TET.
+     * @param[in] note  MIDI note
+     * @return cents
+     */
+    float centsOf( int note ) const;
+
+    EngineConfig m_cfg;                       ///< the layout
+    GrainEngine  m_gpu;                       ///< the GPU half
+    bool         m_prepared = false;          ///< prepare() succeeded
+    bool         m_realtime = false;          ///< a worker renders ahead
+    int          m_latency = 0;               ///< samples the worker keeps ahead
+
+    std::array<std::atomic<float>, NumParams> m_params;   ///< the parameters as set
+    ParamValues                               m_cur;      ///< as this block reads them
+
+    // the timeline and the ring
+    std::vector<float>        m_ring;                 ///< rendered stereo, interleaved
+    std::int64_t              m_ringMask = 0;         ///< frames in the ring - 1
+    std::atomic<std::int64_t> m_renderPos{ 0 };       ///< the next frame the worker renders
+    std::atomic<std::int64_t> m_outPos{ 0 };          ///< the next frame process() hands out
+    std::thread               m_worker;               ///< the worker
+    std::atomic<bool>         m_running{ false };     ///< the worker runs
+    std::atomic<int>          m_underruns{ 0 };       ///< callbacks not filled
+
+    // events
+    static constexpr std::uint32_t QueueSize = 4096;   ///< events in flight (a power of two)
+    std::array<Event, QueueSize> m_queue;              ///< the queue from the audio thread
+    std::atomic<std::uint32_t>   m_qHead{ 0 };         ///< written by the audio thread
+    std::atomic<std::uint32_t>   m_qTail{ 0 };         ///< read by the renderer
+    std::vector<Event>           m_pending;            ///< events taken, not due yet
+    std::atomic<bool>            m_panicAsked{ false };   ///< panic() was called
+    std::atomic<bool>            m_fillAsked{ false };    ///< requestFill() was called
+
+    // voices, conductor, tuning
+    std::array<Voice, MaxVoices> m_voices;          ///< the voices
+    std::uint32_t                m_voiceClock = 0;  ///< counts voice starts
+    ClusterBrain                 m_brain;           ///< the conductor
+    BrainParams                  m_bp;              ///< its parameters
+    FixedScale                   m_scale;           ///< the scale in force
+    int                          m_scaleIndex = -1; ///< which
+    int                          m_rootPc = -1;     ///< its root
+    float                        m_chord[12] = {};  ///< the chord sounding, pitch-class weights
+    float                        m_globalWalk[4] = {};   ///< the swarm all voices share
+    Rng                          m_rng;             ///< the dice
+    double                       m_dropUntil = 0.0; ///< samples to the next drop
+    std::atomic<int>             m_rootView{ 48 };  ///< the conductor's root, for the panel
+
+    // grains
+    std::vector<GrainRequest>                 m_requests;     ///< this block's births
+    std::vector<GrainDot>                     m_born;         ///< and what they are, for the panel
+    std::priority_queue<int, std::vector<int>, std::greater<int>> m_free;   ///< free slots, lowest first
+    std::priority_queue<Life>                 m_lives;        ///< live grains by end
+    std::vector<std::uint8_t>                 m_used;         ///< per slot: in use
+    int                                       m_highWater = 0;   ///< one past the highest slot in use
+    std::atomic<int>                          m_genLive[2];   ///< live grains per generation
+    std::vector<float>                        m_gpuOut;       ///< the GPU's four channels
+    std::atomic<int>                          m_dropped{ 0 }; ///< births dropped
+    std::atomic<int>                          m_liveView{ 0 };   ///< grains alive, for the panel
+    std::atomic<float>                        m_birthRate{ 0.0f };   ///< births per second, smoothed
+    std::atomic<float>                        m_gpuMs{ 0.0f };       ///< GPU ms per block, smoothed
+
+    // the corpus
+    std::thread                    m_loader;                   ///< the loader thread
+    mutable std::mutex             m_loadMutex;                ///< guards the fields the loader shares
+    std::condition_variable        m_loadCv;                   ///< wakes the loader
+    bool                           m_loaderQuit = false;       ///< the loader should end
+    std::string                    m_wantKey;                  ///< the corpus asked for
+    int                            m_wantPalette = 0;          ///< its palette
+    int                            m_wantClips = 0;            ///< its clip count
+    int                            m_wantSeed = 0;             ///< its draw
+    std::string                    m_loadingKey;               ///< the corpus being read
+    std::string                    m_readyKey;                 ///< the corpus playing
+    std::atomic<int>               m_currentGen{ -1 };         ///< the generation births choose from, -1 none
+    std::atomic<int>               m_readyGen{ -1 };           ///< a generation the loader has filled
+    CorpusProgress                 m_progress;                 ///< the load under way
+    std::shared_ptr<const CorpusData> m_corpusInfo;            ///< the playing corpus without its audio
+    std::atomic<std::uint64_t>     m_corpusVersion{ 0 };       ///< counts corpora
+    std::string                    m_library;                  ///< where the library is
+    bool                           m_external = false;         ///< useCorpus() replaced the palette
+    std::atomic<bool>              m_loadFailed{ false };      ///< the last load had nothing
+    std::atomic<bool>              m_loaderWaits{ false };     ///< the loader waits for grains of the old corpus to end
+
+    // effects
+    Reverb             m_hall;                 ///< the hall the far grains go into
+    StereoDelay        m_echo;                 ///< the echo
+    TruePeakLimiter    m_limiter;              ///< the ceiling
+    std::vector<float> m_fx[6];                ///< near L R, far L R, echo L R
+    float              m_master = 1.0f;        ///< the master gain, glided
+    float              m_dc[4] = {};           ///< the output's DC blocker: last in and out, left and right
+
+    // the panel's grains
+    mutable std::mutex     m_dotMutex;         ///< guards m_dots
+    std::vector<GrainDot>  m_dots;             ///< the last grains born (a ring)
+    size_t                 m_dotHead = 0;      ///< where the next is written
+    std::atomic<double>    m_nowView{ 0.0 };   ///< the timeline's time, seconds
+};
+
+}   // namespace granular

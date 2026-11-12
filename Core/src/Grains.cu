@@ -1,0 +1,697 @@
+/**
+ * @file Grains.cu
+ * @brief The GPU half (Grains.h): choosing every grain from the corpus, rendering every live one, summing them.
+ * @author Rene Weller
+ */
+#include "granular/Grains.h"
+
+#include <cuda_runtime.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <vector>
+
+namespace granular
+{
+namespace
+{
+constexpr int    SelectThreads = 256;       ///< threads of a choosing block
+constexpr int    MaxClipsPerGen = 4096;     ///< clips a generation can hold
+constexpr size_t StagingBytes = 8u << 20;   ///< the pinned buffer the corpus goes up through
+constexpr float  ShiftCost = 0.01f;         ///< cost of a semitone of transposition (fits as they are win ties)
+constexpr float  OctaveCost = 0.02f;        ///< cost of an octave moved
+constexpr float  NoiseFit = 0.35f;          ///< how well a noise unit "fits" any template
+constexpr float  OctavesOfBright = 6.6439f; ///< octaves from 100 Hz to 10 kHz, the brightness axis
+constexpr int    BlockBudget = 4 << 20;     ///< units scored per block at most, over all requests (a dense haze samples)
+constexpr int    LeastCap = 4096;           ///< units a request scores at least (all of them when there are fewer)
+
+/** @brief A clip as the device reads it. */
+struct DevClip
+{
+    int   m_offset;   ///< its first frame in the generation's audio
+    int   m_frames;   ///< its length
+    float m_rate;     ///< its sample rate
+    int   m_loop;     ///< a seamless loop
+};
+
+/** @brief A slot: a live grain (64 bytes). */
+struct DevGrain
+{
+    int   m_base;     ///< the frame it reads at the start of this block (absolute in its generation)
+    float m_frac;     ///< and the fraction of a frame
+    float m_inc;      ///< frames per output sample, negative backwards
+    int   m_age;      ///< samples since it began at the start of this block (negative before its onset)
+    int   m_length;   ///< its length in samples, 0 for a free slot
+    float m_gainL;    ///< left gain (pan, level, the unit's gain)
+    float m_gainR;    ///< right gain
+    float m_far;      ///< the far share
+    float m_shape;    ///< the window's lean
+    float m_flat;     ///< the window's plateau
+    float m_width;    ///< the clip's own stereo kept
+    int   m_gen;      ///< its generation
+    int   m_lo;       ///< its clip's first frame
+    int   m_hi;       ///< one past its clip's last
+    int   m_loop;     ///< its clip loops
+    int   m_pad;      ///< to 64 bytes
+};
+static_assert( sizeof( DevGrain ) == 64, "a slot is 64 bytes" );
+
+/** @brief A voice's last grain, for the scan. */
+struct DevStream
+{
+    double m_pos;     ///< where in its clip it last read, frames
+    int    m_clip;    ///< which clip, -1 none yet
+    int    m_gen;     ///< in which generation
+    float  m_semis;   ///< its transposition
+    float  m_gain;    ///< its unit's gain
+};
+
+/**
+ * @brief A hash of two words (for the dice of a request and a unit).
+ * @param[in] a  the first
+ * @param[in] b  the second
+ * @return 32 well-mixed bits
+ */
+__device__ __forceinline__ unsigned int hash2( unsigned int a, unsigned int b )
+{
+    unsigned int h = a * 0x9E3779B1u ^ ( b + 0x7F4A7C15u ) * 0x85EBCA6Bu;
+    h ^= h >> 16;
+    h *= 0x7FEB352Du;
+    h ^= h >> 15;
+    h *= 0x846CA68Bu;
+    h ^= h >> 16;
+    return h;
+}
+
+/**
+ * @brief A uniform number in (0, 1) from a hash.
+ * @param[in] h  the hash
+ * @return never 0 nor 1
+ */
+__device__ __forceinline__ float unit01( unsigned int h )
+{
+    return ( static_cast<float>( h >> 8 ) + 0.5f ) * ( 1.0f / 16777216.0f );
+}
+
+/**
+ * @brief The grain's window.
+ * @param[in] x      0 .. 1 through the grain
+ * @param[in] shape  -1 struck (fast rise, an exponential-like fall) .. 0 even .. 1 swelling
+ * @param[in] flat   0 a bell .. 1 almost square
+ * @return the gain, 0 .. 1
+ */
+__device__ __forceinline__ float window( float x, float shape, float flat )
+{
+    const float edges = fmaxf( 1.0f - flat, 0.02f );
+    const float rise = edges * ( 0.5f + 0.45f * shape );
+    const float fall = edges - rise;
+    if ( x < rise )
+    {
+        const float c = 0.5f - 0.5f * cospif( x / rise );
+        return shape > 0.0f ? __powf( c, 1.0f + 2.0f * shape ) : c;
+    }
+    if ( x > 1.0f - fall )
+    {
+        const float c = 0.5f + 0.5f * cospif( ( x - ( 1.0f - fall ) ) / fall );
+        return shape < 0.0f ? __powf( c, 1.0f - 2.0f * shape ) : c;
+    }
+    return 1.0f;
+}
+
+/**
+ * @brief Writes a newborn grain into its slot.
+ * @param[out] g      the slot
+ * @param[in]  r      the request
+ * @param[in]  clip   its clip
+ * @param[in]  start  the frame of its clip it starts reading at
+ * @param[in]  semis  its transposition, semitones (the request's cents added here)
+ * @param[in]  gain   its unit's gain
+ * @param[in]  gen    its generation
+ * @param[in]  fs     the engine's rate
+ */
+__device__ void bear( DevGrain &g, const GrainRequest &r, const DevClip &clip, double start, float semis, float gain,
+                      int gen, float fs )
+{
+    const float base = clip.m_rate / fs;
+    float       rate = exp2f( ( semis + r.m_cents * 0.01f ) * ( 1.0f / 12.0f ) ) * base;
+    rate = fminf( fmaxf( rate, base * 0.125f ), base * 8.0f );
+    const bool  rev = ( r.m_flags & REQ_REVERSE ) != 0;
+    const float inc = rev ? -rate : rate;
+    int         length = max( 1, static_cast<int>( r.m_length ) );
+    if ( !clip.m_loop )
+    {   // the whole grain inside its clip: a grain read past the end would break off with a click
+        const double room = static_cast<double>( clip.m_frames ) - 2.0;
+        if ( static_cast<double>( rate ) * length > room ) length = max( 1, static_cast<int>( room / rate ) );
+        start = fmin( fmax( start, 0.0 ), fmax( 0.0, room - static_cast<double>( rate ) * length ) );
+    }
+    if ( rev ) start += static_cast<double>( rate ) * length;   // backwards over the same stretch
+    const int age = -r.m_onsetSample;
+    // the read position belongs to the age, which is negative before the onset
+    double pos = start + static_cast<double>( inc ) * age;
+    if ( clip.m_loop && clip.m_frames > 0 )
+    {
+        pos = fmod( pos, static_cast<double>( clip.m_frames ) );
+        if ( pos < 0.0 ) pos += clip.m_frames;
+    }
+    const double fl = floor( pos );
+    g.m_base = clip.m_offset + static_cast<int>( fl );
+    g.m_frac = static_cast<float>( pos - fl );
+    g.m_inc = inc;
+    g.m_age = age;
+    g.m_length = length;
+    g.m_gainL = r.m_gainL * gain;
+    g.m_gainR = r.m_gainR * gain;
+    g.m_far = r.m_far;
+    g.m_shape = r.m_shape;
+    g.m_flat = r.m_flat;
+    g.m_width = r.m_sourceWidth;
+    g.m_gen = gen;
+    g.m_lo = clip.m_offset;
+    g.m_hi = clip.m_offset + clip.m_frames;
+    g.m_loop = clip.m_loop;
+    g.m_pad = 0;
+}
+
+/**
+ * @brief Chooses every request's grain (one block per request) and writes it into its slot.
+ * @param[in]     req      the requests
+ * @param[in]     units    the generation's units, five float4 each
+ * @param[in]     nUnits   how many
+ * @param[in]     clips    the generation's clips
+ * @param[in]     gen      the generation
+ * @param[in,out] grains   the slots
+ * @param[in,out] streams  the voices' last grains
+ * @param[in]     nStreams how many voices
+ * @param[out]    choices  what was chosen, per request
+ * @param[in]     fs       the engine's rate
+ * @param[in]     cap      units one request scores at most (an even sample of the rest)
+ * @param[in]     phase    0: the requests that choose; 1: the ones that follow (after the anchors are written)
+ */
+__global__ void __launch_bounds__( SelectThreads )
+    chooseKernel( const GrainRequest *__restrict__ req, const float4 *__restrict__ units, int nUnits,
+                  const DevClip *__restrict__ clips, int gen, DevGrain *__restrict__ grains,
+                  DevStream *__restrict__ streams, int nStreams, GrainChoice *__restrict__ choices, float fs, int cap,
+                  int phase )
+{
+    const GrainRequest &r = req[blockIdx.x];
+    const int           tid = threadIdx.x;
+    const int           s = r.m_stream;
+    const bool          haveStream = s >= 0 && s < nStreams;
+    if ( ( ( r.m_flags & REQ_FOLLOW ) != 0 ) != ( phase == 1 ) ) return;   // not this launch's
+    // 1. Follow: read on in the voice's clip from its anchor (read only: the order of the blocks does not matter).
+    if ( ( r.m_flags & REQ_FOLLOW ) && haveStream && streams[s].m_clip >= 0 && streams[s].m_gen == gen )
+    {
+        if ( tid != 0 ) return;
+        const DevStream &st = streams[s];
+        const DevClip   &c = clips[st.m_clip];
+        double           pos = st.m_pos + static_cast<double>( r.m_scan ) * c.m_rate;
+        // the scan wraps round its clip, a loop or not: it goes on as long as the voice does
+        pos = fmod( pos, static_cast<double>( max( 1, c.m_frames ) ) );
+        if ( pos < 0.0 ) pos += c.m_frames;
+        const float jitter = ( unit01( hash2( r.m_seed, 0xA11CEu ) ) * 2.0f - 1.0f ) * r.m_spray * c.m_rate;
+        double      at = pos + jitter;
+        if ( !c.m_loop ) at = fmin( fmax( at, 0.0 ), static_cast<double>( max( 0, c.m_frames - 1 ) ) );
+        bear( grains[r.m_slot], r, c, at, st.m_semis, st.m_gain, gen, fs );
+        choices[blockIdx.x] = { -1, st.m_clip, st.m_semis + r.m_cents * 0.01f, 0.0f };
+        return;
+    }
+
+    // 2. Choose: score the units.
+    __shared__ float tmpl[12];
+    __shared__ float bestScore[SelectThreads];
+    __shared__ int   bestUnit[SelectThreads];
+    __shared__ float bestSemis[SelectThreads];
+    if ( tid < 12 ) tmpl[tid] = r.m_template[tid];
+    __syncthreads();
+    float tsum = 0.0f;
+    for ( int k = 0; k < 12; ++k ) tsum += tmpl[k];
+    const bool  harmonic = tsum > 0.0f && r.m_harmony > 0.0f;
+    const int   S = harmonic ? min( 12, static_cast<int>( r.m_shift ) ) : 0;
+    const bool  octave = ( r.m_flags & REQ_OCTAVE ) != 0;
+    const float centsSemis = r.m_cents * 0.01f;
+    int         stride = 1, start = 0;
+    if ( nUnits > cap )
+    {
+        stride = ( nUnits + cap - 1 ) / cap;
+        start = static_cast<int>( hash2( r.m_seed, 0x5EA4C4u ) % static_cast<unsigned int>( stride ) );
+    }
+    float myScore = -1e30f, mySemis = 0.0f;
+    int   myUnit = -1;
+    for ( int i = start + tid * stride; i < nUnits; i += SelectThreads * stride )
+    {
+        const float4 a = __ldg( units + 5 * i ), b = __ldg( units + 5 * i + 1 ), cc = __ldg( units + 5 * i + 2 ),
+                     d = __ldg( units + 5 * i + 3 );
+        const int4   e = __ldg( reinterpret_cast<const int4 *>( units ) + 5 * i + 4 );
+        const float  chroma[12] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, cc.x, cc.y, cc.z, cc.w };
+        const float  bright = d.x, noise = d.y, onsetU = d.z;
+        const float  tonal = 1.0f - noise;
+        const float  timbre = r.m_focus * 4.0f * ( noise - r.m_noise ) * ( noise - r.m_noise ) +
+                             r.m_onsetWeight * ( onsetU - r.m_onset ) * ( onsetU - r.m_onset );
+        float        bestCost = 1e30f, bestT = 0.0f;
+        for ( int t = -S; t <= S; ++t )
+        {
+            float fit = 0.0f;
+            if ( harmonic )
+            {
+#pragma unroll
+                for ( int k = 0; k < 12; ++k ) fit += chroma[k] * tmpl[( k + t + 24 ) % 12];
+            }
+            int k = 0;
+            if ( octave && e.z >= 0 )
+                k = max( -2, min( 2, __float2int_rn( ( r.m_centre - static_cast<float>( e.z + t ) ) * ( 1.0f / 12.0f ) ) ) );
+            const float semis = static_cast<float>( t + 12 * k );
+            const float brightAfter = bright + ( semis + centsSemis ) * ( 1.0f / ( 12.0f * OctavesOfBright ) );
+            const float fitEff = tonal * fit + ( 1.0f - tonal ) * NoiseFit;
+            const float cost = ( harmonic ? r.m_harmony * ( 1.0f - fitEff ) : 0.0f ) +
+                               r.m_focus * 4.0f * ( brightAfter - r.m_bright ) * ( brightAfter - r.m_bright ) +
+                               ShiftCost * fabsf( static_cast<float>( t ) ) + OctaveCost * fabsf( static_cast<float>( k ) );
+            if ( cost < bestCost )
+            {
+                bestCost = cost;
+                bestT = semis;
+            }
+        }
+        const float u = unit01( hash2( r.m_seed, static_cast<unsigned int>( i ) ) );
+        const float score = -( bestCost + timbre ) + r.m_temperature * ( -__logf( -__logf( u ) ) );
+        if ( score > myScore )
+        {
+            myScore = score;
+            myUnit = i;
+            mySemis = bestT;
+        }
+    }
+    bestScore[tid] = myScore;
+    bestUnit[tid] = myUnit;
+    bestSemis[tid] = mySemis;
+    __syncthreads();
+    for ( int half = SelectThreads / 2; half > 0; half >>= 1 )
+    {
+        if ( tid < half && bestScore[tid + half] > bestScore[tid] )
+        {
+            bestScore[tid] = bestScore[tid + half];
+            bestUnit[tid] = bestUnit[tid + half];
+            bestSemis[tid] = bestSemis[tid + half];
+        }
+        __syncthreads();
+    }
+    if ( tid != 0 ) return;
+    const int ui = bestUnit[0];
+    if ( ui < 0 )
+    {
+        grains[r.m_slot].m_length = 0;
+        choices[blockIdx.x] = { -1, -1, 0.0f, -1e30f };
+        return;
+    }
+    const float4   d = units[5 * ui + 3];
+    const int4     e = reinterpret_cast<const int4 *>( units )[5 * ui + 4];
+    const DevClip &c = clips[e.x];
+    double         at = e.y;
+    const float    jitter = ( unit01( hash2( r.m_seed, 0x5B4A7u ) ) * 2.0f - 1.0f ) * r.m_spray * c.m_rate;
+    at += jitter;
+    if ( !c.m_loop ) at = fmin( fmax( at, 0.0 ), static_cast<double>( max( 0, c.m_frames - 1 ) ) );
+    bear( grains[r.m_slot], r, c, at, bestSemis[0], d.w, gen, fs );
+    if ( haveStream && ( r.m_flags & REQ_ANCHOR ) )
+    {
+        DevStream &st = streams[s];
+        st.m_pos = e.y;
+        st.m_clip = e.x;
+        st.m_gen = gen;
+        st.m_semis = bestSemis[0];
+        st.m_gain = d.w;
+    }
+    choices[blockIdx.x] = { ui, e.x, bestSemis[0] + r.m_cents * 0.01f, bestScore[0] };
+}
+
+/**
+ * @brief Renders the live grains: a block per GrainsPerBlock slots, a thread per sample; writes the block's partial
+ *        sums and moves its grains on by a block.
+ * @param[in,out] grains     the slots
+ * @param[in]     highWater  one past the highest slot in use
+ * @param[in]     audio0     generation 0's audio, 16-bit stereo frames
+ * @param[in]     audio1     generation 1's
+ * @param[out]    partial    OutChannels x n per block
+ */
+__global__ void renderKernel( DevGrain *__restrict__ grains, int highWater, const short2 *__restrict__ audio0,
+                              const short2 *__restrict__ audio1, float *__restrict__ partial )
+{
+    __shared__ DevGrain sg[GrainsPerBlock];
+    const int           n = blockDim.x;
+    const int           i = threadIdx.x;
+    const int           first = blockIdx.x * GrainsPerBlock;
+    for ( int t = i; t < GrainsPerBlock; t += n )
+    {
+        const int slot = first + t;
+        if ( slot < highWater )
+            sg[t] = grains[slot];
+        else
+            sg[t].m_length = 0;
+    }
+    __syncthreads();
+    float nl = 0.0f, nr = 0.0f, fl = 0.0f, fr = 0.0f;
+    for ( int g = 0; g < GrainsPerBlock; ++g )
+    {
+        const DevGrain &G = sg[g];
+        if ( G.m_length <= 0 ) continue;
+        const int a = G.m_age + i;
+        if ( a < 0 || a >= G.m_length ) continue;
+        const float w = window( ( static_cast<float>( a ) + 0.5f ) / static_cast<float>( G.m_length ), G.m_shape, G.m_flat );
+        const float p = G.m_frac + G.m_inc * static_cast<float>( i );
+        const float pf = floorf( p );
+        const float f = p - pf;
+        int         idx = G.m_base + static_cast<int>( pf );
+        int         idx1 = idx + 1;
+        if ( G.m_loop )
+        {
+            const int span = G.m_hi - G.m_lo;
+            idx = G.m_lo + ( ( ( idx - G.m_lo ) % span ) + span ) % span;
+            idx1 = idx + 1 >= G.m_hi ? G.m_lo : idx + 1;
+        }
+        else if ( idx < G.m_lo || idx1 >= G.m_hi )
+            continue;
+        const short2 *au = G.m_gen ? audio1 : audio0;
+        const short2  s0 = au[idx], s1 = au[idx1];
+        float         l = ( static_cast<float>( s0.x ) + f * static_cast<float>( s1.x - s0.x ) ) * ( 1.0f / 32767.0f );
+        float         r = ( static_cast<float>( s0.y ) + f * static_cast<float>( s1.y - s0.y ) ) * ( 1.0f / 32767.0f );
+        const float   m = 0.5f * ( l + r ), sd = 0.5f * ( l - r ) * G.m_width;
+        l = ( m + sd ) * w;
+        r = ( m - sd ) * w;
+        const float nearShare = 1.0f - G.m_far;
+        nl += nearShare * G.m_gainL * l;
+        nr += nearShare * G.m_gainR * r;
+        fl += G.m_far * G.m_gainL * l;
+        fr += G.m_far * G.m_gainR * r;
+    }
+    float *out = partial + static_cast<size_t>( blockIdx.x ) * OutChannels * n;
+    out[i] = nl;
+    out[n + i] = nr;
+    out[2 * n + i] = fl;
+    out[3 * n + i] = fr;
+    __syncthreads();
+    for ( int t = i; t < GrainsPerBlock; t += n )
+    {
+        const int slot = first + t;
+        if ( slot >= highWater || sg[t].m_length <= 0 ) continue;
+        DevGrain   &G = grains[slot];
+        const int   age = sg[t].m_age + n;
+        const float p = sg[t].m_frac + sg[t].m_inc * static_cast<float>( n );
+        const float pf = floorf( p );
+        int         base = sg[t].m_base + static_cast<int>( pf );
+        if ( sg[t].m_loop )
+        {
+            const int span = sg[t].m_hi - sg[t].m_lo;
+            base = sg[t].m_lo + ( ( ( base - sg[t].m_lo ) % span ) + span ) % span;
+        }
+        G.m_base = base;
+        G.m_frac = p - pf;
+        G.m_age = age;
+        if ( age >= sg[t].m_length ) G.m_length = 0;
+    }
+}
+
+/**
+ * @brief Sums the render blocks' partial sums into the output (a block per channel, a thread per sample).
+ * @param[in]  partial  OutChannels x n per render block
+ * @param[in]  blocks   how many render blocks
+ * @param[out] out      OutChannels x n
+ */
+__global__ void sumKernel( const float *__restrict__ partial, int blocks, float *__restrict__ out )
+{
+    const int n = blockDim.x, ch = blockIdx.x, i = threadIdx.x;
+    float     s = 0.0f;
+    for ( int b = 0; b < blocks; ++b ) s += partial[( static_cast<size_t>( b ) * OutChannels + ch ) * n + i];
+    out[ch * n + i] = s;
+}
+
+/**
+ * @brief Whether a CUDA call succeeded; the reason goes into error when not.
+ * @param[in]  e      the result
+ * @param[in]  what   the call
+ * @param[out] error  receives the reason (may be null)
+ * @return true on success
+ */
+bool ok( cudaError_t e, const char *what, std::string *error )
+{
+    if ( e == cudaSuccess ) return true;
+    if ( error ) *error = std::string( what ) + ": " + cudaGetErrorString( e );
+    return false;
+}
+}   // namespace
+
+/** @brief Everything on the device, and the pinned buffers that feed it. */
+struct GrainEngine::Impl
+{
+    GrainConfig    m_cfg;                       ///< the layout
+    cudaDeviceProp m_props{};                   ///< the card
+    cudaStream_t   m_stream = nullptr;          ///< the blocks' stream (high priority)
+    cudaStream_t   m_copy = nullptr;            ///< the corpus's stream (low priority)
+    cudaEvent_t    m_evStart = nullptr;         ///< a block's start
+    cudaEvent_t    m_evStop = nullptr;          ///< its end
+    DevGrain      *m_grains = nullptr;          ///< the slots
+    DevStream     *m_streams = nullptr;         ///< the voices' last grains
+    GrainRequest  *m_dReq = nullptr;            ///< the requests on the device
+    GrainChoice   *m_dChoice = nullptr;         ///< the choices on the device
+    float         *m_partial = nullptr;         ///< the render blocks' partial sums
+    float         *m_dOut = nullptr;            ///< the output on the device
+    GrainRequest  *m_hReq = nullptr;            ///< pinned requests
+    GrainChoice   *m_hChoice = nullptr;         ///< pinned choices
+    float         *m_hOut = nullptr;            ///< pinned output
+    unsigned char *m_staging = nullptr;         ///< pinned staging for the corpus
+    short2        *m_audio[2] = {};             ///< the generations' audio
+    float4        *m_units[2] = {};             ///< their units
+    DevClip       *m_clips[2] = {};             ///< their clips
+    int            m_nUnits[2] = {};            ///< units per generation
+    size_t         m_maxUnits = 0;              ///< units a generation can hold
+    int            m_lastCount = 0;             ///< requests of the last block
+    float          m_gpuMs = 0.0f;              ///< the last block's time
+
+    /**
+     * @brief Copies host memory to the device through the pinned staging buffer on the copy stream.
+     * @param[out] dst    device memory
+     * @param[in]  src    host memory
+     * @param[in]  bytes  how much
+     * @return the result
+     */
+    cudaError_t stage( void *dst, const void *src, size_t bytes )
+    {
+        for ( size_t done = 0; done < bytes; )
+        {
+            const size_t len = std::min( StagingBytes, bytes - done );
+            std::memcpy( m_staging, static_cast<const unsigned char *>( src ) + done, len );
+            cudaError_t e = cudaMemcpyAsync( static_cast<unsigned char *>( dst ) + done, m_staging, len,
+                                             cudaMemcpyHostToDevice, m_copy );
+            if ( e == cudaSuccess ) e = cudaStreamSynchronize( m_copy );
+            if ( e != cudaSuccess ) return e;
+            done += len;
+        }
+        return cudaSuccess;
+    }
+
+    /** @brief Frees everything. */
+    void free()
+    {
+        if ( m_stream ) cudaStreamSynchronize( m_stream );
+        if ( m_copy ) cudaStreamSynchronize( m_copy );
+        for ( void *p : { static_cast<void *>( m_grains ), static_cast<void *>( m_streams ), static_cast<void *>( m_dReq ),
+                          static_cast<void *>( m_dChoice ), static_cast<void *>( m_partial ), static_cast<void *>( m_dOut ),
+                          static_cast<void *>( m_audio[0] ), static_cast<void *>( m_audio[1] ),
+                          static_cast<void *>( m_units[0] ), static_cast<void *>( m_units[1] ),
+                          static_cast<void *>( m_clips[0] ), static_cast<void *>( m_clips[1] ) } )
+            if ( p ) cudaFree( p );
+        for ( void *p : { static_cast<void *>( m_hReq ), static_cast<void *>( m_hChoice ), static_cast<void *>( m_hOut ),
+                          static_cast<void *>( m_staging ) } )
+            if ( p ) cudaFreeHost( p );
+        if ( m_evStart ) cudaEventDestroy( m_evStart );
+        if ( m_evStop ) cudaEventDestroy( m_evStop );
+        if ( m_stream ) cudaStreamDestroy( m_stream );
+        if ( m_copy ) cudaStreamDestroy( m_copy );
+    }
+};
+
+GrainEngine::GrainEngine() = default;
+
+GrainEngine::~GrainEngine()
+{
+    close();
+}
+
+bool GrainEngine::open( const GrainConfig &config, std::string *error )
+{
+    close();
+    const int n = config.blockSize;
+    if ( n < 32 || n > 256 || ( n & ( n - 1 ) ) != 0 )
+    {
+        if ( error ) *error = "blockSize must be a power of two, 32 .. 256";
+        return false;
+    }
+    int count = 0;
+    if ( !ok( cudaGetDeviceCount( &count ), "cudaGetDeviceCount", error ) ) return false;
+    if ( count < 1 )
+    {
+        if ( error ) *error = "no CUDA device";
+        return false;
+    }
+    cudaSetDeviceFlags( config.spinWait ? cudaDeviceScheduleSpin : cudaDeviceScheduleBlockingSync );
+    cudaGetLastError();
+    auto im = std::make_unique<Impl>();
+    Impl &d = *im;
+    d.m_cfg = config;
+    d.m_cfg.maxGrains = ( std::max( config.maxGrains, GrainsPerBlock ) + GrainsPerBlock - 1 ) / GrainsPerBlock * GrainsPerBlock;
+    d.m_maxUnits = config.corpusBytes / 4 / UnitHop + 4096;
+    bool good = ok( cudaSetDevice( 0 ), "cudaSetDevice", error ) &&
+                ok( cudaGetDeviceProperties( &d.m_props, 0 ), "cudaGetDeviceProperties", error );
+    if ( cudaFuncAttributes attr{}; good && cudaFuncGetAttributes( &attr, renderKernel ) != cudaSuccess )
+    {
+        cudaGetLastError();
+        if ( error )
+            *error = std::string( d.m_props.name ) + " (compute " + std::to_string( d.m_props.major ) + "." +
+                     std::to_string( d.m_props.minor ) + ") is not among the cards this build is made for";
+        return false;
+    }
+    int lo = 0, hi = 0;
+    const size_t blocks = static_cast<size_t>( d.m_cfg.maxGrains / GrainsPerBlock );
+    good = good && ok( cudaDeviceGetStreamPriorityRange( &lo, &hi ), "cudaDeviceGetStreamPriorityRange", error ) &&
+           ok( cudaStreamCreateWithPriority( &d.m_stream, cudaStreamNonBlocking, hi ), "stream", error ) &&
+           ok( cudaStreamCreateWithPriority( &d.m_copy, cudaStreamNonBlocking, lo ), "copy stream", error ) &&
+           ok( cudaEventCreate( &d.m_evStart ), "event", error ) &&
+           ok( cudaEventCreateWithFlags( &d.m_evStop, config.spinWait ? cudaEventDefault : cudaEventBlockingSync ),
+               "event", error ) &&
+           ok( cudaMalloc( &d.m_grains, sizeof( DevGrain ) * d.m_cfg.maxGrains ), "grains", error ) &&
+           ok( cudaMemset( d.m_grains, 0, sizeof( DevGrain ) * d.m_cfg.maxGrains ), "grains", error ) &&
+           ok( cudaMalloc( &d.m_streams, sizeof( DevStream ) * std::max( 1, config.maxStreams ) ), "streams", error ) &&
+           ok( cudaMalloc( &d.m_dReq, sizeof( GrainRequest ) * config.maxRequests ), "requests", error ) &&
+           ok( cudaMalloc( &d.m_dChoice, sizeof( GrainChoice ) * config.maxRequests ), "choices", error ) &&
+           ok( cudaMalloc( &d.m_partial, sizeof( float ) * OutChannels * n * blocks ), "partial", error ) &&
+           ok( cudaMalloc( &d.m_dOut, sizeof( float ) * OutChannels * n ), "out", error ) &&
+           ok( cudaHostAlloc( &d.m_hReq, sizeof( GrainRequest ) * config.maxRequests, cudaHostAllocDefault ), "pinned", error ) &&
+           ok( cudaHostAlloc( &d.m_hChoice, sizeof( GrainChoice ) * config.maxRequests, cudaHostAllocDefault ), "pinned", error ) &&
+           ok( cudaHostAlloc( &d.m_hOut, sizeof( float ) * OutChannels * n, cudaHostAllocDefault ), "pinned", error ) &&
+           ok( cudaHostAlloc( &d.m_staging, StagingBytes, cudaHostAllocDefault ), "pinned", error );
+    for ( int g = 0; good && g < 2; ++g )
+        good = ok( cudaMalloc( &d.m_audio[g], std::max<size_t>( config.corpusBytes, 4 ) ), "corpus audio", error ) &&
+               ok( cudaMalloc( &d.m_units[g], sizeof( CorpusUnit ) * d.m_maxUnits ), "corpus units", error ) &&
+               ok( cudaMalloc( &d.m_clips[g], sizeof( DevClip ) * MaxClipsPerGen ), "corpus clips", error );
+    if ( !good )
+    {
+        d.free();
+        return false;
+    }
+    m = std::move( im );
+    clearGrains();
+    return true;
+}
+
+void GrainEngine::close()
+{
+    if ( m ) m->free();
+    m.reset();
+}
+
+bool GrainEngine::isOpen() const
+{
+    return m != nullptr;
+}
+
+const GrainConfig &GrainEngine::config() const
+{
+    static const GrainConfig none;
+    return m ? m->m_cfg : none;
+}
+
+std::string GrainEngine::deviceName() const
+{
+    return m ? std::string( m->m_props.name ) : std::string();
+}
+
+bool GrainEngine::upload( const CorpusData &corpus, int gen, std::string *error )
+{
+    if ( !m || gen < 0 || gen > 1 ) return false;
+    Impl &d = *m;
+    const size_t bytes = corpus.m_audio.size() * sizeof( std::int16_t );
+    if ( bytes > d.m_cfg.corpusBytes || corpus.m_units.size() > d.m_maxUnits || corpus.m_clips.size() > MaxClipsPerGen )
+    {
+        if ( error ) *error = "the corpus does not fit (" + std::to_string( bytes >> 20 ) + " MB)";
+        return false;
+    }
+    std::vector<DevClip> clips( corpus.m_clips.size() );
+    for ( size_t i = 0; i < clips.size(); ++i )
+        clips[i] = { static_cast<int>( corpus.m_clips[i].m_offset ), static_cast<int>( corpus.m_clips[i].m_frames ),
+                     static_cast<float>( corpus.m_clips[i].m_rate ), corpus.m_clips[i].m_loop ? 1 : 0 };
+    d.m_nUnits[gen] = 0;   // nothing chooses from it while it changes
+    const bool good =
+        ok( d.stage( d.m_audio[gen], corpus.m_audio.data(), bytes ), "upload audio", error ) &&
+        ok( d.stage( d.m_units[gen], corpus.m_units.data(), corpus.m_units.size() * sizeof( CorpusUnit ) ), "upload units",
+            error ) &&
+        ok( d.stage( d.m_clips[gen], clips.data(), clips.size() * sizeof( DevClip ) ), "upload clips", error );
+    if ( good ) d.m_nUnits[gen] = static_cast<int>( corpus.m_units.size() );
+    return good;
+}
+
+int GrainEngine::units( int gen ) const
+{
+    return m && gen >= 0 && gen < 2 ? m->m_nUnits[gen] : 0;
+}
+
+bool GrainEngine::render( const GrainRequest *requests, int count, int gen, int highWater, float *out )
+{
+    const int n = m ? m->m_cfg.blockSize : 0;
+    if ( !m )
+    {
+        return false;
+    }
+    Impl &d = *m;
+    count = std::clamp( count, 0, d.m_cfg.maxRequests );
+    gen = std::clamp( gen, 0, 1 );
+    if ( d.m_nUnits[gen] <= 0 ) count = 0;
+    highWater = std::clamp( highWater, 0, d.m_cfg.maxGrains );
+    d.m_lastCount = count;
+    cudaEventRecord( d.m_evStart, d.m_stream );
+    if ( count > 0 )
+    {
+        std::memcpy( d.m_hReq, requests, sizeof( GrainRequest ) * count );
+        cudaMemcpyAsync( d.m_dReq, d.m_hReq, sizeof( GrainRequest ) * count, cudaMemcpyHostToDevice, d.m_stream );
+        for ( int phase = 0; phase < 2; ++phase )
+            chooseKernel<<<count, SelectThreads, 0, d.m_stream>>>(
+                d.m_dReq, d.m_units[gen], d.m_nUnits[gen], d.m_clips[gen], gen, d.m_grains, d.m_streams,
+                d.m_cfg.maxStreams, d.m_dChoice, static_cast<float>( d.m_cfg.sampleRate ),
+                std::clamp( BlockBudget / count, LeastCap, SearchCap ), phase );
+        cudaMemcpyAsync( d.m_hChoice, d.m_dChoice, sizeof( GrainChoice ) * count, cudaMemcpyDeviceToHost, d.m_stream );
+    }
+    const int blocks = ( highWater + GrainsPerBlock - 1 ) / GrainsPerBlock;
+    if ( blocks > 0 )
+    {
+        renderKernel<<<blocks, n, 0, d.m_stream>>>( d.m_grains, highWater, d.m_audio[0], d.m_audio[1], d.m_partial );
+        sumKernel<<<OutChannels, n, 0, d.m_stream>>>( d.m_partial, blocks, d.m_dOut );
+        cudaMemcpyAsync( d.m_hOut, d.m_dOut, sizeof( float ) * OutChannels * n, cudaMemcpyDeviceToHost, d.m_stream );
+    }
+    cudaEventRecord( d.m_evStop, d.m_stream );
+    if ( cudaEventSynchronize( d.m_evStop ) != cudaSuccess || cudaGetLastError() != cudaSuccess ) return false;
+    cudaEventElapsedTime( &d.m_gpuMs, d.m_evStart, d.m_evStop );
+    if ( blocks > 0 )
+        std::memcpy( out, d.m_hOut, sizeof( float ) * OutChannels * n );
+    else
+        std::fill( out, out + OutChannels * n, 0.0f );
+    return true;
+}
+
+const GrainChoice *GrainEngine::choices() const
+{
+    return m ? m->m_hChoice : nullptr;
+}
+
+void GrainEngine::clearGrains()
+{
+    if ( !m ) return;
+    cudaStreamSynchronize( m->m_stream );
+    cudaMemset( m->m_grains, 0, sizeof( DevGrain ) * m->m_cfg.maxGrains );
+    std::vector<DevStream> none( static_cast<size_t>( std::max( 1, m->m_cfg.maxStreams ) ) );
+    for ( auto &s : none ) s = { 0.0, -1, -1, 0.0f, 1.0f };
+    cudaMemcpy( m->m_streams, none.data(), sizeof( DevStream ) * none.size(), cudaMemcpyHostToDevice );
+}
+
+float GrainEngine::lastGpuMs() const
+{
+    return m ? m->m_gpuMs : 0.0f;
+}
+
+}   // namespace granular
