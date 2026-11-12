@@ -10,6 +10,10 @@ for, transposed as little as possible. Up to 262,144 grains sound at once.
   recording, frozen or stretched); Harmony, Chord, Shift and Register for the fit; Brightness, Noise, Focus, Variety.
 - **Motion**: a swarm that moves a voice's grains together, bursts (a Hawkes process), an even pulse.
 - **Drops**: single grains heard as events, chosen for their attacks, on the chord.
+- **Resonance**: the grains through band passes on the chord sounding -- noise sings the harmony and moves with it.
+- **Modulation**: four LFOs, two phrase envelopes, four macros, wheel, pressure, a slow random, Lorenz, Roessler, a
+  Kuramoto bank, the conductor's cascade, the chord's change and what the instrument hears of itself, into a matrix
+  of sixteen rows; every factory preset moves on slow sources of its own.
 - **Conductor**: Noctuary's ClusterBrain plays by itself; or play it from the keyboard.
 - **Space**: the far grains into a colourless feedback-delay hall, an echo, a true-peak limiter.
 

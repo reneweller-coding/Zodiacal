@@ -105,6 +105,13 @@ public:
     static juce::String paramId( granular::ParamIdE id );
     /** @return why the engine did not open, empty when it did */
     std::string engineError() const;
+    /**
+     * @brief Sets the modulation matrix (the editor's Matrix page, a preset).
+     * @param[in] text  the rows as text
+     */
+    void setModText( const juce::String &text );
+    /** @return the matrix as text */
+    juce::String modText() const { return m_engine.modText(); }
     /** @return the panel's keyboard (its notes join the host's) */
     juce::MidiKeyboardState &keys() { return m_keys; }
 

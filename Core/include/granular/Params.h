@@ -90,6 +90,31 @@ enum class ParamIdE : int
     ECHO_FEEDBACK,  ///< how long the echoes go on
     MASTER,         ///< the output's level, dB
 
+    // Resonance: the grains through resonators on the chord sounding (noise turns tonal and moves with the harmony)
+    RESONANCE,   ///< how much of the grains is heard through the resonators
+    RING,        ///< how narrow they are, how long they ring
+
+    // Modulators (Modulation.h)
+    LFO1_SHAPE,   ///< LFO 1's shape (LfoShapeNames)
+    LFO1_RATE,    ///< its rate, Hz
+    LFO2_SHAPE,   ///< LFO 2's shape
+    LFO2_RATE,    ///< its rate
+    LFO3_SHAPE,   ///< LFO 3's shape
+    LFO3_RATE,    ///< its rate
+    LFO4_SHAPE,   ///< LFO 4's shape
+    LFO4_RATE,    ///< its rate
+    ENV1_SHAPE,   ///< envelope 1's shape (EnvShapeNames)
+    ENV1_RATE,    ///< its speed (1: as the shape is written)
+    ENV2_SHAPE,   ///< envelope 2's shape
+    ENV2_RATE,    ///< its speed
+    MACRO1,       ///< macro 1
+    MACRO2,       ///< macro 2
+    MACRO3,       ///< macro 3
+    MACRO4,       ///< macro 4
+    CHAOS_PERIOD, ///< seconds the attractors and the Kuramoto bank take for a turn
+    COUPLING,     ///< how strongly the Kuramoto oscillators pull each other into step
+    CHORD_FADE,   ///< seconds the Chord source fades over after a change
+
     COUNT   ///< the number of parameters
 };
 
@@ -134,6 +159,21 @@ const ParamDesc &paramDesc( ParamIdE id );
  * @return its id, or ParamIdE::COUNT when no parameter has that key
  */
 ParamIdE paramByKey( const char *key );
+
+/**
+ * @brief A value on the parameter's normalised axis (JUCE's skewed range): what a modulation depth is a fraction of.
+ * @param[in] id  the parameter
+ * @param[in] v   the plain value
+ * @return 0 .. 1
+ */
+float paramToNorm( ParamIdE id, float v );
+/**
+ * @brief A plain value from the normalised axis.
+ * @param[in] id  the parameter
+ * @param[in] n   0 .. 1
+ * @return the plain value
+ */
+float paramFromNorm( ParamIdE id, float n );
 
 /**
  * @brief A value brought into a parameter's range (and rounded, for a choice, a toggle or an integer).

@@ -64,6 +64,30 @@ GPU_PAUSE.txt):
 - The bank levelled to -16.8 LUFS loudest 3 s as played (work/levels/levels.json: before -26.7 .. -9.9, median
   -21.9). Listening examples: work/renders/hoerprobe1 (ten presets, 90 s after a 20 s warm-up).
 
+## Phase 2 (12.11.2026, 0.2.0): modulation and resonance
+
+The user on the first listening examples: the atonal sources sound like noise -- moving, tonal noise would be welcome,
+but it is mostly static; the mosaic sounds like noise rather than ambient; the tonal palettes sound better than the
+field recordings; and above all "noch sehr, sehr wenig Modulationen, weswegen alle Aufnahmen sehr statisch klingen".
+
+- Modulation (Modulation.h, after Empyrean's and Noctuary's): four LFOs (Sine, Triangle, Saw Up/Down, Square,
+  Random, Steps), two phrase envelopes on the family's shapes, four macros, wheel, pressure, velocity, a slow random,
+  Lorenz, Roessler, a Kuramoto bank, the conductor's cascade and root age, Chord (a change, fading), Note, Grains,
+  and what the instrument hears (Loudness, Heard Brightness); a matrix of sixteen rows with via. The panel: a
+  Modulators page, a Matrix page with a light per row, and live rings on every knob the matrix moves.
+- Resonance: three harmonics of every voice's note as band passes (Q 10 .. 400 by Ring) on the four grain buses,
+  power-matched and crossfaded in: noise sings the chord and moves with it.
+- The bank: every preset 13 - 16 rows -- brightness and density always, four to six more of noise, length,
+  coherence, scan, spray, swarm, width, distance, detune, shape, chord, variety, octaves, hall send, echo,
+  resonance, ring, on slow sources (LFOs at 0.004 - 0.12 Hz, the attractors over 60 - 300 s); the drops rise after
+  every chord change; macros 1 - 4 on density, brightness, resonance and coherence, the wheel on spray. Field
+  recordings read on in their recording (coherence 0.7 - 0.95, scan 0.5 - 1x) and go through the resonators
+  (0.35 - 0.75); the Mosaic is a slow collage (14 - 35 grains a second of 0.35 - 0.8 s, variety 0.15 - 0.35).
+- Fixed: a follower kept its anchor's unit gain while it read on; from a quiet place into a loud one the lift went
+  along (Scan River -5.3 LUFS at Coherence 0.91 against -19.1 at 0). Now it takes the gain of the unit it reads at;
+  silent units stay in the list (UNIT_SILENT, never chosen) so that a place finds its unit by division
+  (-19.9 against -19.7).
+
 ## Open
 
 - Listening (the user): the archetypes, the palettes, the Drops, the Haze at 100,000 grains a second.

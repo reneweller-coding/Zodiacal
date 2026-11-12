@@ -33,6 +33,8 @@ struct DevClip
     int   m_frames;   ///< its length
     float m_rate;     ///< its sample rate
     int   m_loop;     ///< a seamless loop
+    int   m_firstUnit;   ///< its first unit in the generation's units
+    int   m_units;       ///< how many (one every UnitHop frames, the silent ones too)
 };
 
 /** @brief A slot: a live grain (64 bytes). */
@@ -212,7 +214,15 @@ __global__ void __launch_bounds__( SelectThreads )
         const float jitter = ( unit01( hash2( r.m_seed, 0xA11CEu ) ) * 2.0f - 1.0f ) * r.m_spray * c.m_rate;
         double      at = pos + jitter;
         if ( !c.m_loop ) at = fmin( fmax( at, 0.0 ), static_cast<double>( max( 0, c.m_frames - 1 ) ) );
-        bear( grains[r.m_slot], r, c, at, st.m_semis, st.m_gain, gen, fs );
+        // the gain of the unit it reads at, not its anchor's: a scan from a quiet place into a loud one would
+        // otherwise carry the quiet place's lift with it (12.11.2026: Scan River 14 dB too loud)
+        float gain = st.m_gain;
+        if ( c.m_units > 0 )
+        {
+            const int k = min( c.m_units - 1, max( 0, static_cast<int>( at / UnitHop ) ) );
+            gain = __ldg( units + 5 * ( c.m_firstUnit + k ) + 3 ).w;
+        }
+        bear( grains[r.m_slot], r, c, at, st.m_semis, gain, gen, fs );
         choices[blockIdx.x] = { -1, st.m_clip, st.m_semis + r.m_cents * 0.01f, 0.0f };
         return;
     }
@@ -243,6 +253,7 @@ __global__ void __launch_bounds__( SelectThreads )
         const float4 a = __ldg( units + 5 * i ), b = __ldg( units + 5 * i + 1 ), cc = __ldg( units + 5 * i + 2 ),
                      d = __ldg( units + 5 * i + 3 );
         const int4   e = __ldg( reinterpret_cast<const int4 *>( units ) + 5 * i + 4 );
+        if ( e.w & UNIT_SILENT ) continue;   // nothing to hear
         const float  chroma[12] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, cc.x, cc.y, cc.z, cc.w };
         const float  bright = d.x, noise = d.y, onsetU = d.z;
         const float  tonal = 1.0f - noise;
@@ -616,7 +627,8 @@ bool GrainEngine::upload( const CorpusData &corpus, int gen, std::string *error 
     std::vector<DevClip> clips( corpus.m_clips.size() );
     for ( size_t i = 0; i < clips.size(); ++i )
         clips[i] = { static_cast<int>( corpus.m_clips[i].m_offset ), static_cast<int>( corpus.m_clips[i].m_frames ),
-                     static_cast<float>( corpus.m_clips[i].m_rate ), corpus.m_clips[i].m_loop ? 1 : 0 };
+                     static_cast<float>( corpus.m_clips[i].m_rate ), corpus.m_clips[i].m_loop ? 1 : 0,
+                     corpus.m_clips[i].m_firstUnit, corpus.m_clips[i].m_units };
     d.m_nUnits[gen] = 0;   // nothing chooses from it while it changes
     const bool good =
         ok( d.stage( d.m_audio[gen], corpus.m_audio.data(), bytes ), "upload audio", error ) &&

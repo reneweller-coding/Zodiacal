@@ -31,8 +31,9 @@ public:
      * @brief Builds the page.
      * @param[in,out] proc    the processor
      * @param[in]     groups  the boxes
+     * @param[in,out] live    the rings that show where a knob plays after the matrix (may be null)
      */
-    ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups );
+    ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups, frame::LiveRings *live );
     ~ParamPageView() override;
     /** @brief Lays the boxes out in rows, each as wide as its controls need. */
     void resized() override;
@@ -62,6 +63,51 @@ private:
     std::vector<ParamGroup>              m_groups;     ///< the boxes
     std::vector<std::vector<Control>>    m_controls;   ///< per box, its controls
     std::vector<juce::Rectangle<int>>    m_boxes;      ///< where the boxes are
+};
+
+/**
+ * @brief The modulation matrix: sixteen rows in two columns, each a source, a target, a depth and a via source, and a
+ *        light per row that shows its source moving.
+ */
+class MatrixView final : public juce::Component, private juce::Timer
+{
+public:
+    /**
+     * @brief Builds the rows.
+     * @param[in,out] proc  the processor (its matrix is edited here)
+     */
+    explicit MatrixView( ZodiacalProcessor &proc );
+    /** @brief Lays the rows out. */
+    void resized() override;
+    /**
+     * @brief Draws the box, the column heads and the sources' lights.
+     * @param[in,out] g  the graphics context
+     */
+    void paint( juce::Graphics &g ) override;
+    /** @return the height the rows need */
+    static int neededHeight();
+
+private:
+    /** @brief Follows the matrix when a preset changed it, and moves the lights. */
+    void timerCallback() override;
+    /** @brief Shows the processor's matrix in the rows. */
+    void load();
+    /** @brief Writes the rows into the processor's matrix. */
+    void store();
+
+    /** @brief One row's controls. */
+    struct Row
+    {
+        juce::ComboBox m_source;   ///< where from
+        juce::ComboBox m_target;   ///< what it moves
+        juce::Slider   m_depth;    ///< how far, -1 .. 1
+        juce::ComboBox m_via;      ///< scaled by
+    };
+    ZodiacalProcessor                  &m_proc;      ///< the processor
+    std::vector<std::unique_ptr<Row>>   m_rows;      ///< the rows
+    std::vector<granular::ParamIdE>     m_targets;   ///< the targets in the menu's order
+    juce::String                        m_shown;     ///< the matrix the rows show
+    bool                                m_loading = false;   ///< load() is filling the rows
 };
 
 /** @brief The panel (see the file comment). */
@@ -107,8 +153,10 @@ private:
     juce::TextButton                         m_panic{ "Panic" };   ///< everything silent
     juce::Label                              m_error;         ///< why the engine did not open
     GrainView                                m_view;          ///< the picture of what plays
+    frame::LiveRings                         m_live;          ///< where the knobs play after the matrix
     juce::OwnedArray<frame::FlatTab>         m_tabs;          ///< the pages' tabs
-    std::vector<std::unique_ptr<ParamPageView>> m_pages;      ///< the pages
+    std::unique_ptr<MatrixView>              m_matrix;        ///< the matrix page
+    std::vector<std::unique_ptr<juce::Component>> m_pages;    ///< the pages (parameter pages and the matrix)
     int                                      m_page = 0;      ///< the page shown
     juce::MidiKeyboardComponent              m_keyboard;      ///< the keyboard
     int                                      m_shownProgram = -1;   ///< the program the menu shows

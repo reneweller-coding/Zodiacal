@@ -6,6 +6,7 @@
 #include "granular/Params.h"
 
 #include "granular/Catalog.h"
+#include "granular/Modulation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -161,6 +162,29 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::ECHO_TIME, "echo_time", "Echo Time", "Space", 0.05f, 2.f, 0.6f, 0.5f, "s" ),
     F( P::ECHO_FEEDBACK, "echo_feedback", "Echo Feedback", "Space", 0.f, 0.95f, 0.5f, 1.f, "" ),
     F( P::MASTER, "master", "Master", "Space", -24.f, 12.f, 0.f, 1.f, "dB" ),
+
+    F( P::RESONANCE, "resonance", "Resonance", "Resonance", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::RING, "ring", "Ring", "Resonance", 0.f, 1.f, 0.5f, 1.f, "" ),
+
+    C( P::LFO1_SHAPE, "lfo1_shape", "LFO 1", "LFOs", LfoShapeNames, NumLfoShapes, 0 ),
+    F( P::LFO1_RATE, "lfo1_rate", "Rate 1", "LFOs", 0.001f, 5.f, 0.05f, 0.3f, "Hz" ),
+    C( P::LFO2_SHAPE, "lfo2_shape", "LFO 2", "LFOs", LfoShapeNames, NumLfoShapes, 1 ),
+    F( P::LFO2_RATE, "lfo2_rate", "Rate 2", "LFOs", 0.001f, 5.f, 0.08f, 0.3f, "Hz" ),
+    C( P::LFO3_SHAPE, "lfo3_shape", "LFO 3", "LFOs", LfoShapeNames, NumLfoShapes, 5 ),
+    F( P::LFO3_RATE, "lfo3_rate", "Rate 3", "LFOs", 0.001f, 5.f, 0.13f, 0.3f, "Hz" ),
+    C( P::LFO4_SHAPE, "lfo4_shape", "LFO 4", "LFOs", LfoShapeNames, NumLfoShapes, 6 ),
+    F( P::LFO4_RATE, "lfo4_rate", "Rate 4", "LFOs", 0.001f, 5.f, 0.21f, 0.3f, "Hz" ),
+    C( P::ENV1_SHAPE, "env1_shape", "Env 1", "Envelopes", EnvShapeNames, NumEnvShapes, 2 ),
+    F( P::ENV1_RATE, "env1_rate", "Speed 1", "Envelopes", 0.02f, 4.f, 0.25f, 0.4f, "x" ),
+    C( P::ENV2_SHAPE, "env2_shape", "Env 2", "Envelopes", EnvShapeNames, NumEnvShapes, 0 ),
+    F( P::ENV2_RATE, "env2_rate", "Speed 2", "Envelopes", 0.02f, 4.f, 0.1f, 0.4f, "x" ),
+    F( P::MACRO1, "macro1", "Macro 1", "Macros", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::MACRO2, "macro2", "Macro 2", "Macros", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::MACRO3, "macro3", "Macro 3", "Macros", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::MACRO4, "macro4", "Macro 4", "Macros", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::CHAOS_PERIOD, "chaos_period", "Chaos Period", "Chaos", 10.f, 600.f, 120.f, 0.5f, "s" ),
+    F( P::COUPLING, "coupling", "Coupling", "Chaos", 0.f, 1.f, 0.3f, 1.f, "" ),
+    F( P::CHORD_FADE, "chord_fade", "Chord Fade", "Chaos", 0.5f, 30.f, 8.f, 0.5f, "s" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */
@@ -184,6 +208,21 @@ ParamIdE paramByKey( const char *key )
     for ( int i = 0; i < NumParams; ++i )
         if ( std::strcmp( Table[i].m_key, key ) == 0 ) return static_cast<ParamIdE>( i );
     return ParamIdE::COUNT;
+}
+
+float paramToNorm( ParamIdE id, float v )
+{
+    const ParamDesc &d = paramDesc( id );
+    const float      x = std::clamp( ( v - d.m_min ) / ( d.m_max - d.m_min ), 0.0f, 1.0f );
+    return d.m_skew == 1.0f ? x : std::pow( x, d.m_skew );
+}
+
+float paramFromNorm( ParamIdE id, float n )
+{
+    const ParamDesc &d = paramDesc( id );
+    n = std::clamp( n, 0.0f, 1.0f );
+    if ( d.m_skew != 1.0f && n > 0.0f ) n = std::pow( n, 1.0f / d.m_skew );
+    return d.m_min + ( d.m_max - d.m_min ) * n;
 }
 
 float clampParam( ParamIdE id, float v )

@@ -19,6 +19,7 @@ struct FactoryPreset
     const char *m_name;     ///< its name
     const char *m_group;    ///< its group
     const char *m_values;   ///< its values as text
+    const char *m_mod;      ///< its modulation matrix as text (Modulation.h)
 };
 
 /** @return how many factory presets there are */

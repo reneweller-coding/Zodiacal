@@ -121,6 +121,8 @@ Engine::Engine()
 {
     const ParamValues defaults;
     for ( int i = 0; i < NumParams; ++i ) m_params[i].store( defaults.m_v[i] );
+    for ( int i = 0; i < NumParams; ++i ) m_played[i].store( paramToNorm( static_cast<ParamIdE>( i ), defaults.m_v[i] ) );
+    for ( auto &s : m_sourceView ) s.store( 0.0f );
     m_cur = defaults;
     m_genLive[0].store( 0 );
     m_genLive[1].store( 0 );
@@ -181,6 +183,14 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_dropUntil = 0.0;
     m_scaleIndex = -1;
     m_rootPc = -1;
+    m_mods.reset( config.m_seed );
+    for ( auto &voice : m_res )
+        for ( auto &r : voice ) r = Resonator{};
+    for ( auto &b : m_resOut ) b.assign( static_cast<size_t>( n ), 0.0f );
+    m_resIn = m_resPow = m_resMix = 0.0f;
+    m_chordHash = 0;
+    m_heardDb = -120.0f;
+    m_heardBright = m_heardLp = 0.0f;
     m_hall.prepare( config.m_sampleRate );
     m_hall.setMode( 2 );
     m_hall.setSendLowcut( 150.0f );
@@ -424,6 +434,11 @@ void Engine::startVoice( int note, float vel, int source )
                 best = i;
             }
     }
+    bool silent = true;
+    for ( const auto &o : m_voices )
+        if ( o.m_note >= 0 ) silent = false;
+    m_phraseStart = m_phraseStart || silent;
+    m_lastVelocity = vel;
     Voice &v = m_voices[best];
     v = Voice{};
     v.m_note = note;
@@ -673,7 +688,7 @@ bool Engine::corpusMap( CorpusMap &out ) const
     for ( size_t i = 0; i < n; ++i )
     {
         const CorpusUnit &u = info->m_units[i];
-        out.m_bright[i] = u.m_bright;
+        out.m_bright[i] = ( u.m_flags & UNIT_SILENT ) ? -1.0f : u.m_bright;   // the map leaves them out
         out.m_noise[i] = u.m_noise;
         out.m_clipOf[i] = u.m_clip;
         out.m_category[i] = u.m_clip >= 0 && u.m_clip < static_cast<int>( info->m_clips.size() )
@@ -770,6 +785,10 @@ void Engine::buildChord()
         return;
     }
     for ( float &c : m_chord ) c /= top;
+    std::uint32_t h = 2166136261u;
+    for ( float c : m_chord ) h = ( h ^ static_cast<std::uint32_t>( c > 0.3f ? 1 : 0 ) ) * 16777619u;
+    if ( h != m_chordHash ) m_chordChanged = true;
+    m_chordHash = h;
 }
 
 /**
@@ -1021,6 +1040,215 @@ void Engine::scheduleDrops( int n )
     pushRequest( r, m_currentGen.load( std::memory_order_relaxed ), DropStream, pan, r.m_centre, len, gain );
 }
 
+void Engine::setModText( const std::string &text )
+{
+    std::lock_guard<std::mutex> lock( m_modMutex );
+    m_modPending = text;
+    m_modText = text;
+    m_modDirty.store( true, std::memory_order_release );
+}
+
+std::string Engine::modText() const
+{
+    std::lock_guard<std::mutex> lock( m_modMutex );
+    return m_modText;
+}
+
+float Engine::playedNorm( ParamIdE id ) const
+{
+    const int i = static_cast<int>( id );
+    return i >= 0 && i < NumParams ? m_played[i].load( std::memory_order_relaxed ) : 0.0f;
+}
+
+float Engine::sourceValue( ModSourceE s ) const
+{
+    const int i = static_cast<int>( s );
+    return i >= 0 && i < NumModSources ? m_sourceView[i].load( std::memory_order_relaxed ) : 0.0f;
+}
+
+/**
+ * @brief Moves the sources by a block and lays the matrix over the parameters this block reads (m_cur).
+ * @param[in] dt  seconds in the block
+ */
+void Engine::modulate( float dt )
+{
+    if ( m_modDirty.load( std::memory_order_acquire ) )
+    {
+        std::unique_lock<std::mutex> lock( m_modMutex, std::try_to_lock );
+        if ( lock.owns_lock() )
+        {
+            modRowsFromText( m_modPending, m_rows, ModRows );
+            m_modDirty.store( false, std::memory_order_relaxed );
+        }
+    }
+    const ParamValues &p = m_cur;
+    ModInputs          in;
+    for ( int i = 0; i < 4; ++i )
+    {
+        in.m_lfoShape[i] = static_cast<int>( p.m_v[static_cast<int>( ParamIdE::LFO1_SHAPE ) + 2 * i] );
+        in.m_lfoRate[i] = p.m_v[static_cast<int>( ParamIdE::LFO1_RATE ) + 2 * i];
+        in.m_macro[i] = p.m_v[static_cast<int>( ParamIdE::MACRO1 ) + i];
+    }
+    for ( int e = 0; e < 2; ++e )
+    {
+        in.m_envShape[e] = static_cast<int>( p.m_v[static_cast<int>( ParamIdE::ENV1_SHAPE ) + 2 * e] );
+        in.m_envRate[e] = p.m_v[static_cast<int>( ParamIdE::ENV1_RATE ) + 2 * e];
+    }
+    in.m_wheel = m_wheel.load( std::memory_order_relaxed );
+    in.m_pressure = m_pressure.load( std::memory_order_relaxed );
+    in.m_velocity = m_lastVelocity;
+    in.m_phraseStart = m_phraseStart;
+    m_phraseStart = false;
+    in.m_chaosPeriod = p[ParamIdE::CHAOS_PERIOD];
+    in.m_coupling = p[ParamIdE::COUPLING];
+    in.m_chordFade = p[ParamIdE::CHORD_FADE];
+    in.m_excitation = static_cast<float>( m_brain.excitation() );
+    in.m_rootAge = static_cast<float>( m_brain.rootAgeSeconds() );
+    in.m_chordChanged = m_chordChanged;
+    m_chordChanged = false;
+    float loudest = 0.0f;
+    for ( const auto &v : m_voices )
+        if ( v.m_note >= 0 && v.m_env > loudest )
+        {
+            loudest = v.m_env;
+            in.m_note = std::clamp( ( v.m_note - 24 ) / 84.0f, 0.0f, 1.0f );
+        }
+    in.m_births = m_birthRate.load( std::memory_order_relaxed );
+    in.m_heardDb = m_heardDb;
+    in.m_heardBright = m_heardBright;
+    m_mods.advance( dt, in );
+    for ( int s = 0; s < NumModSources; ++s )
+        m_sourceView[s].store( m_mods.value( static_cast<ModSourceE>( s ) ), std::memory_order_relaxed );
+
+    // the matrix: depth times the source (times the via, 0 .. 1) on the target's normalised axis
+    float norm[NumParams];
+    bool  moved[NumParams] = {};
+    for ( const ModRow &r : m_rows )
+    {
+        if ( r.m_source == ModSourceE::OFF || r.m_target < 0 || r.m_target >= NumParams || r.m_depth == 0.0f ) continue;
+        const ParamIdE id = static_cast<ParamIdE>( r.m_target );
+        if ( !moved[r.m_target] )
+        {
+            norm[r.m_target] = paramToNorm( id, m_cur[id] );
+            moved[r.m_target] = true;
+        }
+        float v = m_mods.value( r.m_source );
+        if ( r.m_via != ModSourceE::OFF )
+        {
+            const float w = m_mods.value( r.m_via );
+            v *= std::clamp( isUnipolarSource( r.m_via ) ? w : 0.5f * ( w + 1.0f ), 0.0f, 1.0f );
+        }
+        norm[r.m_target] += r.m_depth * v;
+    }
+    for ( int i = 0; i < NumParams; ++i )
+    {
+        const ParamIdE id = static_cast<ParamIdE>( i );
+        if ( moved[i] ) m_cur.m_v[i] = clampParam( id, paramFromNorm( id, norm[i] ) );
+        m_played[i].store( paramToNorm( id, m_cur.m_v[i] ), std::memory_order_relaxed );
+    }
+}
+
+/**
+ * @brief The grains through resonators on the chord sounding: three harmonics of every voice's note (1, 1/2, 1/3),
+ *        each a band pass of Ring's width at the voice's envelope, on all four buses; the resonated sum is brought
+ *        to the dry level (a slow power match) and crossfaded in by Resonance at equal power.
+ * @param[in,out] bus  near L, near R, far L, far R, n samples each
+ * @param[in]     n    samples
+ */
+void Engine::resonate( float *const *bus, int n )
+{
+    const float mixTarget = m_cur[ParamIdE::RESONANCE];
+    if ( mixTarget <= 0.0f && m_resMix < 1e-4f )
+    {
+        m_resMix = 0.0f;
+        return;
+    }
+    const float fs = static_cast<float>( m_cfg.m_sampleRate );
+    const float q = 10.0f * std::pow( 40.0f, m_cur[ParamIdE::RING] );
+    static const float Weight[3] = { 1.0f, 0.5f, 0.33f };
+    for ( auto &b : m_resOut ) std::fill( b.begin(), b.end(), 0.0f );
+    int active = 0;
+    for ( int vi = 0; vi < MaxVoices; ++vi )
+    {
+        const Voice &v = m_voices[static_cast<size_t>( vi )];
+        for ( int h = 0; h < 3; ++h )
+        {
+            Resonator &r = m_res[vi][h];
+            float      target = 0.0f;
+            if ( v.m_note >= 0 )
+            {
+                if ( r.m_note != v.m_note )
+                {   // a new voice in this slot: tuned afresh, its memory emptied
+                    r = Resonator{};
+                    r.m_note = v.m_note;
+                    r.m_hz = static_cast<float>( scaleFrequency( m_scale, v.m_note, 60 + m_rootPc, 440.0 ) ) * ( h + 1 );
+                }
+                if ( r.m_hz < std::min( 0.45f * fs, 12000.0f ) ) target = v.m_env * Weight[h];
+            }
+            if ( target <= 0.0f && r.m_gain < 1e-4f )
+            {
+                r.m_gain = 0.0f;
+                continue;
+            }
+            if ( r.m_q != q )
+            {
+                const float w0 = 6.2831853f * r.m_hz / fs;
+                const float alpha = std::sin( w0 ) / ( 2.0f * q );
+                const float a0 = 1.0f + alpha;
+                r.m_b0 = alpha / a0;
+                r.m_a1 = -2.0f * std::cos( w0 ) / a0;
+                r.m_a2 = ( 1.0f - alpha ) / a0;
+                r.m_q = q;
+            }
+            ++active;
+            const float g0 = r.m_gain, dg = ( target - g0 ) / static_cast<float>( n );
+            for ( int c = 0; c < 4; ++c )
+            {
+                float       x1 = r.m_x1[c], x2 = r.m_x2[c], y1 = r.m_y1[c], y2 = r.m_y2[c];
+                const float *in = bus[c];
+                float       *out = m_resOut[c].data();
+                float        g = g0;
+                for ( int i = 0; i < n; ++i )
+                {
+                    const float y = r.m_b0 * ( in[i] - x2 ) - r.m_a1 * y1 - r.m_a2 * y2;
+                    x2 = x1;
+                    x1 = in[i];
+                    y2 = y1;
+                    y1 = y;
+                    g += dg;
+                    out[i] += g * y;
+                }
+                r.m_x1[c] = x1;
+                r.m_x2[c] = x2;
+                r.m_y1[c] = y1;
+                r.m_y2[c] = y2;
+            }
+            r.m_gain = target;
+        }
+    }
+    double pin = 0.0, pres = 0.0;
+    for ( int c = 0; c < 4; ++c )
+        for ( int i = 0; i < n; ++i )
+        {
+            pin += static_cast<double>( bus[c][i] ) * bus[c][i];
+            pres += static_cast<double>( m_resOut[c][i] ) * m_resOut[c][i];
+        }
+    const float a = 1.0f - std::exp( -static_cast<float>( n ) / ( 0.3f * fs ) );
+    m_resIn += a * ( static_cast<float>( pin ) - m_resIn );
+    m_resPow += a * ( static_cast<float>( pres ) - m_resPow );
+    const float gain = m_resPow > 1e-20f ? std::min( 100.0f, std::sqrt( m_resIn / m_resPow ) ) : 0.0f;
+    const float want = active > 0 && gain > 0.0f ? mixTarget : 0.0f;
+    const float mix0 = m_resMix, dm = ( want - mix0 ) / static_cast<float>( n );
+    float       mix = mix0;
+    for ( int i = 0; i < n; ++i )
+    {
+        mix += dm;
+        const float dry = std::cos( 1.5707963f * mix ), wet = std::sin( 1.5707963f * mix ) * gain;
+        for ( int c = 0; c < 4; ++c ) bus[c][i] = dry * bus[c][i] + wet * m_resOut[c][i];
+    }
+    m_resMix = want;
+}
+
 /** @brief Renders one GPU block into the ring (the worker, or process() offline). */
 void Engine::renderBlock()
 {
@@ -1030,6 +1258,7 @@ void Engine::renderBlock()
     const double       dt = n / fs;
     const std::int64_t now = m_renderPos.load( std::memory_order_relaxed );
     for ( int i = 0; i < NumParams; ++i ) m_cur.m_v[i] = m_params[i].load( std::memory_order_relaxed );
+    modulate( static_cast<float>( dt ) );
 
     // 0. A panic: everything off at once.
     if ( m_panicAsked.exchange( false ) )
@@ -1048,6 +1277,9 @@ void Engine::renderBlock()
         m_hall.clear();
         m_echo.clear();
         std::fill( std::begin( m_dc ), std::end( m_dc ), 0.0f );
+        for ( auto &voice : m_res )
+            for ( auto &r : voice ) r = Resonator{};
+        m_resIn = m_resPow = m_resMix = 0.0f;
         m_dropUntil = 0.0;
         BrainParams off = m_bp;
         off.m_on = false;
@@ -1155,6 +1387,12 @@ void Engine::renderBlock()
         }
     }
 
+    // 4b. The resonators on the chord: on all four buses, before the hall.
+    {
+        float *bus[4] = { m_gpuOut.data(), m_gpuOut.data() + n, m_gpuOut.data() + 2 * n, m_gpuOut.data() + 3 * n };
+        resonate( bus, n );
+    }
+
     // 5. The space: the far grains into the hall, the echo, the master.
     float *nl = m_fx[0].data(), *nr = m_fx[1].data(), *fl = m_fx[2].data(), *fr = m_fx[3].data(),
           *el = m_fx[4].data(), *er = m_fx[5].data();
@@ -1208,6 +1446,20 @@ void Engine::renderBlock()
         outR[i] = m_dc[3];
     }
     m_limiter.process( outL, outR, n );
+    {   // what the instrument hears of itself, for the Loudness and Heard Brightness sources
+        const float a = 1.0f - std::exp( -6.2831853f * 2000.0f / static_cast<float>( fs ) );
+        double      all = 0.0, high = 0.0;
+        for ( int i = 0; i < n; ++i )
+        {
+            const float m = 0.5f * ( outL[i] + outR[i] );
+            m_heardLp += a * ( m - m_heardLp );
+            const float hp = m - m_heardLp;
+            all += static_cast<double>( m ) * m;
+            high += static_cast<double>( hp ) * hp;
+        }
+        m_heardDb = all > 0.0 ? static_cast<float>( 10.0 * std::log10( all / n ) ) : -120.0f;
+        m_heardBright = all > 1e-12 ? static_cast<float>( high / all ) : 0.0f;
+    }
     for ( int i = 0; i < n; ++i )
     {
         const size_t at = static_cast<size_t>( ( now + i ) & m_ringMask ) * 2;

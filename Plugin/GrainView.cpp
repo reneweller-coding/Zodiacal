@@ -59,6 +59,7 @@ void GrainView::drawMap()
     const float    alpha = n > 20000 ? 0.25f : n > 5000 ? 0.4f : 0.6f;
     for ( size_t i = 0; i < n; ++i )
     {
+        if ( m_map.m_bright[i] < 0.0f ) continue;   // a silent unit
         const float x = 3.0f + m_map.m_noise[i] * ( w - 6.0f );
         const float y = h - 3.0f - m_map.m_bright[i] * ( h - 6.0f );
         g.setColour( categoryColour( m_map.m_category[i] ).withAlpha( alpha ) );

@@ -57,8 +57,9 @@ ARCHETYPES = [
                   harmony=0.6, drops=(0, 3))),
     ("Frozen", dict(density=(20, 45), length=(0.6, 1.6), coherence=1.0, scan=0.0, spray=(0.15, 0.5), flat=(0.3, 0.6),
                     drops=(0, 2))),
-    ("Mosaic", dict(density=(50, 120), length=(0.1, 0.25), coherence=0.0, harmony=(0.85, 1.0), chord=(0.8, 1.0),
-                    shift=(5, 9), variety=(0.5, 0.75))),
+    # a slow collage (12.11.2026: short grains from anywhere at a high variety sounded like noise, not ambient)
+    ("Mosaic", dict(density=(14, 35), length=(0.35, 0.8), coherence=(0.0, 0.15), harmony=(0.85, 1.0),
+                    chord=(0.8, 1.0), shift=(4, 7), variety=(0.15, 0.35), focus=(0.5, 0.7), flat=(0.3, 0.5))),
     ("Swarm", dict(density=(200, 600), length=(0.06, 0.16), swarm=(0.7, 0.95), swarm_rate=(0.2, 0.6), width=(0.8, 1.0),
                    coherence=(0.2, 0.5))),
     ("Dust", dict(density=(1500, 8000), length=(0.02, 0.06), bright=(0.6, 0.85), focus=(0.4, 0.7), width=1.0,
@@ -128,12 +129,88 @@ def preset(group, gi, arch, ai):
         echo_time=r.uniform(0.3, 0.9), echo_feedback=r.uniform(0.35, 0.6), master=0.0)
     if field:   # recordings: little transposition, the noise they are
         v.update(harmony=r.uniform(0.25, 0.5), shift=r.choice([0, 1, 2, 3]), register=0.0,
-                 noise=r.uniform(0.4, 0.75), octaves=0.0, detune=r.uniform(0, 5))
+                 noise=r.uniform(0.45, 0.75), octaves=0.0, detune=r.uniform(0, 5))
     for k, x in values.items():
         v[k] = draw(r, x)
     if field and word in ("Choir", "Mosaic"):
         v["shift"] = min(v["shift"], 4)
+    if field and word not in ("Mosaic", "Dust", "Haze"):
+        # a recording lives by its course (gusts, waves, showers): the grains read on in it rather than scatter
+        v["coherence"] = max(v["coherence"], r.uniform(0.7, 0.95))
+        v["scan"] = r.uniform(0.5, 1.0)
+        v["length"] = max(v["length"], r.uniform(0.25, 0.6))
+        v["density"] = min(v["density"], r.uniform(25, 60))
+    # the resonators on the chord: what makes noise tonal and moves it with the harmony
+    if field:
+        v["resonance"] = r.uniform(0.35, 0.75)
+    elif word in ("Haze", "Dust"):
+        v["resonance"] = r.uniform(0.2, 0.45)
+    else:
+        v["resonance"] = r.uniform(0.1, 0.35) if r.random() < 0.3 else 0.0
+    v["ring"] = r.uniform(0.3, 0.8)
+    # the modulators: slow, so that the sound changes over minutes as well as seconds
+    v.update(lfo1_shape=0, lfo1_rate=draw(r, (0.004, 0.02)), lfo2_shape=1, lfo2_rate=draw(r, (0.01, 0.05)),
+             lfo3_shape=5, lfo3_rate=draw(r, (0.02, 0.12)), lfo4_shape=r.choice([5, 6]),
+             lfo4_rate=draw(r, (0.008, 0.04)), env1_shape=r.choice([0, 2, 4, 5]), env1_rate=r.uniform(0.05, 0.25),
+             env2_shape=r.choice([0, 1, 3]), env2_rate=r.uniform(0.1, 0.5), macro1=0.0, macro2=0.0, macro3=0.0,
+             macro4=0.0, chaos_period=r.uniform(60, 300), coupling=r.uniform(0.1, 0.6), chord_fade=r.uniform(4, 15))
     return name, gname, v
+
+
+# The matrix's pool: target -> (depth range on the normalised axis, the sources that suit it). Density's axis is
+# steep (skew 0.18: +0.03 is about twice the grains), hence its small depths.
+MOTION = {
+    "bright": ((0.10, 0.25), ["lfo1", "lfo2", "random", "lorenz_x", "kura1", "env1"]),
+    "noise": ((0.08, 0.20), ["lfo2", "rossler_x", "random", "kura2", "lorenz_y"]),
+    "density": ((0.02, 0.05), ["lfo3", "env1", "kura3", "rossler_z", "random", "env2"]),
+    "length": ((0.06, 0.15), ["lfo4", "kura4", "env2", "lorenz_z", "random"]),
+    "coherence": ((0.15, 0.35), ["rossler_x", "lfo1", "kura1", "random"]),
+    "scan": ((0.05, 0.15), ["kura2", "lfo3", "lorenz_x"]),
+    "spray": ((0.10, 0.25), ["lfo3", "kura3", "env1"]),
+    "swarm": ((0.15, 0.35), ["kura4", "lfo2", "env2", "lorenz_y"]),
+    "width": ((0.10, 0.25), ["lfo4", "kura1", "random"]),
+    "distance": ((0.10, 0.25), ["lfo2", "rossler_z", "env1", "kura2"]),
+    "detune": ((0.10, 0.20), ["lfo3", "lorenz_z", "random"]),
+    "shape": ((0.10, 0.30), ["lfo4", "kura3", "env2"]),
+    "chord": ((0.10, 0.25), ["lfo1", "kura4", "random"]),
+    "variety": ((0.10, 0.20), ["lfo2", "rossler_y", "random"]),
+    "octaves": ((0.10, 0.20), ["lfo4", "kura2", "env1"]),
+    "hall_send": ((0.10, 0.20), ["lfo1", "loudness", "env2"]),
+    "echo": ((0.10, 0.20), ["lfo3", "kura1", "heard_bright"]),
+    "resonance": ((0.10, 0.30), ["lfo2", "rossler_x", "kura3", "env1"]),
+    "ring": ((0.10, 0.20), ["lfo4", "random", "kura4"]),
+}
+# always some of these: brightness and density move in every preset, the drops follow the chord changes
+FIRST = ["bright", "density"]
+# for the hands: the macros and the wheel (still at 0, nothing moves until they are turned)
+HANDS = ["macro1>density:0.05", "macro2>bright:0.3", "macro3>resonance:0.6", "macro4>coherence:0.6",
+         "wheel>spray:0.3"]
+
+
+def mod_text(name, gname, word, field, v):
+    """The preset's matrix: two or three moving dimensions it always has, four to six more drawn from the pool, the
+    drops on the chord's changes, and the hands' rows."""
+    r = rng_for("mod/" + gname + "/" + name)
+    targets = list(FIRST)
+    pool = [t for t in MOTION if t not in targets]
+    if field:
+        targets.append("noise")   # recordings: the noise moves, not only the light
+    if v.get("resonance", 0.0) <= 0.0:
+        pool = [t for t in pool if t not in ("resonance", "ring")]
+    r.shuffle(pool)
+    targets += [t for t in pool if t not in targets][:r.randint(4, 6)]
+    rows = []
+    for t in targets:
+        (lo, hi), sources = MOTION[t]
+        src = r.choice(sources)
+        depth = r.uniform(lo, hi) * r.choice([-1, 1])
+        via = ""
+        if r.random() < 0.2:
+            via = "*" + r.choice(["env1", "env2", "kura4", "lfo2"])
+        rows.append("%s>%s:%.3g%s" % (src, t, depth, via))
+    rows.append("chord>drops:%.3g" % r.uniform(0.2, 0.45))
+    rows += HANDS
+    return ";".join(rows[:16])
 
 
 def fmt(v):
@@ -163,10 +240,10 @@ def main():
             names.add(name)
             if name in levels and levels[name] is not None and levels[name] > -80:
                 v["master"] = max(-24.0, min(12.0, args.target - levels[name]))
-            rows.append('    { "%s", "%s", "%s" },' % (name, gname, fmt(v)))
+            rows.append('    { "%s", "%s", "%s", "%s" },' % (name, gname, fmt(v), mod_text(name, gname, a[0], g[2], v)))
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("// Zodiacal's factory bank: written by Tools/presets/make_presets.py -- do not edit.\n\n")
-        f.write("/** @brief The factory presets: name, group, values as text. */\n")
+        f.write("/** @brief The factory presets: name, group, values and modulation matrix as text. */\n")
         f.write("constexpr FactoryPreset FactoryPresets[] = {\n" + "\n".join(rows) + "\n};\n")
         f.write("constexpr int NumFactoryPresets = %d;   ///< entries of FactoryPresets\n" % len(rows))
     print("%d presets -> %s (%d levelled)" % (len(rows), OUT, sum(1 for n in names if n in levels)))

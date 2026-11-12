@@ -6,6 +6,7 @@
  *     zodi_render --preset "Cloud Bowl" --seconds 90 --out cloud.wav --measure
  *     zodi_render --preset 12 --set density=2000 --set length=0.04 --out dust.wav
  *     zodi_render --notes 50,57,62 --seconds 30 --out chord.wav
+ *     zodi_render --preset 3 --mod "lfo1>bright:0.3;random>density:-0.4"   (the preset's own matrix otherwise)
  *     zodi_render --measure-bank work/levels.json [--from 0 --to 255] [--warmup 20 --seconds 45]
  *     zodi_render --list | --library
  * @author Rene Weller
@@ -82,6 +83,8 @@ struct Options
     std::string                                      m_out;               ///< the WAV, empty: none
     std::vector<int>                                 m_notes;             ///< --notes: a chord held, the conductor off
     std::uint64_t                                    m_seed = 0x5EEDu;    ///< the dice
+    std::string                                      m_mod;               ///< --mod: the matrix (else the preset's)
+    bool                                             m_haveMod = false;   ///< --mod was given
     bool                                             m_measure = false;   ///< print the loudness
     std::string                                      m_bank;              ///< --measure-bank: the JSON written
     int                                              m_from = 0;          ///< the bank's first preset
@@ -92,14 +95,15 @@ struct Options
  * @brief Renders one setting.
  * @param[in]  o        the options
  * @param[in]  values   the parameters
+ * @param[in]  mod      the modulation matrix as text
  * @param[out] L        receives left
  * @param[out] R        receives right
  * @param[out] stats    receives how it ran
  * @param[out] status   receives where the corpus stood
  * @return false when the engine could not be prepared
  */
-bool render( const Options &o, const ParamValues &values, std::vector<float> &L, std::vector<float> &R, EngineStats &stats,
-             CorpusStatus &status )
+bool render( const Options &o, const ParamValues &values, const std::string &mod, std::vector<float> &L,
+             std::vector<float> &R, EngineStats &stats, CorpusStatus &status )
 {
     auto         engine = std::make_unique<Engine>();
     EngineConfig cfg;
@@ -107,6 +111,7 @@ bool render( const Options &o, const ParamValues &values, std::vector<float> &L,
     cfg.m_realtimeGpuClass = false;
     std::string error;
     engine->setParams( values );
+    engine->setModText( mod );
     if ( !o.m_notes.empty() ) engine->setParam( ParamIdE::AUTO, 0.0f );
     if ( !engine->prepare( cfg, &error ) )
     {
@@ -190,6 +195,11 @@ int main( int argc, char **argv )
         else if ( a == "--warmup" ) o.m_warmup = std::atof( next().c_str() );
         else if ( a == "--out" ) o.m_out = next();
         else if ( a == "--seed" ) o.m_seed = std::strtoull( next().c_str(), nullptr, 0 );
+        else if ( a == "--mod" )
+        {
+            o.m_mod = next();
+            o.m_haveMod = true;
+        }
         else if ( a == "--measure" ) o.m_measure = true;
         else if ( a == "--measure-bank" ) o.m_bank = next();
         else if ( a == "--from" ) o.m_from = std::atoi( next().c_str() );
@@ -245,7 +255,7 @@ int main( int argc, char **argv )
             EngineStats        st;
             CorpusStatus       cs;
             const auto         t0 = std::chrono::steady_clock::now();
-            if ( !render( o, v, L, R, st, cs ) ) return 1;
+            if ( !render( o, v, o.m_haveMod ? o.m_mod : factoryPreset( p ).m_mod, L, R, st, cs ) ) return 1;
             const LoudnessResult lr = measureLoudness( L.data(), R.data(), L.size(), DefaultSampleRate );
             done[name] = lr.m_loudest3s;
             const double secs = std::chrono::duration<double>( std::chrono::steady_clock::now() - t0 ).count();
@@ -264,11 +274,19 @@ int main( int argc, char **argv )
 
     ParamValues values;
     if ( !valuesFor( o, values ) ) return 1;
+    std::string mod = o.m_mod;
+    if ( !o.m_haveMod && !o.m_preset.empty() )
+    {
+        char      *end = nullptr;
+        const long index = std::strtol( o.m_preset.c_str(), &end, 10 );
+        const int  i = ( end && *end == 0 ) ? static_cast<int>( index ) : findPreset( o.m_preset );
+        if ( i >= 0 && i < numPresets() ) mod = factoryPreset( i ).m_mod;
+    }
     std::vector<float> L, R;
     EngineStats        st;
     CorpusStatus       cs;
     const auto         t0 = std::chrono::steady_clock::now();
-    if ( !render( o, values, L, R, st, cs ) ) return 1;
+    if ( !render( o, values, mod, L, R, st, cs ) ) return 1;
     const double secs = std::chrono::duration<double>( std::chrono::steady_clock::now() - t0 ).count();
     std::printf( "corpus: %s -- %d clips, %.0f s, %d units%s\n", cs.m_key.c_str(), cs.m_clips, cs.m_seconds, cs.m_units,
                  cs.m_failed ? " (some unreadable)" : "" );

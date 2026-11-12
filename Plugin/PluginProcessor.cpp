@@ -112,6 +112,12 @@ void ZodiacalProcessor::processBlock( juce::AudioBuffer<float> &buffer, juce::Mi
             m_engine.allNotesOff();
         else if ( m.isAllSoundOff() )
             m_engine.panic();
+        else if ( m.isController() && m.getControllerNumber() == 1 )
+            m_engine.setWheel( m.getControllerValue() / 127.0f );
+        else if ( m.isChannelPressure() )
+            m_engine.setPressure( m.getChannelPressureValue() / 127.0f );
+        else if ( m.isAftertouch() )
+            m_engine.setPressure( m.getAfterTouchValue() / 127.0f );
     }
     midi.clear();
     const int n = buffer.getNumSamples();
@@ -145,6 +151,7 @@ void ZodiacalProcessor::setCurrentProgram( int index )
         auto *p = m_state.getParameter( granular::paramDesc( static_cast<ParamIdE>( i ) ).m_key );
         if ( p != nullptr ) p->setValueNotifyingHost( p->convertTo0to1( v.m_v[i] ) );
     }
+    setModText( granular::factoryPreset( index ).m_mod );
     m_engine.requestFill();
 }
 
@@ -157,6 +164,7 @@ void ZodiacalProcessor::getStateInformation( juce::MemoryBlock &dest )
 {
     auto tree = m_state.copyState();
     tree.setProperty( "program", m_program, nullptr );
+    tree.setProperty( "mod", modText(), nullptr );
     if ( auto xml = tree.createXml() ) copyXmlToBinary( *xml, dest );
 }
 
@@ -168,7 +176,13 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
             auto tree = juce::ValueTree::fromXml( *xml );
             m_program = std::clamp( static_cast<int>( tree.getProperty( "program", 0 ) ), 0, getNumPrograms() - 1 );
             m_state.replaceState( tree );
+            setModText( tree.getProperty( "mod", juce::String() ).toString() );
         }
+}
+
+void ZodiacalProcessor::setModText( const juce::String &text )
+{
+    m_engine.setModText( text.toStdString() );
 }
 
 std::string ZodiacalProcessor::engineError() const

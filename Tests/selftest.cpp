@@ -9,6 +9,7 @@
 #include "granular/Engine.h"
 #include "granular/Grains.h"
 #include "granular/Loudness.h"
+#include "granular/Modulation.h"
 #include "granular/Presets.h"
 
 #include <cmath>
@@ -332,6 +333,120 @@ void testEngine()
                std::to_string( b.m_loudest3s ) + ")" );
 }
 
+/**
+ * @brief The power of a signal at one frequency (Goertzel), as a share of its whole power.
+ * @param[in] x     the signal
+ * @param[in] hz    the frequency
+ * @param[in] rate  the sample rate
+ * @return the share, 0 .. 1
+ */
+double powerAt( const std::vector<float> &x, double hz, double rate )
+{
+    const double w = 2.0 * 3.14159265358979 * hz / rate, c = 2.0 * std::cos( w );
+    double       s1 = 0.0, s2 = 0.0, all = 0.0;
+    for ( float v : x )
+    {
+        const double s = v + c * s1 - s2;
+        s2 = s1;
+        s1 = s;
+        all += static_cast<double>( v ) * v;
+    }
+    const double p = s1 * s1 + s2 * s2 - c * s1 * s2;
+    return all > 0.0 ? p / ( all * static_cast<double>( x.size() ) / 2.0 ) : 0.0;
+}
+
+/** @brief The matrix, the sources and the resonators. */
+void testModulation()
+{
+    ModRow rows[ModRows];
+    const int read = modRowsFromText( "lfo1>bright:0.25;random>density:-0.03*macro1;nonsense>bright:1;lfo2>palette:1", rows,
+                                      ModRows );
+    check( read == 2 && rows[1].m_via == ModSourceE::MACRO1 &&
+               modRowsToText( rows, ModRows ) == "lfo1>bright:0.25;random>density:-0.03*macro1",
+           "the matrix reads and writes its text (unknown sources and a corpus target left out)" );
+    Modulators m;
+    m.reset( 3 );
+    ModInputs in;
+    in.m_lfoRate[0] = 1.0f;
+    float lo = 1.0f, hi = -1.0f;
+    for ( int i = 0; i < 400; ++i )
+    {
+        m.advance( 0.005f, in );
+        lo = std::min( lo, m.value( ModSourceE::LFO1 ) );
+        hi = std::max( hi, m.value( ModSourceE::LFO1 ) );
+    }
+    check( lo < -0.95f && hi > 0.95f, "an LFO at 1 Hz swings over two seconds" );
+    bool chaos = true;
+    for ( int i = 0; i < 20000; ++i ) m.advance( 0.01f, in );
+    for ( ModSourceE s : { ModSourceE::LORENZ_X, ModSourceE::ROSSLER_X, ModSourceE::KURA1 } )
+        chaos = chaos && std::isfinite( m.value( s ) ) && std::fabs( m.value( s ) ) <= 1.0f;
+    check( chaos, "the attractors and the Kuramoto bank stay finite and in range" );
+
+    // an LFO on the density: the births swing with it
+    auto e = std::make_unique<Engine>();
+    EngineConfig cfg;
+    cfg.m_realtimeGpuClass = false;
+    cfg.m_maxGrains = 65536;
+    cfg.m_corpusBytes = 16u << 20;
+    e->setParam( ParamIdE::AUTO, 0.0f );
+    e->setParam( ParamIdE::DROPS, 0.0f );
+    e->setParam( ParamIdE::ATTACK, 0.05f );
+    e->setParam( ParamIdE::DENSITY, 200.0f );
+    e->setParam( ParamIdE::LFO1_SHAPE, 4.0f );   // square
+    e->setParam( ParamIdE::LFO1_RATE, 0.25f );
+    e->setModText( "lfo1>density:0.1" );
+    if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( testCorpus() ) ) )
+    {
+        check( false, "an engine for the matrix" );
+        return;
+    }
+    e->noteOn( 57, 0.8f, 0 );
+    std::vector<float> L, R;
+    float              least = 1e9f, most = 0.0f;
+    for ( int k = 0; k < 8; ++k )
+    {
+        run( *e, 0.5, L, R );
+        const float played = paramFromNorm( ParamIdE::DENSITY, e->playedNorm( ParamIdE::DENSITY ) );
+        least = std::min( least, played );
+        most = std::max( most, played );
+    }
+    check( most > 3.0f * least, "an LFO on Density moves it (" + std::to_string( least ) + " .. " + std::to_string( most ) + ")" );
+
+    // the resonators: noise grains through them sing the voice's note
+    auto r = std::make_unique<Engine>();
+    r->setParam( ParamIdE::AUTO, 0.0f );
+    r->setParam( ParamIdE::DROPS, 0.0f );
+    r->setParam( ParamIdE::ATTACK, 0.05f );
+    r->setParam( ParamIdE::SCALE, 0.0f );
+    r->setParam( ParamIdE::NOISE, 1.0f );
+    r->setParam( ParamIdE::FOCUS, 1.0f );
+    r->setParam( ParamIdE::HALL_SEND, 0.0f );
+    r->setParam( ParamIdE::DISTANCE, 0.0f );
+    r->setParam( ParamIdE::ECHO, 0.0f );
+    r->setParam( ParamIdE::RING, 0.8f );
+    double shares[2];
+    for ( int pass = 0; pass < 2; ++pass )
+    {
+        r->setParam( ParamIdE::RESONANCE, pass == 0 ? 0.0f : 1.0f );
+        CorpusData         noiseOnly;
+        std::vector<float> nl, nr;
+        noise( 4.0, nl, nr );
+        addClip( noiseOnly, nl.data(), nr.data(), static_cast<std::int64_t>( nl.size() ), 44100.0, -1, true, "noise", -1, -1 );
+        if ( !r->prepare( cfg, nullptr ) || ( r->setRealtime( false ), !r->useCorpus( std::move( noiseOnly ) ) ) )
+        {
+            check( false, "an engine for the resonators" );
+            return;
+        }
+        r->noteOn( 57, 0.8f, 0 );   // A3, 220 Hz in 12-TET
+        run( *r, 3.0, L, R );
+        L.erase( L.begin(), L.begin() + 48000 );
+        shares[pass] = powerAt( L, 220.0, DefaultSampleRate );
+    }
+    check( shares[1] > 20.0 * shares[0],
+           "Resonance turns noise into the voice's note (220 Hz: " + std::to_string( shares[0] ) + " -> " +
+               std::to_string( shares[1] ) + " of the power)" );
+}
+
 /** @brief The instrument on the library, where it is installed. */
 void testLibrary()
 {
@@ -376,6 +491,7 @@ int main()
     testAnalysis();
     testGpu();
     testEngine();
+    testModulation();
     testLibrary();
     std::printf( g_failed ? "\n%d checks failed\n" : "\nall checks passed\n", g_failed );
     return g_failed;

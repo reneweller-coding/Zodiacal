@@ -15,10 +15,11 @@ using F = frame::FamilyE;       ///< short for the boxes' families
 namespace
 {
 constexpr int KnobWidth = 74;     ///< a knob's cell
-constexpr int ChoiceWidth = 150;  ///< a menu's cell
 constexpr int CellHeight = 96;    ///< a cell's height
 constexpr int BoxTitle = 22;      ///< a box's title
 constexpr int HeaderHeight = 48;  ///< the header
+constexpr int MatrixRow = 27;     ///< a matrix row's height
+constexpr int ChoiceCell = 124;   ///< a menu's cell on the parameter pages
 
 /** @return the pages: their names and boxes */
 std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
@@ -43,9 +44,17 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
             { "Tuning", F::FILTER, { P::SCALE, P::ROOT } } } },
         { "Space",
           { { "Distance", F::SPACE, { P::DISTANCE } },
+            { "Resonance", F::FILTER, { P::RESONANCE, P::RING } },
             { "Hall", F::SPACE, { P::HALL_SIZE, P::HALL_DECAY, P::HALL_DAMP, P::HALL_SEND } },
             { "Echo", F::SPACE, { P::ECHO, P::ECHO_TIME, P::ECHO_FEEDBACK } },
             { "Master", F::SPACE, { P::MASTER } } } },
+        { "Modulators",
+          { { "LFOs", F::MOTION,
+              { P::LFO1_SHAPE, P::LFO1_RATE, P::LFO2_SHAPE, P::LFO2_RATE, P::LFO3_SHAPE, P::LFO3_RATE, P::LFO4_SHAPE,
+                P::LFO4_RATE } },
+            { "Envelopes", F::ENVELOPE, { P::ENV1_SHAPE, P::ENV1_RATE, P::ENV2_SHAPE, P::ENV2_RATE } },
+            { "Macros", F::SOURCE, { P::MACRO1, P::MACRO2, P::MACRO3, P::MACRO4 } },
+            { "Chaos", F::MOTION, { P::CHAOS_PERIOD, P::COUPLING, P::CHORD_FADE } } } },
     };
 }
 
@@ -56,11 +65,12 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
  */
 int cellWidth( ParamIdE id )
 {
-    return granular::paramDesc( id ).m_kind == granular::ParamKindE::CHOICE ? ChoiceWidth : KnobWidth;
+    return granular::paramDesc( id ).m_kind == granular::ParamKindE::CHOICE ? ChoiceCell : KnobWidth;
 }
 }   // namespace
 
-ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups ) : m_groups( std::move( groups ) )
+ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups, frame::LiveRings *live )
+    : m_groups( std::move( groups ) )
 {
     for ( const auto &grp : m_groups )
     {
@@ -92,6 +102,7 @@ ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> g
                 knob->setTextBoxStyle( juce::Slider::TextBoxBelow, false, KnobWidth - 6, 16 );
                 c.m_slider = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>( proc.state(), key, *knob );
                 knob->setTextValueSuffix( d.m_unit[0] ? juce::String( " " ) + d.m_unit : juce::String() );
+                if ( live != nullptr && granular::isModTarget( id ) ) live->add( *knob, static_cast<int>( id ) );
                 c.m_widget = std::move( knob );
             }
             if ( d.m_kind != granular::ParamKindE::TOGGLE )
@@ -189,6 +200,7 @@ void ParamPageView::paint( juce::Graphics &g )
 
 ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     : AudioProcessorEditor( proc ), m_proc( proc ), m_look( zodiacalui::skin() ), m_view( proc.engine() ),
+      m_live( [&proc]( int id ) { return proc.engine().playedNorm( static_cast<granular::ParamIdE>( id ) ); } ),
       m_keyboard( proc.keys(), juce::MidiKeyboardComponent::horizontalKeyboard )
 {
     setLookAndFeel( &m_look );
@@ -225,18 +237,26 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         auto *tab = m_tabs.add( new frame::FlatTab( page.first ) );
         tab->onClick = [this, index] { showPage( index ); };
         addAndMakeVisible( tab );
-        m_pages.push_back( std::make_unique<ParamPageView>( proc, page.second ) );
+        m_pages.push_back( std::make_unique<ParamPageView>( proc, page.second, &m_live ) );
         addChildComponent( *m_pages.back() );
         ++index;
     }
+    {   // the matrix, the last page
+        auto *tab = m_tabs.add( new frame::FlatTab( "Matrix" ) );
+        tab->onClick = [this, index] { showPage( index ); };
+        addAndMakeVisible( tab );
+        m_pages.push_back( std::make_unique<MatrixView>( proc ) );
+        addChildComponent( *m_pages.back() );
+    }
     m_keyboard.setAvailableRange( 24, 108 );
+    m_keyboard.setOctaveForMiddleC( 4 );   // C4 = MIDI 60, as the panel's other names count
     m_keyboard.setKeyWidth( 14.0f );
     m_keyboard.setColour( juce::MidiKeyboardComponent::keyDownOverlayColourId, zodiacalui::colour::Accent.withAlpha( 0.7f ) );
     addAndMakeVisible( m_keyboard );
     showPage( 0 );
     setResizable( true, true );
     setResizeLimits( 960, 700, 3000, 2000 );
-    setSize( 1180, 820 );
+    setSize( 1180, 880 );
     // ZODIACAL_SHOT=<file.png>[;page]: a picture of the panel once the corpus plays, then the program ends (silent)
     if ( const auto shot = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ); shot.isNotEmpty() )
     {
@@ -323,12 +343,154 @@ void ZodiacalEditor::resized()
     m_keyboard.setKeyWidth( static_cast<float>( m_keyboard.getWidth() ) / 50.0f );
     m_keyboard.setLowestVisibleKey( 24 );
     r.removeFromBottom( 6 );
-    int pageHeight = 0;
-    for ( const auto &p : m_pages ) pageHeight = std::max( pageHeight, p->heightFor( r.getWidth() ) );
+    int pageHeight = MatrixView::neededHeight();
+    for ( const auto &p : m_pages )
+        if ( const auto *pp = dynamic_cast<const ParamPageView *>( p.get() ) )
+            pageHeight = std::max( pageHeight, pp->heightFor( r.getWidth() ) );
     auto      page = r.removeFromBottom( pageHeight );
     auto      tabs = r.removeFromBottom( 30 );
     for ( auto *t : m_tabs ) t->setBounds( tabs.removeFromLeft( 110 ).reduced( 2, 2 ) );
     for ( auto &p : m_pages ) p->setBounds( page );
     r.removeFromBottom( 6 );
     m_view.setBounds( r );
+}
+
+MatrixView::MatrixView( ZodiacalProcessor &proc ) : m_proc( proc )
+{
+    for ( int i = 0; i < granular::NumParams; ++i )
+        if ( granular::isModTarget( static_cast<ParamIdE>( i ) ) ) m_targets.push_back( static_cast<ParamIdE>( i ) );
+    for ( int r = 0; r < granular::ModRows; ++r )
+    {
+        auto row = std::make_unique<Row>();
+        for ( int k = 0; k < granular::NumModSources; ++k )
+        {
+            row->m_source.addItem( granular::ModSourceNames[k], k + 1 );
+            row->m_via.addItem( k == 0 ? "-" : granular::ModSourceNames[k], k + 1 );
+        }
+        row->m_target.addItem( "-", 1 );
+        for ( size_t t = 0; t < m_targets.size(); ++t )
+            row->m_target.addItem( juce::String( granular::paramDesc( m_targets[t] ).m_group ) + ": " +
+                                       granular::paramDesc( m_targets[t] ).m_name,
+                                   static_cast<int>( t ) + 2 );
+        row->m_depth.setSliderStyle( juce::Slider::LinearBar );
+        row->m_depth.setRange( -1.0, 1.0, 0.001 );
+        row->m_depth.setDoubleClickReturnValue( true, 0.0 );
+        row->m_depth.setNumDecimalPlacesToDisplay( 3 );
+        for ( juce::ComboBox *c : { &row->m_source, &row->m_target, &row->m_via } )
+        {
+            c->onChange = [this] { store(); };
+            addAndMakeVisible( *c );
+        }
+        row->m_depth.onValueChange = [this] { store(); };
+        addAndMakeVisible( row->m_depth );
+        m_rows.push_back( std::move( row ) );
+    }
+    load();
+    startTimerHz( 20 );
+}
+
+int MatrixView::neededHeight()
+{
+    return BoxTitle + 18 + ( granular::ModRows / 2 ) * MatrixRow + 12;
+}
+
+void MatrixView::load()
+{
+    const juce::String text = m_proc.modText();
+    granular::ModRow   rows[granular::ModRows];
+    granular::modRowsFromText( text.toStdString(), rows, granular::ModRows );
+    m_loading = true;
+    for ( int r = 0; r < granular::ModRows; ++r )
+    {
+        Row &w = *m_rows[static_cast<size_t>( r )];
+        w.m_source.setSelectedId( static_cast<int>( rows[r].m_source ) + 1, juce::dontSendNotification );
+        int t = 1;
+        for ( size_t k = 0; k < m_targets.size(); ++k )
+            if ( static_cast<int>( m_targets[k] ) == rows[r].m_target ) t = static_cast<int>( k ) + 2;
+        w.m_target.setSelectedId( t, juce::dontSendNotification );
+        w.m_depth.setValue( rows[r].m_depth, juce::dontSendNotification );
+        w.m_via.setSelectedId( static_cast<int>( rows[r].m_via ) + 1, juce::dontSendNotification );
+    }
+    m_loading = false;
+    m_shown = text;
+}
+
+void MatrixView::store()
+{
+    if ( m_loading ) return;
+    granular::ModRow rows[granular::ModRows];
+    for ( int r = 0; r < granular::ModRows; ++r )
+    {
+        const Row &w = *m_rows[static_cast<size_t>( r )];
+        rows[r].m_source = static_cast<granular::ModSourceE>( std::max( 0, w.m_source.getSelectedId() - 1 ) );
+        const int t = w.m_target.getSelectedId() - 2;
+        rows[r].m_target = t >= 0 && t < static_cast<int>( m_targets.size() ) ? static_cast<int>( m_targets[static_cast<size_t>( t )] ) : -1;
+        rows[r].m_depth = static_cast<float>( w.m_depth.getValue() );
+        rows[r].m_via = static_cast<granular::ModSourceE>( std::max( 0, w.m_via.getSelectedId() - 1 ) );
+    }
+    m_shown = granular::modRowsToText( rows, granular::ModRows );
+    m_proc.setModText( m_shown );
+}
+
+void MatrixView::timerCallback()
+{
+    if ( m_proc.modText() != m_shown ) load();
+    repaint();
+}
+
+void MatrixView::resized()
+{
+    const int colW = ( getWidth() - 20 ) / 2;
+    for ( int r = 0; r < granular::ModRows; ++r )
+    {
+        const int  col = r / ( granular::ModRows / 2 ), line = r % ( granular::ModRows / 2 );
+        auto       row = juce::Rectangle<int>( 8 + col * ( colW + 4 ), BoxTitle + 18 + line * MatrixRow, colW, MatrixRow - 3 );
+        Row       &w = *m_rows[static_cast<size_t>( r )];
+        row.removeFromLeft( 14 );   // the source's light
+        const int unit = row.getWidth() / 10;
+        w.m_source.setBounds( row.removeFromLeft( unit * 3 ).reduced( 1, 0 ) );
+        w.m_target.setBounds( row.removeFromLeft( unit * 3 ).reduced( 1, 0 ) );
+        w.m_depth.setBounds( row.removeFromLeft( unit * 2 ).reduced( 1, 0 ) );
+        w.m_via.setBounds( row.reduced( 1, 0 ) );
+    }
+}
+
+void MatrixView::paint( juce::Graphics &g )
+{
+    const frame::Skin &s = zodiacalui::skin();
+    const auto         r = getLocalBounds().reduced( 4 ).toFloat();
+    const juce::Colour c = s.family( F::MOTION );
+    g.setColour( s.m_group );
+    g.fillRoundedRectangle( r, s.m_radius );
+    g.setColour( c.withAlpha( 0.35f ) );
+    g.drawRoundedRectangle( r.reduced( 0.5f ), s.m_radius, 1.0f );
+    g.setColour( c );
+    g.fillRoundedRectangle( r.getX() + 8.0f, r.getY() + 7.0f, 3.0f, 10.0f, 1.5f );
+    g.setFont( juce::FontOptions( 13.0f ) );
+    g.drawText( "MATRIX  -  source > target x depth (x via)", r.withHeight( static_cast<float>( BoxTitle ) ).withTrimmedLeft( 16.0f ).toNearestInt(),
+                juce::Justification::centredLeft );
+    g.setColour( s.m_dim );
+    g.setFont( juce::FontOptions( 11.0f ) );
+    const int colW = ( getWidth() - 20 ) / 2;
+    for ( int col = 0; col < 2; ++col )
+    {
+        const int x = 8 + col * ( colW + 4 ) + 14, unit = ( colW - 14 ) / 10;
+        const int y = BoxTitle + 2;
+        g.drawText( "Source", x, y, unit * 3, 14, juce::Justification::centredLeft );
+        g.drawText( "Target", x + unit * 3, y, unit * 3, 14, juce::Justification::centredLeft );
+        g.drawText( "Depth", x + unit * 6, y, unit * 2, 14, juce::Justification::centredLeft );
+        g.drawText( "Via", x + unit * 8, y, unit * 2, 14, juce::Justification::centredLeft );
+    }
+    for ( int i = 0; i < granular::ModRows; ++i )
+    {   // a light per row: its source now (bright when high), in the colour of its sign
+        const Row &w = *m_rows[static_cast<size_t>( i )];
+        const auto src = static_cast<granular::ModSourceE>( std::max( 0, w.m_source.getSelectedId() - 1 ) );
+        if ( src == granular::ModSourceE::OFF ) continue;
+        float v = m_proc.engine().sourceValue( src );
+        if ( granular::isUnipolarSource( src ) ) v = 2.0f * v - 1.0f;
+        const auto b = w.m_source.getBounds();
+        const float cx = static_cast<float>( b.getX() ) - 8.0f, cy = static_cast<float>( b.getCentreY() );
+        g.setColour( ( v >= 0.0f ? s.m_accent : s.family( F::SPACE ) ).withAlpha( 0.25f + 0.75f * std::fabs( v ) ) );
+        g.fillEllipse( cx - 4.0f, cy - 4.0f, 8.0f, 8.0f );
+    }
 }

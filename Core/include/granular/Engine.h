@@ -29,6 +29,7 @@
 #include "granular/Effects.h"
 #include "granular/Grains.h"
 #include "granular/Limiter.h"
+#include "granular/Modulation.h"
 #include "granular/Params.h"
 #include "granular/Rate.h"
 #include "granular/Tuning.h"
@@ -250,6 +251,36 @@ public:
     /** @return the conductor's root (MIDI) */
     int conductorRoot() const { return m_rootView.load( std::memory_order_relaxed ); }
 
+    /**
+     * @brief Sets the modulation matrix (any thread; taken at the next block).
+     * @param[in] text  the rows as Modulation.h writes them
+     */
+    void setModText( const std::string &text );
+    /** @return the matrix as text */
+    std::string modText() const;
+    /**
+     * @brief The mod wheel (CC 1).
+     * @param[in] v  0 .. 1
+     */
+    void setWheel( float v ) { m_wheel.store( v, std::memory_order_relaxed ); }
+    /**
+     * @brief Channel pressure.
+     * @param[in] v  0 .. 1
+     */
+    void setPressure( float v ) { m_pressure.store( v, std::memory_order_relaxed ); }
+    /**
+     * @brief Where a parameter plays after the matrix, on its normalised axis (for the knobs' live rings).
+     * @param[in] id  the parameter
+     * @return 0 .. 1
+     */
+    float playedNorm( ParamIdE id ) const;
+    /**
+     * @brief A modulation source's value now (for the panel).
+     * @param[in] s  the source
+     * @return its value
+     */
+    float sourceValue( ModSourceE s ) const;
+
 private:
     /** @brief A note event from the audio thread. */
     struct Event
@@ -301,6 +332,8 @@ private:
     void requestCorpus();
     void scheduleVoice( int index, Voice &v, int n, double dt );
     void scheduleDrops( int n );
+    void modulate( float dt );
+    void resonate( float *const *bus, int n );
     void pushRequest( const GrainRequest &r, int gen, int voice, float pan, float centre, float length, float gain );
     void freeLives( std::int64_t now );
     int  takeSlot();
@@ -394,6 +427,46 @@ private:
     bool                           m_external = false;         ///< useCorpus() replaced the palette
     std::atomic<bool>              m_loadFailed{ false };      ///< the last load had nothing
     std::atomic<bool>              m_loaderWaits{ false };     ///< the loader waits for grains of the old corpus to end
+
+    // modulation
+    Modulators                                    m_mods;                 ///< the sources
+    ModRow                                        m_rows[ModRows];        ///< the matrix
+    mutable std::mutex                            m_modMutex;             ///< guards m_modPending and m_modText
+    std::string                                   m_modPending;           ///< rows set, not taken yet
+    std::string                                   m_modText;              ///< the rows in force, as text
+    std::atomic<bool>                             m_modDirty{ false };    ///< m_modPending waits
+    std::atomic<float>                            m_wheel{ 0.0f };        ///< the mod wheel
+    std::atomic<float>                            m_pressure{ 0.0f };     ///< channel pressure
+    float                                         m_lastVelocity = 0.0f;  ///< the last note's velocity
+    bool                                          m_phraseStart = false;  ///< a note arrived into silence
+    bool                                          m_chordChanged = false; ///< the chord changed
+    std::uint32_t                                 m_chordHash = 0;        ///< the chord's hash
+    float                                         m_heardDb = -120.0f;    ///< the last block's level
+    float                                         m_heardBright = 0.0f;   ///< and its share above 2 kHz
+    float                                         m_heardLp = 0.0f;       ///< the brightness split's low pass
+    std::array<std::atomic<float>, NumParams>     m_played;               ///< every parameter as played, normalised
+    std::array<std::atomic<float>, NumModSources> m_sourceView;           ///< every source, for the panel
+
+    /** @brief One resonator: a band pass on one harmonic of one voice, on the four grain buses. */
+    struct Resonator
+    {
+        int   m_note = -1;        ///< the voice's note it is tuned to, -1 idle
+        float m_hz = 0.0f;        ///< its frequency
+        float m_q = 0.0f;         ///< its Q
+        float m_b0 = 0.0f;        ///< band pass: b0 (b2 = -b0, b1 = 0)
+        float m_a1 = 0.0f;        ///< feedback 1
+        float m_a2 = 0.0f;        ///< feedback 2
+        float m_x1[4] = {};       ///< per bus: the last input
+        float m_x2[4] = {};       ///< the one before
+        float m_y1[4] = {};       ///< the last output
+        float m_y2[4] = {};       ///< the one before
+        float m_gain = 0.0f;      ///< its level now
+    };
+    Resonator          m_res[MaxVoices][3];    ///< three harmonics per voice
+    std::vector<float> m_resOut[4];            ///< the resonators' sum per bus
+    float              m_resIn = 0.0f;         ///< the dry power, smoothed
+    float              m_resPow = 0.0f;        ///< the resonated power, smoothed
+    float              m_resMix = 0.0f;        ///< the mix in force, glided
 
     // effects
     Reverb             m_hall;                 ///< the hall the far grains go into

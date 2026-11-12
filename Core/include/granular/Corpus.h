@@ -31,7 +31,9 @@ constexpr double ClipSeconds = 24.0;     ///< seconds of each clip a palette loa
 /** @brief A unit's flags. */
 enum UnitFlagE : std::int32_t
 {
-    UNIT_LOOP = 1,   ///< its clip is a seamless loop (a field recording): reading past the end wraps
+    UNIT_LOOP = 1,     ///< its clip is a seamless loop (a field recording): reading past the end wraps
+    UNIT_SILENT = 2,   ///< nothing to hear there (below -70 dB): never chosen, kept so that a clip's units stand
+                       ///< every UnitHop frames and a place finds its unit by division
 };
 
 /**

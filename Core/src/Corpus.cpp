@@ -32,7 +32,7 @@ namespace
 {
 constexpr int          Half = UnitWindow / 2;   ///< bins of the spectrum used
 constexpr std::uint32_t CacheMagic = 0x494E555Au;   ///< "ZUNI"
-constexpr std::uint32_t CacheVersion = 5;           ///< bumped whenever the analysis changes
+constexpr std::uint32_t CacheVersion = 6;           ///< bumped whenever the analysis changes
 constexpr float         Partial = 0.5f;   ///< how far a unit's own level is levelled (0 the clip's only .. 1 fully)
 
 /** @brief The FFT's tables for UnitWindow points, made once. */
@@ -268,7 +268,10 @@ void levelUnits( CachedUnits &u )
 {
     for ( size_t i = 0; i < u.m_units.size(); ++i )
     {
-        const float own = u.m_loudDb + Partial * ( u.m_unitDb[i] - u.m_loudDb );
+        // a silent unit keeps the clip's own gain: lifting a fade's floor by 24 dB would only lift its noise
+        const float own = ( u.m_units[i].m_flags & UNIT_SILENT )
+                              ? u.m_loudDb
+                              : u.m_loudDb + Partial * ( u.m_unitDb[i] - u.m_loudDb );
         u.m_units[i].m_gain = dbToGain( std::clamp( UnitLevelDb - own, -30.0f, 24.0f ) );
     }
 }
@@ -288,9 +291,11 @@ struct BelowNormal
 };
 
 /**
- * @brief Decodes and analyses one clip of the catalogue.
- * @param[in] library  the library's folder
- * @param[in] index    the clip's index in the catalogue
+ * @brief Decodes and analyses one clip of the catalogue (an excerpt of it).
+ * @param[in] library      the library's folder
+ * @param[in] index        the clip's index in the catalogue
+ * @param[in] seed         where the excerpt lies (the palette's draw)
+ * @param[in] clipSeconds  the excerpt's length, seconds; 0 the whole clip
  * @return the clip, m_ok false when it could not be read
  */
 Loaded loadOne( const std::string &library, int index, std::uint32_t seed, double clipSeconds )
@@ -379,7 +384,7 @@ void join( CorpusData &corpus, Loaded &l, const std::string &name, int midi, boo
         CorpusUnit u = l.m_units.m_units[i];
         u.m_clip = index;
         u.m_midi = midi;
-        u.m_flags = loop ? UNIT_LOOP : 0;
+        u.m_flags = ( u.m_flags & UNIT_SILENT ) | ( loop ? UNIT_LOOP : 0 );
         corpus.m_units.push_back( u );
         corpus.m_unitDb.push_back( l.m_units.m_unitDb[i] );
     }
@@ -439,17 +444,17 @@ void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loo
         }
         std::swap( mag, prev );
         havePrev = true;
-        if ( db < -70.0f || !( pSum > 0.0 ) ) continue;
         CorpusUnit u{};
+        const bool silent = db < -70.0f || !( pSum > 0.0 );
         double     norm = 0.0;
         for ( float c : chroma ) norm += static_cast<double>( c ) * c;
         norm = std::sqrt( norm );
         for ( int k = 0; k < 12; ++k ) u.m_chroma[k] = norm > 0.0 ? static_cast<float>( chroma[k] / norm ) : 0.0f;
-        const double centroid = fSum / pSum;
+        const double centroid = pSum > 0.0 ? fSum / pSum : 100.0;
         u.m_bright = std::clamp( static_cast<float>( std::log2( std::max( centroid, 1.0 ) / 100.0 ) / std::log2( 100.0 ) ),
                                  0.0f, 1.0f );
         const int    nf = std::max( 1, flatHi - flatLo + 1 );
-        const double flat = std::exp( logSum / nf ) / ( linSum / nf );
+        const double flat = linSum > 0.0 ? std::exp( logSum / nf ) / ( linSum / nf ) : 1.0;
         // four decades of flatness: 1e-4 (a clean tone) 0, 1e-3 0.25, 1e-2 0.5, 0.1 0.75, white noise 1
         u.m_noise = std::clamp( static_cast<float>( 1.0 + std::log10( std::max( flat, 1e-9 ) ) / 4.0 ), 0.0f, 1.0f );
         u.m_onset = static_cast<float>( magSum > 0.0 ? fluxSum / magSum : 0.0 );
@@ -457,7 +462,7 @@ void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loo
         u.m_frame = static_cast<std::int32_t>( s );
         u.m_midi = -1;
         u.m_clip = 0;
-        u.m_flags = 0;
+        u.m_flags = silent ? UNIT_SILENT : 0;
         units.push_back( u );
         unitDb.push_back( db );
     }
