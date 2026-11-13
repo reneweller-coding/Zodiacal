@@ -18,7 +18,9 @@ for, transposed as little as possible. Up to 262,144 grains sound at once.
   conductor's cascade, the chord's change, the drops, and what the instrument hears of itself (loudness, brightness,
   distance, centroid, flux, roughness), into a matrix of thirty-two rows; every factory preset moves on slow sources
   of its own, its mix too.
-- **Conductor**: Noctuary's ClusterBrain plays by itself; or play it from the keyboard.
+- **Conductor**: Noctuary's ClusterBrain plays by itself, its clock measured from Robert Rich's arhythmic recordings
+  (Tools/presets/rich_measure.py); or play it from the keyboard. Under thin passages a bed of long, calm grains on the
+  chord; a leveler rides the recordings' swings; the highs are tamed to Rich's.
 - **10,240 presets**: 40 corners of the library x 32 ways a cloud behaves x 8 moods (Deep, Far, Slow, Bright,
   Looping, Night, Wide).
 - **Map, routes, journeys** (after Empyrean): every preset a point from dark to bright and still to moving; a cursor

@@ -20,6 +20,7 @@ constexpr int    SelectThreads = 256;       ///< threads of a choosing block
 constexpr int    MaxClipsPerGen = 4096;     ///< clips a generation can hold
 constexpr size_t StagingBytes = 8u << 20;   ///< the pinned buffer the corpus goes up through
 constexpr float  ShiftCost = 0.01f;         ///< cost of a semitone of transposition (fits as they are win ties)
+constexpr float  BrightOverCost = 3.0f;     ///< brighter than asked weighs this many times darker
 constexpr float  OctaveCost = 0.02f;        ///< cost of an octave moved
 constexpr float  NoiseFit = 0.35f;          ///< how well a noise unit "fits" any template
 constexpr float  OctavesOfBright = 6.6439f; ///< octaves from 100 Hz to 10 kHz, the brightness axis
@@ -278,13 +279,18 @@ __global__ void __launch_bounds__( SelectThreads )
             int k = 0;
             if ( octave && e.z >= 0 )
                 k = max(
-                    -3, min( 2, __float2int_rn( ( r.m_centre - static_cast<float>( e.z + t ) ) * ( 1.0f / 12.0f ) ) ) );
+                    -3, min( 1, __float2int_rn( ( r.m_centre - static_cast<float>( e.z + t ) ) * ( 1.0f / 12.0f ) ) ) );
             const float semis = static_cast<float>( t + 12 * k );
             const float brightAfter = bright + ( semis + centsSemis ) * ( 1.0f / ( 12.0f * OctavesOfBright ) );
             const float fitEff = tonal * fit + ( 1.0f - tonal ) * NoiseFit;
-            const float cost = ( harmonic ? r.m_harmony * ( 1.0f - fitEff ) : 0.0f ) +
-                               r.m_focus * 4.0f * ( brightAfter - r.m_bright ) * ( brightAfter - r.m_bright ) +
-                               ShiftCost * fabsf( static_cast<float>( t ) ) + OctaveCost * fabsf( static_cast<float>( k ) );
+            // brighter than asked costs three times what darker does (13.11.2026): a bowl moved two octaves up put all its
+            // partials into the air (Cloud Bowl's stretches of -21 dB over 5.7 kHz, Robert Rich's median -36); and a
+            // grain moves one octave up at most
+            const float over = brightAfter - r.m_bright;
+            const float brightCost = r.m_focus * 4.0f * over * over * ( over > 0.0f ? BrightOverCost : 1.0f );
+            const float cost = ( harmonic ? r.m_harmony * ( 1.0f - fitEff ) : 0.0f ) + brightCost +
+                               ShiftCost * fabsf( static_cast<float>( t ) ) +
+                               OctaveCost * fabsf( static_cast<float>( k ) );
             if ( cost < bestCost )
             {
                 bestCost = cost;

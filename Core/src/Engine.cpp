@@ -31,6 +31,18 @@ constexpr float  BurstTau = 0.2f;          ///< seconds a burst's excitation las
 constexpr int    MaxBirthsPerVoice = 1024; ///< births one voice may have in a block
 constexpr int    DotsKept = 8192;          ///< grains the panel can be shown
 constexpr int    DotsPerBlock = 256;       ///< grains of one block the panel is told about at most
+constexpr float  BedLow = 55.0f;           ///< the bed's octave starts at G3
+constexpr float  BedFull = 2.5f;           ///< voices' envelopes summed to this leave no room for the bed
+constexpr float  BedOverlap = 5.0f;        ///< the bed's grains overlapping
+constexpr float  BedLevel = 0.8f;          ///< its level against a voice's
+constexpr float  BedRise = 6.0f;           ///< seconds it takes to come in
+constexpr float  BedFall = 10.0f;          ///< and to go
+constexpr float  LevShortTau = 2.0f;       ///< the leveler's short follower, seconds
+constexpr float  LevLongTau = 90.0f;     ///< its long one (30 s let swings of half a minute through: 10 LU over 8 min)
+constexpr float  LevMaxDb = 10.0f;       ///< the most it rides up or down
+constexpr float  TamePresAim = -16.5f;   ///< presence over this is taken down: Robert Rich's median (-18.7) + 2.2 dB
+constexpr float  TameAirAim = -33.5f;    ///< air likewise: his median (-36.0) + 2.5 dB
+constexpr float  TameMaxDb = 8.0f;       ///< the most a shelf takes away
 constexpr float  FarDry = 0.12f;           ///< how much of the far grains is heard dry, beside the hall
 constexpr float  GroundLevel = 1.0f;       ///< the ground voice at full envelope (one voice against a chord's)
 constexpr float  GroundOverlap = 4.0f;     ///< the ground's grains overlapping at once
@@ -308,6 +320,14 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     }
     for ( auto &b : m_floorBuf ) b.assign( static_cast<size_t>( n ), 0.0f );
     for ( auto &gv : m_ground ) gv = Voice{};
+    for ( auto &bv : m_bed ) bv = Voice{};
+    m_levShort = m_levLong = m_levHeard = 0.0f;
+    m_levGain = 1.0f;
+    m_levStarted = false;
+    for ( auto &s : m_tameSplit ) s = Svf{};
+    for ( double &v : m_tamePow ) v = 0.0;
+    m_tameCut[0] = m_tameCut[1] = 0.0f;
+    for ( auto &s : m_shelfLp ) s[0] = s[1] = 0.0f;
     m_groundNote = -1;
     m_groundHeld = 0.0;
     m_subPhase = m_subHz = 0.0;
@@ -1121,15 +1141,22 @@ void Engine::pushRequest( const GrainRequest &r, int gen, int voice, float pan, 
  * @param[in]     dt     seconds in the block
  * @param[in]     ground  a ground voice: long, dark, tonal grains chosen with little freedom, read on slowly, near and
  *                        narrow, on the floor's bus (12.11.2026)
+ * @param[in]     bed     a bed voice: long, calm grains on its chord tone, wide and far, its envelope moving to the
+ *                        level the voices leave room for (13.11.2026)
  */
-void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground )
+void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, bool bed )
 {
     const ParamValues &p = m_cur;
     const float        fdt = static_cast<float>( dt );
     // the envelope: linear rise, exponential fall (-60 dB over Release); the ground's slower, it carries
     const float attack = ground ? std::max( p[ParamIdE::ATTACK], 2.0f ) : p[ParamIdE::ATTACK];
     const float release = ground ? std::max( p[ParamIdE::RELEASE], 4.0f ) : p[ParamIdE::RELEASE];
-    if ( v.m_releasing )
+    if ( bed )
+    {   // the bed's envelope moves to its aim, slower down than up
+        const float aim = v.m_releasing ? 0.0f : v.m_aim;
+        v.m_env += ( aim - v.m_env ) * ( 1.0f - std::exp( -fdt / ( aim > v.m_env ? BedRise : BedFall ) ) );
+    }
+    else if ( v.m_releasing )
         v.m_env *= std::exp( -6.9f * fdt / std::max( release, 0.01f ) );
     else
         v.m_env = std::min( 1.0f, v.m_env + fdt / std::max( attack, 0.005f ) );
@@ -1148,22 +1175,28 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground )
     const float centsOff = swarm * 40.0f * sw[2];
     const float densFactor = std::exp( swarm * 0.7f * sw[3] );
 
-    const float length = ground ? p[ParamIdE::GROUND_LENGTH] : p[ParamIdE::LENGTH];
-    const float density =
-        ground ? GroundOverlap / length : p[ParamIdE::DENSITY] * densFactor * std::max( v.m_env, 0.05f );
-    const float overlap = ground ? GroundOverlap : std::max( 1.0f, p[ParamIdE::DENSITY] * densFactor * length );
+    const float length = ground ? p[ParamIdE::GROUND_LENGTH] : bed ? p[ParamIdE::BED_LENGTH] : p[ParamIdE::LENGTH];
+    const float density = ground ? GroundOverlap / length
+                          : bed  ? BedOverlap / length
+                                 : p[ParamIdE::DENSITY] * densFactor * std::max( v.m_env, 0.05f );
+    const float overlap = ground ? GroundOverlap
+                          : bed  ? BedOverlap
+                                 : std::max( 1.0f, p[ParamIdE::DENSITY] * densFactor * length );
     const float velGain = 1.0f - p[ParamIdE::VELOCITY] + p[ParamIdE::VELOCITY] * v.m_vel;
-    const float level = ( ground ? GroundLevel : VoiceLevel * velGain ) * std::sqrt( v.m_env ) / std::sqrt( overlap );
+    const float level = ( ground ? GroundLevel
+                          : bed  ? BedLevel
+                                 : VoiceLevel * velGain ) *
+                        std::sqrt( v.m_env ) / std::sqrt( overlap );
 
     float tmpl[12];
-    makeTemplate( v.m_note, ground ? 0.15f : p[ParamIdE::CHORD], tmpl );
+    makeTemplate( v.m_note, ground ? 0.15f : bed ? 0.6f : p[ParamIdE::CHORD], tmpl );
     std::uint32_t h = 2166136261u;
     for ( float t : tmpl ) h = ( h ^ static_cast<std::uint32_t>( std::lround( t * 64.0f ) ) ) * 16777619u;
     const bool newChord = h != v.m_tmplHash;
     v.m_tmplHash = h;
 
-    const float pulse = p[ParamIdE::PULSE];
-    const float branch = 0.9f * p[ParamIdE::BURST];
+    const float        pulse = bed ? 0.0f : p[ParamIdE::PULSE];   // the bed neither pulses nor bursts
+    const float        branch = bed ? 0.0f : 0.9f * p[ParamIdE::BURST];
     const float base = density * ( 1.0f - branch );
     const float fs = static_cast<float>( m_cfg.m_sampleRate );
     const float tune = centsOf( v.m_note );
@@ -1253,6 +1286,33 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground )
             r.m_gen = ( r.m_flags & REQ_FOLLOW ) ? v.m_anchorGen : birthGen();
             pushRequest( r, r.m_gen, index, gp, r.m_centre, r.m_length / fs, gain );
         }
+        else if ( bed )
+        {   // its chord tone, dark and calm, chosen with little freedom, read on slowly, wide and far (into the hall)
+            r.m_centre = static_cast<float>( v.m_note );
+            r.m_harmony = std::max( p[ParamIdE::HARMONY], 0.8f );
+            r.m_shift = std::max( p[ParamIdE::SHIFT], 3.0f );
+            r.m_bright = std::clamp( 0.1f + 0.4f * p[ParamIdE::BRIGHT] + 0.5f * brightOff, 0.0f, 1.0f );
+            r.m_noise = 0.5f * p[ParamIdE::NOISE];
+            r.m_focus = 0.5f;
+            r.m_onsetWeight = 2.0f;
+            r.m_temperature = 0.02f;
+            r.m_cents = tune + 0.5f * centsOff + 5.0f * g;
+            r.m_length = std::max( 16.0f, length * std::exp( 0.2f * m_rng.bipolar() ) * fs );
+            const float bp = std::clamp( v.m_pan + 0.5f * m_rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
+            const float bt = ( bp + 1.0f ) * 0.78539816f;
+            r.m_gainL = std::cos( bt ) * 1.41421356f * gain;
+            r.m_gainR = std::sin( bt ) * 1.41421356f * gain;
+            r.m_far = std::clamp( 0.65f + 0.15f * m_rng.bipolar(), 0.0f, 1.0f );
+            r.m_shape = 0.0f;
+            r.m_flat = 0.5f;
+            r.m_sourceWidth = 0.6f;
+            r.m_spray = 0.05f;
+            r.m_flags = REQ_OCTAVE;
+            if ( v.m_anchor >= 0 && !( newChord && births == 1 ) && m_rng.uniform() < 0.9f ) r.m_flags |= REQ_FOLLOW;
+            if ( ( r.m_flags & REQ_FOLLOW ) && !anchorLive ) r.m_flags &= ~REQ_FOLLOW;
+            r.m_gen = ( r.m_flags & REQ_FOLLOW ) ? v.m_anchorGen : birthGen();
+            pushRequest( r, r.m_gen, index, bp, r.m_centre, r.m_length / fs, gain );
+        }
         else
         {
             r.m_gen = ( r.m_flags & REQ_FOLLOW ) ? v.m_anchorGen : birthGen();
@@ -1280,7 +1340,10 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground )
     for ( size_t i = firstRequest; i < m_requests.size(); ++i )
         if ( m_requests[i].m_flags & REQ_FOLLOW )
             m_requests[i].m_scan = static_cast<float>( blockStart + m_requests[i].m_onsetSample - v.m_anchor ) / fs *
-                                   p[ParamIdE::SCAN] * ( ground ? 0.5f : 1.0f );
+                                   p[ParamIdE::SCAN] *
+                                   ( ground ? 0.5f
+                                     : bed  ? 0.3f
+                                            : 1.0f );
     if ( births == 0 ) v.m_excite *= std::exp( -fdt / BurstTau );
 }
 
@@ -1607,6 +1670,84 @@ void Engine::updateGround( double dt )
     v.m_age = ++m_voiceClock;
     v.m_untilNext = m_rng.uniform() * m_cfg.m_gpuBlock;
     for ( float &w : v.m_walk ) w = m_rng.bipolar();
+}
+
+/**
+ * @brief The bed (13.11.2026): up to three voices of long, calm grains on the chord's strongest pitch classes in the
+ *        octave from G3, far and wide, as loud as the voices leave room for -- Bed times how far their envelopes summed
+ *        stand under a full cluster (BedFull). A thin passage, a single plucked voice, a chord the conductor lets go of:
+ *        the bed comes in over seconds and goes again when the voices fill. A pitch class that leaves the chord fades.
+ * @param[in] dt  seconds in the block
+ */
+void Engine::updateBed( double dt )
+{
+    (void)dt;
+    float presence = 0.0f;
+    for ( const auto &v : m_voices )
+        if ( v.m_note >= 0 ) presence += v.m_env;
+    const float bed = m_cur[ParamIdE::BED];
+    const float fill = bed * std::clamp( 1.0f - presence / BedFull, 0.0f, 1.0f );
+    // the chord's strongest pitch classes, up to three
+    int   want[3], count = 0;
+    float weight[3] = {};
+    for ( int pc = 0; pc < 12; ++pc )
+    {
+        const float w = m_chord[pc];
+        if ( w <= 0.3f ) continue;
+        int at = count < 3 ? count++ : -1;
+        if ( at < 0 )
+        {   // the weakest of the three, if this one is stronger
+            int weakest = 0;
+            for ( int k = 1; k < 3; ++k )
+                if ( weight[k] < weight[weakest] ) weakest = k;
+            if ( w <= weight[weakest] ) continue;
+            at = weakest;
+        }
+        want[at] = static_cast<int>( BedLow ) + ( ( pc - static_cast<int>( BedLow ) ) % 12 + 12 ) % 12;
+        weight[at] = w;
+    }
+    const bool keep = count == 0;   // no chord yet (or none heard): the bed holds what it has
+    for ( auto &b : m_bed )
+    {
+        if ( b.m_note < 0 || b.m_releasing ) continue;
+        bool stays = keep;
+        for ( int k = 0; k < count; ++k )
+            if ( want[k] == b.m_note ) stays = true;
+        if ( !stays || bed <= 0.0f )
+            b.m_releasing = true;
+        else
+        {
+            b.m_aim = fill;
+            if ( fill < 0.005f && b.m_env < 0.002f ) b.m_note = -1;   // gone quiet: its slot is free again
+        }
+    }
+    if ( fill < 0.02f || keep ) return;
+    for ( int k = 0; k < count; ++k )
+    {
+        bool playing = false;
+        for ( const auto &b : m_bed )
+            if ( b.m_note == want[k] && !b.m_releasing ) playing = true;
+        if ( playing ) continue;
+        Voice *slot = nullptr;
+        for ( auto &b : m_bed )
+            if ( b.m_note < 0 )
+            {
+                slot = &b;
+                break;
+            }
+        if ( slot == nullptr )
+            for ( auto &b : m_bed )
+                if ( b.m_releasing && ( slot == nullptr || b.m_env < slot->m_env ) ) slot = &b;
+        if ( slot == nullptr ) break;
+        *slot = Voice{};
+        slot->m_note = want[k];
+        slot->m_source = 3;
+        slot->m_aim = fill;
+        slot->m_age = ++m_voiceClock;
+        slot->m_untilNext = m_rng.uniform() * m_cfg.m_gpuBlock;
+        slot->m_pan = 0.6f * m_rng.bipolar();
+        for ( float &w : slot->m_walk ) w = m_rng.bipolar();
+    }
 }
 
 /**
@@ -2063,6 +2204,71 @@ void Engine::mixDown( int n )
     m_midSide.process( nl, nr, n );
     m_image.set( cur( ParamIdE::IMAGE ) );
     m_image.process( nl, nr, n );
+    {   // The highs tamed (13.11.2026): presence and air measured on the mix (their share of its power over some six
+        // seconds), and as far as they stand over Robert Rich's (his medians and two dB) two first-order high shelves,
+        // at 2 and 6 kHz, take the excess away -- up to 8 dB each, gliding a dB a second. Feed-forward: it measures
+        // before it cuts. (BalanceMatch moves a band by 4 dB at most; Cloud Bowl's air stood 7 dB over his range.)
+        const float tame = cur( ParamIdE::TAME );
+        // both ears' power: the air of a wide mix stands largely in its side (Cloud Bowl's quiet stretch: -27 dB of the
+        // whole on both channels, -34 in their middle), and a measure of the middle alone let it through
+        m_tameSplit[0].setQ( 1425.0f, 0.7071f, fs );
+        m_tameSplit[1].copyCoefficients( m_tameSplit[0] );
+        m_tameSplit[2].setQ( 5700.0f, 0.7071f, fs );
+        m_tameSplit[3].copyCoefficients( m_tameSplit[2] );
+        double all = 0.0, over1 = 0.0, over2 = 0.0;
+        for ( int i = 0; i < n; ++i )
+        {
+            float lp, bp, h1l, h1r, h2l, h2r;
+            m_tameSplit[0].tick( nl[i], lp, bp, h1l );
+            m_tameSplit[1].tick( nr[i], lp, bp, h1r );
+            m_tameSplit[2].tick( nl[i], lp, bp, h2l );
+            m_tameSplit[3].tick( nr[i], lp, bp, h2r );
+            all += static_cast<double>( nl[i] ) * nl[i] + static_cast<double>( nr[i] ) * nr[i];
+            over1 += static_cast<double>( h1l ) * h1l + static_cast<double>( h1r ) * h1r;
+            over2 += static_cast<double>( h2l ) * h2l + static_cast<double>( h2r ) * h2r;
+        }
+        const double a = 1.0 - std::exp( -static_cast<double>( n ) / ( 6.0 * fs ) );
+        m_tamePow[0] += a * ( all / n - m_tamePow[0] );
+        m_tamePow[1] += a * ( over1 / n - m_tamePow[1] );
+        m_tamePow[2] += a * ( over2 / n - m_tamePow[2] );
+        float cut[2] = { 0.0f, 0.0f };
+        if ( tame > 0.0f && m_tamePow[0] > 1e-12 )
+        {
+            const float pres = static_cast<float>(
+                10.0 * std::log10( std::max( m_tamePow[1] - m_tamePow[2], 1e-30 ) / m_tamePow[0] ) );
+            const float air = static_cast<float>( 10.0 * std::log10( std::max( m_tamePow[2], 1e-30 ) / m_tamePow[0] ) );
+            cut[0] = std::clamp( std::min( 0.0f, TamePresAim - pres ) * tame, -TameMaxDb, 0.0f );
+            // the presence shelf takes the air down with it: the air's own shelf takes only what is left
+            cut[1] = std::clamp( std::min( 0.0f, TameAirAim - ( air + m_tameCut[0] ) ) * tame, -TameMaxDb, 0.0f );
+        }
+        const float        glide = static_cast<float>( n ) / fs;   // a dB a second
+        static const float Corner[2] = { 2000.0f, 6000.0f };
+        for ( int s = 0; s < 2; ++s )
+        {
+            const float from = m_tameCut[s];
+            m_tameCut[s] += std::clamp( cut[s] - m_tameCut[s], -glide, glide );
+            if ( from > -0.01f && m_tameCut[s] > -0.01f )
+            {   // off: the shelf's state follows, so it comes in without a step
+                const float c = 1.0f - std::exp( -TwoPi * Corner[s] / fs );
+                for ( int i = 0; i < n; ++i )
+                {
+                    m_shelfLp[s][0] += c * ( nl[i] - m_shelfLp[s][0] );
+                    m_shelfLp[s][1] += c * ( nr[i] - m_shelfLp[s][1] );
+                }
+                continue;
+            }
+            const float c = 1.0f - std::exp( -TwoPi * Corner[s] / fs );
+            const float g0 = dbToGain( from ) - 1.0f, g1 = dbToGain( m_tameCut[s] ) - 1.0f;
+            for ( int i = 0; i < n; ++i )
+            {
+                const float k = g0 + ( g1 - g0 ) * static_cast<float>( i + 1 ) / static_cast<float>( n );
+                m_shelfLp[s][0] += c * ( nl[i] - m_shelfLp[s][0] );
+                m_shelfLp[s][1] += c * ( nr[i] - m_shelfLp[s][1] );
+                nl[i] += k * ( nl[i] - m_shelfLp[s][0] );
+                nr[i] += k * ( nr[i] - m_shelfLp[s][1] );
+            }
+        }
+    }
     // The floor: the ground and the sub at their own levels, and by Floor as FloorMatch sets them from the rest.
     {
         float *gL = m_floorBuf[0].data(), *gR = m_floorBuf[1].data(), *sL = m_floorBuf[2].data(),
@@ -2368,6 +2574,10 @@ void Engine::renderBlock()
         m_floorPeak = 0.0f;
         m_floorLim = 1.0f;
         for ( auto &g : m_ground ) g = Voice{};
+        for ( auto &b : m_bed ) b = Voice{};
+        m_levStarted = false;
+        m_levHeard = 0.0f;
+        m_levGain = 1.0f;
         m_groundNote = -1;
         m_subLevel = m_groundPow = m_groundGain = 0.0f;
         for ( auto &f : m_groundLp ) f.reset();
@@ -2433,6 +2643,29 @@ void Engine::renderBlock()
     m_bp.m_high = static_cast<int>( m_cur[ParamIdE::AUTO_HIGH] );
     m_bp.m_consonance = m_cur[ParamIdE::CONSONANCE];
     m_bp.m_wander = m_cur[ParamIdE::WANDER];
+    // the conductor's own knobs (13.11.2026, Noctuary's ClusterBrain): holds, the chords' exchange, its character
+    m_bp.m_holdMin = m_cur[ParamIdE::BRAIN_HOLD_MIN];
+    m_bp.m_holdMax = std::max( m_cur[ParamIdE::BRAIN_HOLD_MAX], m_bp.m_holdMin );
+    m_bp.m_voiceLead = m_cur[ParamIdE::AUTO_LEAD];
+    m_bp.m_chordTension = m_cur[ParamIdE::AUTO_TENSION];
+    m_bp.m_rootMove = m_cur[ParamIdE::AUTO_ROOT_MOVE];
+    m_bp.m_smooth = m_cur[ParamIdE::BRAIN_SMOOTH];
+    m_bp.m_harmonic = m_cur[ParamIdE::BRAIN_HARMONIC];
+    m_bp.m_key = m_cur[ParamIdE::BRAIN_KEY];
+    m_bp.m_even = m_cur[ParamIdE::BRAIN_EVEN];
+    m_bp.m_spacing = m_cur[ParamIdE::BRAIN_SPACING];
+    m_bp.m_cascade = m_cur[ParamIdE::BRAIN_CASCADE];
+    m_bp.m_surprise = m_cur[ParamIdE::BRAIN_SURPRISE];
+    m_bp.m_homeostat = m_cur[ParamIdE::BRAIN_HOMEOSTAT];
+    m_bp.m_dejavu = m_cur[ParamIdE::BRAIN_DEJAVU];
+    m_bp.m_loop = std::clamp( static_cast<int>( m_cur[ParamIdE::BRAIN_LOOP] + 0.5f ), 1, 16 );
+    m_bp.m_spread = m_cur[ParamIdE::BRAIN_SPREAD];
+    m_bp.m_bias = m_cur[ParamIdE::BRAIN_BIAS];
+    m_bp.m_layers = m_cur[ParamIdE::BRAIN_LAYERS];
+    m_bp.m_bassHold = m_cur[ParamIdE::BRAIN_BASS_HOLD];
+    m_bp.m_topSoft = m_cur[ParamIdE::BRAIN_TOP_SOFT];
+    m_bp.m_thirds = m_cur[ParamIdE::BRAIN_THIRDS];
+    m_bp.m_seventh = m_cur[ParamIdE::BRAIN_SEVENTH];
     m_bp.m_scale = &m_scale;
     m_bp.m_scaleRootHz = scaleFrequency( m_scale, 60 + m_rootPc, 60 + m_rootPc, 440.0 );
     if ( m_fillAsked.exchange( false ) && m_bp.m_on ) m_brain.requestFill();
@@ -2481,6 +2714,19 @@ void Engine::renderBlock()
             else
                 g.m_env = std::min( 1.0f, g.m_env + static_cast<float>( dt ) / 2.0f );
             if ( g.m_releasing && g.m_env < 0.001f ) g.m_note = -1;
+        }
+    }
+    updateBed( dt );
+    for ( int k = 0; k < BedVoices; ++k )
+    {
+        Voice &b = m_bed[static_cast<size_t>( k )];
+        if ( b.m_note < 0 ) continue;
+        if ( haveCorpus )
+            scheduleVoice( BedStream + k, b, n, dt, false, true );
+        else
+        {
+            b.m_env *= std::exp( -static_cast<float>( dt ) / BedFall );
+            if ( b.m_env < 0.001f ) b.m_note = -1;
         }
     }
 
@@ -2537,6 +2783,40 @@ void Engine::renderBlock()
                 static_cast<double>( g[2 * n + i] ) * g[2 * n + i] + static_cast<double>( g[3 * n + i] ) * g[3 * n + i];
         }
         if ( nearP + farP > 1e-14 ) m_heardFar = static_cast<float>( farP / ( nearP + farP ) );
+    }
+
+    {   // The leveler (13.11.2026): the grains' level (near and far, not the floor) ridden toward its own long average --
+        // a recording read from its strike into its decay swung the voices by 20 dB with every envelope full (Cloud
+        // Bowl: -38 .. -16 dB in two minutes, 16 LU against Robert Rich's 4.5 .. 7.4). The deviation over two seconds
+        // from the minute and a half's level is pressed by 1 + 4 x Leveler to one, at most 10 dB; silence is not lifted.
+        const float amount = m_cur[ParamIdE::LEVELER];
+        float      *g = m_gpuOut.data();
+        double      pw = 0.0;
+        for ( int i = 0; i < 4 * n; ++i ) pw += static_cast<double>( g[i] ) * g[i];
+        const float db = static_cast<float>( 10.0 * std::log10( pw / ( 2.0 * n ) + 1e-20 ) );
+        const float blockS = static_cast<float>( n / fs );
+        if ( db > -90.0f )
+        {
+            if ( !m_levStarted ) m_levShort = m_levLong = db;
+            m_levStarted = true;
+            m_levHeard += blockS;
+            m_levShort += ( 1.0f - std::exp( -blockS / LevShortTau ) ) * ( db - m_levShort );
+            // the long reference's window grows with what has been heard, to LevLongTau: begun at a fade-in's first
+            // quiet blocks, a minute and a half's average ducked the music that followed for three minutes
+            const float tau = std::clamp( m_levHeard, LevShortTau, LevLongTau );
+            m_levLong += ( 1.0f - std::exp( -blockS / tau ) ) * ( db - m_levLong );
+        }
+        float want = 0.0f;
+        if ( m_levStarted && amount > 0.0f )
+        {
+            const float dev = m_levShort - m_levLong, ratio = 1.0f + 4.0f * amount;
+            want = std::clamp( -dev * ( 1.0f - 1.0f / ratio ), -LevMaxDb, LevMaxDb );
+            if ( m_levShort < m_levLong - 30.0f ) want = std::min( want, 0.0f );
+        }
+        const float to = dbToGain( want ), from = m_levGain, step = ( to - from ) / static_cast<float>( n );
+        for ( int c = 0; c < 4; ++c )
+            for ( int i = 0; i < n; ++i ) g[c * n + i] *= from + step * static_cast<float>( i + 1 );
+        m_levGain = to;
     }
 
     // 5. The mix: the planes, the space, the floor, the master (mixDown).

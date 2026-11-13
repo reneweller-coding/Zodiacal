@@ -188,6 +188,28 @@ def space(v, word, s):
                  patina_age=s.uniform(0.25, 0.55))
 
 
+def conductor(v, word, b):
+    """The conductor in Robert Rich's range (13.11.2026), as measured: his 162 arhythmic recordings
+    (Tools/presets/rich_measure.py; the harmony stands 3.2 / 3.9 / 5.9 s, 7.5 - 15 moves a minute) against eight-minute
+    renders of this instrument the same way. Noctuary's researched ranges for him (events every 40 - 180 s, holds of
+    minutes) left the harmony standing 13 s and moving three times a minute; three to five notes, events every 8 - 20 s
+    in Free mode and 12 - 30 s in Chords, holds of 1.5 - 7 times the gap brought it to 3 - 4 s and 15 moves (texture.py).
+    The rest of the character from Noctuary's row for him (not measured); the bed under it all."""
+    u = v["auto_rate"]
+    lo, hi = (12.0, 30.0) if v["auto_mode"] else (8.0, 20.0)
+    rate = math.exp(math.log(lo) + u * (math.log(hi) - math.log(lo)))
+    v["auto_rate"] = rate
+    v.update(brain_hold_min=rate * b.uniform(1.5, 2.5), brain_hold_max=rate * b.uniform(4.0, 7.0),
+             auto_lead=b.uniform(2, 5), auto_tension=b.uniform(0.1, 0.3), auto_root_move=b.uniform(0.05, 0.15),
+             brain_smooth=b.uniform(0.5, 0.8), brain_harmonic=b.uniform(0.5, 0.8), brain_key=b.uniform(0.3, 0.6),
+             brain_even=b.uniform(0.1, 0.3), brain_spacing=b.uniform(0.3, 0.6), brain_cascade=b.uniform(0.0, 0.2),
+             brain_surprise=b.uniform(0.4, 0.55), brain_homeostat=b.uniform(0.3, 0.5), brain_dejavu=b.uniform(0.1, 0.3),
+             brain_loop=b.randint(6, 10), brain_spread=b.uniform(0.5, 0.75), brain_bias=b.uniform(0.0, 0.2),
+             brain_layers=b.uniform(0.6, 0.9), brain_bass_hold=b.uniform(2.0, 4.0), brain_top_soft=b.uniform(0.4, 0.7),
+             brain_thirds=b.uniform(0.1, 0.4), brain_seventh=b.uniform(0.6, 0.9), bed=b.uniform(0.4, 0.65),
+             bed_length=b.uniform(1.8, 3.5))
+
+
 def mood_space(v, m, r):
     """What a mood does to the rest of the mix (13.11.2026), after mood() and with dice of its own."""
     if m == 1:   # Deep: a cave or a cathedral under it, enveloping
@@ -242,7 +264,7 @@ def mood(v, m, r):
     elif m == 3:   # Slow: everything takes longer
         v["attack"] = min(20.0, v["attack"] * 2.0)
         v["release"] = min(30.0, v["release"] * 1.8)
-        v["auto_rate"] = min(120.0, v["auto_rate"] * 1.6)
+        v["auto_rate"] = min(300.0, v["auto_rate"] * 1.6)
         for k in ("lfo1_rate", "lfo2_rate", "lfo3_rate", "lfo4_rate", "swarm_rate"):
             v[k] *= 0.5
         v["chaos_period"] = min(600.0, v["chaos_period"] * 1.6)
@@ -277,7 +299,8 @@ def mood(v, m, r):
     for k, lo, hi in (("bright", 0.0, 1.0), ("variety", 0.0, 1.0), ("calm", 0.0, 1.0)):
         clamp(k, lo, hi)
 
-SCALES = [0, 1, 2, 3, 5, 6]
+# Robert Rich's tunings (Noctuary's conductor ranges): Ptolemy's major, the 7-limit, the otonality 1-11
+SCALES = [1, 3, 10]
 
 
 def rng_for(name):
@@ -316,9 +339,9 @@ def preset(group, gi, arch, ai, mi=0):
         drops=r.uniform(1, 6), drop_length=r.uniform(0.8, 2.0), drop_level=r.uniform(0.35, 0.65),
         drop_height=r.choice([7, 12, 12, 19, 24]),
         attack=r.uniform(2, 5), release=r.uniform(5, 10), velocity=0.5,
-        auto=1, auto_mode=1 if r.random() < 0.75 else 0, auto_notes=r.choice([3, 3, 4, 4, 5]),
-        auto_rate=r.uniform(12, 32), auto_low=r.choice([36, 38, 40, 43]), auto_high=r.choice([72, 74, 76, 79]),
-        consonance=r.uniform(0.6, 0.85), wander=r.uniform(0.2, 0.45),
+        auto=1, auto_mode=1 if r.random() < 0.4 else 0, auto_notes=r.choice([3, 3, 4, 4, 5]),
+        auto_rate=r.random(), auto_low=r.choice([31, 33, 34, 36]), auto_high=r.choice([79, 81, 84, 86]),
+        consonance=r.uniform(0.7, 0.9), wander=r.uniform(0.1, 0.3),
         scale=r.choice(SCALES), root=r.randrange(12),
         distance=r.uniform(0.3, 0.55), hall_size=r.uniform(1.2, 2.2), hall_decay=r.uniform(5, 12),
         hall_damp=r.uniform(0.3, 0.6), hall_send=r.uniform(0.1, 0.3), echo=r.uniform(0.12, 0.28),
@@ -339,6 +362,7 @@ def preset(group, gi, arch, ai, mi=0):
     if word == "Deep":
         v["ground_length"] = m.uniform(2.0, 3.5)
     space(v, word, rng_for("space/" + gname + "/" + base))
+    conductor(v, word, rng_for("brain/" + gname + "/" + base))
     for k, x in values.items():
         v[k] = draw(r, x)
     if field and word in ("Choir", "Mosaic", "Canticle"):
@@ -382,6 +406,10 @@ def preset(group, gi, arch, ai, mi=0):
     if mi:
         mood(v, mi, rng_for("mood/" + gname + "/" + name))
         mood_space(v, mi, rng_for("moodspace/" + gname + "/" + name))
+    # the holds follow a conductor an archetype or a mood slowed (Lull, Slow, Night): a hold shorter than the gap
+    # between events thins the cluster to a voice (Pulse Harp, 12.11.2026)
+    v["brain_hold_min"] = min(600.0, max(v["brain_hold_min"], 1.5 * v["auto_rate"]))
+    v["brain_hold_max"] = min(1200.0, max(v["brain_hold_max"], 4.0 * v["auto_rate"]))
     return name, gname + "/" + MOOD_TITLES[mi], v, field
 
 

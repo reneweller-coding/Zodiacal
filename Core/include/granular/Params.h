@@ -215,6 +215,35 @@ enum class ParamIdE : int
     RISSET_TIME,    ///< seconds an octave of tempo takes
     RISSET_WAY,     ///< slower for ever, or quicker (RissetWayNames)
 
+    // Phase 6 (13.11.2026): the conductor's own knobs (Noctuary's ClusterBrain, drawn from Robert Rich's ranges), the
+    // bed that carries through thin passages, the leveler that rides the recordings' swings, the highs tamed
+    BRAIN_HOLD_MIN,    ///< the shortest hold a note draws in Free mode, seconds
+    BRAIN_HOLD_MAX,    ///< the longest
+    AUTO_LEAD,         ///< Chords: how far the exchanged voice may move, semitones
+    AUTO_TENSION,      ///< Chords: 0 the new note fits the ones that stay .. 1 anything goes
+    AUTO_ROOT_MOVE,    ///< Chords: how often the exchange moves the root as well
+    BRAIN_SMOOTH,      ///< the next note near the last one (small steps)
+    BRAIN_HARMONIC,    ///< pulls toward low harmonics and octaves of the root
+    BRAIN_KEY,         ///< pulls toward the key it hears
+    BRAIN_EVEN,        ///< prefers chords spread evenly round the octave
+    BRAIN_SPACING,     ///< keeps the notes apart
+    BRAIN_CASCADE,     ///< an event breeds events (a Hawkes process)
+    BRAIN_SURPRISE,    ///< the interval entropy aimed for
+    BRAIN_HOMEOSTAT,   ///< how hard the draw leans toward it
+    BRAIN_DEJAVU,      ///< the chance a figure comes back
+    BRAIN_LOOP,        ///< the figure's length
+    BRAIN_SPREAD,      ///< the holds' draw: gathered round the middle .. pushed to the ends
+    BRAIN_BIAS,        ///< the holds' draw moved up or down
+    BRAIN_LAYERS,      ///< a voice at the bottom, most in the middle, few at the top
+    BRAIN_BASS_HOLD,   ///< the lowest voice holds this many times longer: the foundation
+    BRAIN_TOP_SOFT,    ///< the top of the register arrives softer
+    BRAIN_THIRDS,      ///< -1 avoids thirds .. +1 seeks them
+    BRAIN_SEVENTH,     ///< lifts the minor seventh (7/4 in a just scale)
+    BED,               ///< the bed: long, calm grains on the chord, as much as the voices leave room for
+    BED_LENGTH,        ///< its grains' length
+    LEVELER,           ///< rides the grains' level toward its own long average (the recordings' swings)
+    TAME,              ///< takes presence and air down to Robert Rich's, as far as they stand over it
+
     COUNT   ///< the number of parameters
 };
 

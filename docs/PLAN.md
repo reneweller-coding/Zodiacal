@@ -206,9 +206,56 @@ many of Empyrean's and Noctuary's effects still missing, the delays and the mixi
 - Not taken: Empyrean's Merger (its own gravitational-wave sound) and Lightning (its thunder; the Drop's flash stands
   in for it); Noctuary's Section and Layer (its score), the breakpoint editor of its envelopes, MPE slide.
 
+## Phase 6 (13.11.2026, 0.6.0): the bed, the leveler, the tamed highs, a conductor measured from Rich's recordings
+
+The user on hoerprobe4's report (two presets swinging 16 LU, a bed through the pauses?): "Yes, add a bed"; then: tame
+the exaggerated highs, catch the outliers; bring the conductor into Rich's range -- from my own measurements of his
+corpus rather than Noctuary's researched ranges, the weight on his arhythmic recordings.
+
+- **What the outliers were** (zodi_render --trace: the voices sounding and the level every 3 s): Pulse Harp thinned to
+  a single plucked voice for over a minute (-53 dB; holds of 30 - 120 s against events every 30 s cannot keep five
+  notes); Cloud Bowl never went quiet -- its voices stood full while the recordings swung from strike to decay
+  (-38 .. -16 dB). And the airy stretches (-7.8 dB of the whole over 5.7 kHz in a quiet one): the Noise target choosing
+  breathy places, and grains moved up two octaves, every partial of a bowl in the air.
+- **The bed** (Engine::updateBed): up to three voices of long, calm grains on the chord's strongest pitch classes in the
+  octave from G3, far and wide, as loud as the voices leave room for (Bed x (1 - their envelopes / 2.5)); over 6 s in,
+  10 s out. Bed and Bed Grains on the Harmony page.
+- **The leveler**: the grains' level (near and far, before the space) ridden toward its own minute and a half, the
+  deviation over two seconds pressed by 1 + 4 x Leveler to one, at most 10 dB; silence is not lifted.
+- **Tame Highs**: presence and air measured on both channels (a wide mix's air stands in its side), two first-order
+  shelves at 2 and 6 kHz take what stands over Robert Rich's medians (+2.2 / +2.5 dB), up to 8 dB each, a dB a second.
+  In the choose kernel brighter than asked costs three times darker, and a grain moves one octave up at most.
+- **The conductor's knobs**: holds, the chords' exchange (lead, tension, root move), its character (smooth, harmonic,
+  key, even, spacing, cascade, surprise, homeostat, deja vu, figure, spread, bias) and voicing (layers, bass hold, top
+  soft, thirds, seventh) as parameters -- a Conductor page; the rate up to 300 s.
+- **Rich measured** (Tools/presets/rich_measure.py, his 285 recordings on the NAS, up to three stretches of eight
+  minutes each; statistics only, work/refs/rich_conductor/): rhythm (the onset envelope's autocorrelation 0.25 - 2 s)
+  parts the albums cleanly -- Below Zero, Somnium, Trances - Drones, Inner Landscapes, Illumination, Tactile Ground,
+  Echo Of Small Things, Vestiges, Nest, Atlas Dei ... 0.02 - 0.14; Gaudi, Propagation, Medicine Box, Bestiary, Numena +
+  Geometry 0.28 - 0.50. The 162 arhythmic ones (rhythm <= 0.15, 1,630 minutes): the harmony stands 3.2 / 3.9 / 5.9 s
+  (the lag at which the chroma's deviations lose half their correlation), 7.5 / 11.4 / 15.1 moves a minute, 5 / 7 / 8
+  notes sounding, the lowest note 29 / 31 / 35, the highest 79 / 87 / 91 (quartiles); among notes sounding together
+  thirds 36 %, minor sevenths 20 %, fifths 22 % of the pairs. Single holds cannot be followed in a dense drone (the
+  measure's own floor, 4 - 11 s, whatever the music does); the harmony's standing time is the conductor's clock.
+- **Against them** (eight presets, eight minutes each, the same measure): the conductor drawn from Noctuary's researched
+  ranges for Rich (events every 40 - 180 s, holds of minutes) left the harmony standing 13 s and moving three times a
+  minute -- far slower than his recordings. A faster conductor alone did not help while seven or eight notes overlapped;
+  three notes, events every 12 s and holds of 20 - 60 s brought the harmony to 3 s (Choir Psalm, Scan Bow) and 15
+  moves a minute (texture.py: his lower quartile), the loudness range to 4.8 - 6.9 LU. More drops did not count as
+  events (their window fades in), a smaller Chord share lowered the moves. The bank: 3 - 5 notes, events every 8 - 20 s
+  (Free) and 12 - 30 s (Chords), holds 1.5 - 7 times the gap (also after an archetype or a mood slowed it).
+- The leveler's window first stood at 90 s from the start, so a fade-in's quiet seconds ducked the next three minutes
+  by up to 10 dB (Choir Psalm 13 LU); it now grows with what has been heard.
+- hoerprobe5 (work/renders/hoerprobe5, the fifteen, levelled to -16.8 LUFS): no air over Rich's upper quartile any more
+  (Cloud Bowl -27 -> -31.7 dB), bass and presence inside his range in all fifteen, eleven of them at a loudness range
+  of 6.9 LU or less (the bowls still the most dynamic: Cloud Bowl 11.4).
+
 ## Open
 
-- Listening (the user): hoerprobe4 (work/renders/hoerprobe4, the 15 of hoerprobe3, levelled to -16.8 LUFS).
+- Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
+- Rich's measured conductor carried to Noctuary's Sleep Concert pack and Empyrean's Sleep Concert group (the user asked).
+- pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had
+  ended; thirteen runs since, all clean. Watch for it.
 - Listening (the user): the archetypes, the palettes, the Drops, the Haze at 100,000 grains a second.
 - The bank's levels as played (zodi_render --measure-bank, then make_presets.py --levels).
 - Next phases to discuss: user presets and the browser (Frame's PresetBrowser),

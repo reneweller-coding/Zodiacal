@@ -67,7 +67,9 @@ namespace granular
 constexpr int MaxVoices = 24;              ///< voices (clouds) at once
 constexpr int DropStream = MaxVoices;      ///< the drops' stream on the GPU
 constexpr int GroundStream = MaxVoices + 1;   ///< the ground voices' streams (two: one fades as the next comes)
-constexpr int Streams = MaxVoices + 3;        ///< streams the GPU remembers
+constexpr int BedVoices = 6;                  ///< the bed's voices: three notes, three fading
+constexpr int BedStream = MaxVoices + 3;      ///< the bed's first stream
+constexpr int Streams = MaxVoices + 3 + BedVoices;   ///< streams the GPU remembers
 
 /** @brief How an engine is laid out; fixed between prepare() and release(). */
 struct EngineConfig
@@ -333,6 +335,7 @@ private:
         int    m_note = -1;          ///< its note, -1 free
         int    m_source = 0;         ///< 0 played, 1 the conductor
         float  m_vel = 1.0f;         ///< its velocity
+        float         m_aim = 0.0f;         ///< a bed voice: the level its envelope moves to
         bool   m_releasing = false;  ///< let go
         float  m_env = 0.0f;         ///< its envelope, 0 .. 1
         double m_untilNext = 0.0;    ///< samples to its next birth
@@ -370,8 +373,9 @@ private:
     void requestCorpus();
     void requestRoom( float level );
     void loadRoom( int index, const std::string &library );
-    void scheduleVoice( int index, Voice &v, int n, double dt, bool ground = false );
+    void scheduleVoice( int index, Voice &v, int n, double dt, bool ground = false, bool bed = false );
     void updateGround( double dt );
+    void updateBed( double dt );
     void renderSub( int n );
     void mixDown( int n );
     void scheduleDrops( int n );
@@ -450,6 +454,18 @@ private:
     float                m_groundLpHz = 0.0f;   ///< its corner, glided
     FloorMatch           m_floorMatch;          ///< sets the floor's two levels by what the rest holds
     std::vector<float>   m_floorBuf[6];         ///< ground L R, sub L R, the floor out L R
+
+    // the bed, the leveler, the tamed highs (13.11.2026)
+    std::array<Voice, BedVoices> m_bed;                  ///< the bed's voices
+    float                        m_levShort = 0.0f;      ///< the grains' level over a second and a half, dB
+    float                        m_levLong = 0.0f;       ///< and over half a minute
+    float                        m_levGain = 1.0f;       ///< the leveler's gain at the last block's end
+    bool                         m_levStarted = false;   ///< it has heard something
+    float  m_levHeard = 0.0f;      ///< seconds it has heard since the start (its window grows to that)
+    Svf    m_tameSplit[4];         ///< the tamer's measures: high passes at 1425 and 5700 Hz, L and R
+    double m_tamePow[3] = {};      ///< the mix's power, over 1425 and over 5700 Hz, followed
+    float  m_tameCut[2] = {};      ///< the two shelves' cuts, dB, gliding
+    float  m_shelfLp[2][2] = {};   ///< the shelves' one-pole low passes, left and right
 
     // grains
     std::vector<GrainRequest>                 m_requests;     ///< this block's births

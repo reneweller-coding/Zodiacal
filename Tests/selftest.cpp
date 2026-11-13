@@ -534,6 +534,84 @@ void testFloor()
                " of the power, D2 beside it: " + std::to_string( beside ) + ")" );
 }
 
+/**
+ * @brief The share of a signal's power over a frequency (two 12 dB high passes in a row).
+ * @param[in] x     the signal
+ * @param[in] hz    the corner
+ * @param[in] rate  the sample rate
+ * @return the share, 0 .. 1
+ */
+double shareOver( const std::vector<float> &x, float hz, double rate )
+{
+    Svf a, b;
+    a.setQ( hz, 0.5412f, static_cast<float>( rate ) );
+    b.setQ( hz, 1.3066f, static_cast<float>( rate ) );
+    double high = 0.0, all = 0.0;
+    for ( float v : x )
+    {
+        float lp, bp, h1, h2;
+        a.tick( v, lp, bp, h1 );
+        b.tick( h1, lp, bp, h2 );
+        high += static_cast<double>( h2 ) * h2;
+        all += static_cast<double>( v ) * v;
+    }
+    return all > 0.0 ? high / all : 0.0;
+}
+
+/**
+ * @brief The bed and the tamed highs (13.11.2026): a single voice gets a bed under it, as much as it leaves room
+ *        for; noisy grains' air is taken down toward Robert Rich's.
+ */
+void testBedAndTame()
+{
+    double power[2] = {}, air[2] = {};
+    for ( int pass = 0; pass < 4; ++pass )
+    {
+        auto         e = std::make_unique<Engine>();
+        EngineConfig cfg;
+        cfg.m_realtimeGpuClass = false;
+        cfg.m_maxGrains = 65536;
+        cfg.m_corpusBytes = 16u << 20;
+        e->setParam( ParamIdE::AUTO, 0.0f );
+        e->setParam( ParamIdE::DROPS, 0.0f );
+        e->setParam( ParamIdE::ATTACK, 0.2f );
+        e->setParam( ParamIdE::FLOOR, 0.0f );
+        e->setParam( ParamIdE::GROUND, 0.0f );
+        e->setParam( ParamIdE::SUB, 0.0f );
+        e->setParam( ParamIdE::LEVELER, 0.0f );
+        if ( pass < 2 )
+            e->setParam( ParamIdE::BED, pass == 0 ? 0.0f : 1.0f );
+        else
+        {   // the noise clip and every grain bright and noisy: air far over Rich's
+            e->setParam( ParamIdE::BED, 0.0f );
+            e->setParam( ParamIdE::NOISE, 1.0f );
+            e->setParam( ParamIdE::BRIGHT, 1.0f );
+            e->setParam( ParamIdE::BALANCE, 0.0f );
+            e->setParam( ParamIdE::TAME, pass == 2 ? 0.0f : 1.0f );
+        }
+        if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( testCorpus() ) ) )
+        {
+            check( false, "an engine for the bed" );
+            return;
+        }
+        e->noteOn( 57, 0.8f, 0 );   // one voice: A3
+        std::vector<float> L, R;
+        run( *e, 16.0, L, R );
+        L.erase( L.begin(), L.begin() + 8 * 48000 );   // the bed comes in over seconds, the tamer listens over six
+        double p = 0.0;
+        for ( float v : L ) p += static_cast<double>( v ) * v;
+        if ( pass < 2 )
+            power[pass] = p / static_cast<double>( L.size() );
+        else
+            air[pass - 2] = shareOver( L, 5700.0f, DefaultSampleRate );
+    }
+    check( power[1] > 1.26 * power[0],
+           "a single voice gets a bed (power x" + std::to_string( power[1] / power[0] ) + ")" );
+    check( air[1] < 0.6 * air[0] && air[0] > 0.0, "Tame takes the noise's air down (" + std::to_string( air[0] ) +
+                                                      " -> " + std::to_string( air[1] ) +
+                                                      " of the power over 5.7 kHz)" );
+}
+
 /** @brief A glide (12.11.2026): the sound moves from one setting to the next over its time, not at once. */
 void testGlide()
 {
@@ -631,6 +709,7 @@ int main()
     testEngine();
     testModulation();
     testFloor();
+    testBedAndTame();
     testGlide();
     testLibrary();
     std::printf( g_failed ? "\n%d checks failed\n" : "\nall checks passed\n", g_failed );
