@@ -379,11 +379,26 @@ void testModulation()
         hi = std::max( hi, m.value( ModSourceE::LFO1 ) );
     }
     check( lo < -0.95f && hi > 0.95f, "an LFO at 1 Hz swings over two seconds" );
-    bool chaos = true;
-    for ( int i = 0; i < 20000; ++i ) m.advance( 0.01f, in );
-    for ( ModSourceE s : { ModSourceE::LORENZ_X, ModSourceE::ROSSLER_X, ModSourceE::KURA1 } )
-        chaos = chaos && std::isfinite( m.value( s ) ) && std::fabs( m.value( s ) ) <= 1.0f;
-    check( chaos, "the attractors and the Kuramoto bank stay finite and in range" );
+    bool             chaos = true;
+    float            spanLo[3] = { 1.0f, 1.0f, 1.0f }, spanHi[3] = { -1.0f, -1.0f, -1.0f };
+    const ModSourceE moving[3] = { ModSourceE::LENIA1, ModSourceE::RESERVOIR1, ModSourceE::RISSET };
+    for ( int i = 0; i < 20000; ++i )
+    {   // a note that wanders, so the reservoir has something to answer
+        in.m_note = 0.5f + 0.3f * std::sin( 0.0007f * static_cast<float>( i ) );
+        m.advance( 0.01f, in );
+        for ( int s = 1; s < NumModSources; ++s )
+            chaos = chaos && std::isfinite( m.value( static_cast<ModSourceE>( s ) ) ) &&
+                    std::fabs( m.value( static_cast<ModSourceE>( s ) ) ) <= 1.0f;
+        for ( int k = 0; k < 3; ++k )
+        {
+            spanLo[k] = std::min( spanLo[k], m.value( moving[k] ) );
+            spanHi[k] = std::max( spanHi[k], m.value( moving[k] ) );
+        }
+    }
+    check( chaos, "every source stays finite and in range over 200 s" );
+    check( spanHi[0] - spanLo[0] > 0.05f && spanHi[1] - spanLo[1] > 0.05f && spanHi[2] - spanLo[2] > 0.2f,
+           "Lenia, the reservoir and Risset's pulse move (" + std::to_string( spanHi[0] - spanLo[0] ) + ", " +
+               std::to_string( spanHi[1] - spanLo[1] ) + ", " + std::to_string( spanHi[2] - spanLo[2] ) + ")" );
 
     // an LFO on the density: the births swing with it
     auto e = std::make_unique<Engine>();
@@ -475,7 +490,7 @@ double shareUnder( const std::vector<float> &x, float hz, double rate )
 /** @brief The floor (12.11.2026): a chord up high gets its bass, on the lowest voice's pitch class. */
 void testFloor()
 {
-    double shares[2], ground = 0.0;
+    double shares[2], ground = 0.0, beside = 0.0;
     for ( int pass = 0; pass < 2; ++pass )
     {
         auto         e = std::make_unique<Engine>();
@@ -502,15 +517,21 @@ void testFloor()
         run( *e, 12.0, L, R );
         L.erase( L.begin(), L.begin() + 6 * 48000 );   // FloorMatch listens over seconds
         shares[pass] = shareUnder( L, 141.0f, DefaultSampleRate );
-        if ( pass == 1 ) ground = powerAt( L, 65.406, DefaultSampleRate );
+        if ( pass == 1 )
+        {
+            ground = powerAt( L, 65.406, DefaultSampleRate );
+            beside = powerAt( L, 73.416, DefaultSampleRate );   // D2: not in the chord
+        }
     }
     // FloorMatch's meters (two Butterworth stages at each edge) see a pure tone in the bass at about half its power, so
-    // a floor of pure tones over a rest without any stands higher than its aims (-5.2 and -11.2 dB of the whole)
+    // a floor of pure tones over a rest without any stands higher than its aims (Robert Rich's, 13.11.2026: -10.6 and
+    // -16 dB of the whole; Ultimae's -5.2 and -11.2 before)
     check( shares[0] < 0.02 && shares[1] > 0.2 && shares[1] < 0.85,
            "the floor puts a bass under a high chord (under 141 Hz: " + std::to_string( shares[0] ) + " -> " +
                std::to_string( shares[1] ) + " of the power)" );
-    check( ground > 0.02,
-           "on the lowest voice's pitch class (65.4 Hz: " + std::to_string( ground ) + " of the power)" );
+    check( ground > 0.005 && ground > 4.0 * beside,
+           "on the lowest voice's pitch class (65.4 Hz: " + std::to_string( ground ) +
+               " of the power, D2 beside it: " + std::to_string( beside ) + ")" );
 }
 
 /** @brief A glide (12.11.2026): the sound moves from one setting to the next over its time, not at once. */

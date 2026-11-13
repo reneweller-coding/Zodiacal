@@ -136,9 +136,84 @@ enum class ParamIdE : int
     LOOP_TO_FAR,     ///< how much of it goes on into the far plane
     BASS_MONO,       ///< under this the master is mono
     STEREO_WIDTH,    ///< the side's level
-    IMAGE,           ///< the width per band toward Ultimae's and Polymorph's masters (Image.h)
+    IMAGE,           ///< the width per band toward Robert Rich's masters (Image.h)
     BALANCE,         ///< the tonal balance toward them (Balance.h)
     CALM,            ///< how much the grains shun the attacks in the recordings (strikes, clicks, plucks)
+
+    // The rest of Noctuary's mix (13.11.2026): the near plane's blur, ensemble, second delay and Haas band; the hall's
+    // mode, pre-delay and tail; the far plane's width, rotation, envelopment, mid low cut and comodulation; the
+    // convolution room on Noctuary's impulses; the feedback loop through everything; the patina and the floor's ceiling
+    BLUR,             ///< the near plane through the Nebula: the grains' attacks wiped into texture
+    BLUR_SMEAR,       ///< how long the blur holds a spectrum (1: frozen)
+    ENS_MIX,          ///< the ensemble (a chorus of three) on the near plane
+    ENS_DEPTH,        ///< its depth
+    ENS_RATE,         ///< its rate
+    ECHO_TIME_R,      ///< the first delay's right side, seconds (Echo Time is its left)
+    ECHO_CROSS,       ///< how much of each side's echoes cross to the other
+    ECHO_DAMP,        ///< how much darker each echo comes back
+    ECHO_TO_FAR,      ///< how much of the echoes recede into the far plane
+    ECHO_DUCK,        ///< the echoes step aside while the near plane plays
+    ECHO2,            ///< the second delay, in series after the first
+    ECHO2_TIME,       ///< its left side
+    ECHO2_TIME_R,     ///< its right side
+    ECHO2_FEEDBACK,   ///< how long its echoes go on
+    ECHO2_DAMP,       ///< how much darker each comes back
+    ECHO2_TO_FAR,     ///< how much recedes into the far plane
+    HAAS,             ///< the Haas band: the near plane's middle spread by a few milliseconds between the ears
+    HAAS_TIME,        ///< its delay
+    HALL_MODE,        ///< the hall's kind (HallModeNames)
+    HALL_PREDELAY,    ///< the gap before the hall answers
+    HALL_TAIL_CUT,    ///< the hall's tail above this is damped away
+    FAR_WIDTH,        ///< the far plane's width (narrower: it reads as distance)
+    FAR_ROTATE,       ///< the far plane slowly turning, left into right
+    ENVELOP,          ///< the far plane's side lifted under 500 Hz: the sense of being inside the room
+    FAR_MID_LOWCUT,   ///< the far plane's middle under this belongs to the near plane and the floor
+    FAR_COMOD,        ///< the far plane breathing to one random envelope (the near plane heard through it)
+    ROOM,             ///< the convolution room's level (Noctuary's impulses)
+    ROOM_IMPULSE,     ///< which room (RoomNames)
+    ROOM_PREDELAY,    ///< its gap
+    ROOM_TONE,        ///< its tail above this is cut
+    ROOM_TO_FAR,      ///< how much of the room goes on into the hall
+    FB_BUS,           ///< the feedback loop: the mix back into the near plane, through everything again
+    FB_TONE,          ///< a low pass in the loop
+    FB_DRIVE,         ///< the loop's saturation
+    FB_TAPE,          ///< tape in the loop: wow, flutter and a noise floor that rises with the level
+    PATINA,           ///< the master's age: tape wow, lost highs, a noise floor
+    PATINA_WOW,       ///< its wow
+    PATINA_HISS,      ///< its hiss
+    PATINA_AGE,       ///< its lost highs
+    SUB_CEILING,      ///< the floor's own ceiling, dBFS at the output
+
+    // The rest of the family's modulation (13.11.2026): four more LFOs, envelopes and macros; Lenia, the reservoir and
+    // Risset's pulse (Modulation.h)
+    LFO5_SHAPE,     ///< LFO 5's shape
+    LFO5_RATE,      ///< its rate
+    LFO6_SHAPE,     ///< LFO 6's shape
+    LFO6_RATE,      ///< its rate
+    LFO7_SHAPE,     ///< LFO 7's shape
+    LFO7_RATE,      ///< its rate
+    LFO8_SHAPE,     ///< LFO 8's shape
+    LFO8_RATE,      ///< its rate
+    ENV3_SHAPE,     ///< envelope 3's shape
+    ENV3_RATE,      ///< its speed
+    ENV4_SHAPE,     ///< envelope 4's shape
+    ENV4_RATE,      ///< its speed
+    ENV5_SHAPE,     ///< envelope 5's shape
+    ENV5_RATE,      ///< its speed
+    ENV6_SHAPE,     ///< envelope 6's shape
+    ENV6_RATE,      ///< its speed
+    MACRO5,         ///< macro 5
+    MACRO6,         ///< macro 6
+    MACRO7,         ///< macro 7
+    MACRO8,         ///< macro 8
+    LENIA_RATE,     ///< Lenia fields a second
+    LENIA_GROWTH,   ///< Lenia's growth centre
+    RES_CHAOS,      ///< the reservoir's spectral radius (under 1 it forgets, about 1 it rings, over it runs on)
+    RES_MEMORY,     ///< how long it remembers, seconds
+    RES_INPUT,      ///< how hard the music drives it
+    RISSET_RATE,    ///< Risset's middle pulse
+    RISSET_TIME,    ///< seconds an octave of tempo takes
+    RISSET_WAY,     ///< slower for ever, or quicker (RissetWayNames)
 
     COUNT   ///< the number of parameters
 };
@@ -232,5 +307,10 @@ constexpr int NumScaleChoices = 13;   ///< entries of ScaleNames: eleven tables,
 constexpr int UserScaleIndex = 11;    ///< the Scala slot, the first choice that is not a table (Tuning.cpp checks it)
 extern const char *const ScaleNames[NumScaleChoices];   ///< "12-TET", "JI Major (Ptolemy)", ... (as in Noctuary)
 extern const char *const RootNames[12];                 ///< "C", "C#", ... "B"
+constexpr int            NumHallModes = 4;              ///< entries of HallModeNames
+extern const char *const HallModeNames[NumHallModes];   ///< "Classic", "Scattering", "Colourless", "Rotating"
+constexpr int            NumRooms = 14;                 ///< entries of RoomNames and RoomFiles
+extern const char *const RoomNames[NumRooms];           ///< "Chamber", "Chamber 2", "Hall", ... for the menu
+extern const char *const RoomFiles[NumRooms];           ///< their impulses in Noctuary's Impulses folder
 
 }   // namespace granular

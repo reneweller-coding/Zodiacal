@@ -13,12 +13,15 @@
  * it may be chosen; its length, window, place and distance --, lets the GPU choose and render (Grains.h), sends the
  * far grains through the hall, adds the echo and the master.
  *
- * The mix (12.11.2026, after Noctuary's and Empyrean's): the near plane gets a small reverb, the early reflections of
- * a room and the long loop; the far plane's lows stand dry beside the hall (Far Low Cut), the rest is diffused, goes
- * into the hall and steps aside for the near plane (Unmask). Under all of it the floor: the ground voice -- long,
- * slow grains on the root in the octave from C2, on a bus of its own -- and a sine an octave under it, both set by
- * FloorMatch to the bass and sub shares of Ultimae's and Polymorph's masters. Then bass mono and width, the image,
- * the tonal balance, the master and the ceiling.
+ * The mix (12./13.11.2026, Noctuary's chain): the feedback loop's return and the blur on the near plane, the
+ * ensemble, two delays in series (their echoes partly receding into the far plane), the long loop, a small reverb,
+ * the early reflections of a room; the far plane's lows stand dry beside the hall (Far Low Cut), the rest goes into
+ * the convolution room (Noctuary's impulses) and, diffused and saturated a little by the air, into the hall; the hall
+ * turns, steps aside for the near plane (Unmask), envelops, breathes, loses its middle's lows and narrows; the Haas
+ * band spreads the near plane. The mix goes round the feedback loop. Under all of it the floor: the ground voice --
+ * long, slow grains on the root in the octave from C2, on a bus of its own -- and a sine an octave under it, both set
+ * by FloorMatch to the bass and sub shares of Robert Rich's masters, under a ceiling of their own. Then bass mono and
+ * width, the image, the tonal balance, the patina, the master, the soft clip and the ceiling.
  *
  * The corpus is loaded by a thread of its own when the palette changes and goes up into the generation no grain
  * reads; the voices move to it at the next grain. Offline, a block waits for a load that is under way, so a bounce
@@ -31,7 +34,9 @@
 #pragma once
 
 #include "granular/Balance.h"
+#include "granular/Blur.h"
 #include "granular/ClusterBrain.h"
+#include "granular/Convolution.h"
 #include "granular/Corpus.h"
 #include "granular/Dsp.h"
 #include "granular/Effects.h"
@@ -40,6 +45,7 @@
 #include "granular/Limiter.h"
 #include "granular/Modulation.h"
 #include "granular/Morph.h"
+#include "granular/Oversample.h"
 #include "granular/Params.h"
 #include "granular/Rate.h"
 #include "granular/Tuning.h"
@@ -73,6 +79,7 @@ struct EngineConfig
     int           m_maxRequests = 2048;               ///< births per block at most
     size_t        m_corpusBytes = 768u << 20;         ///< bytes of audio a palette may take on the card
     int           m_loaderThreads = 4;                ///< clips decoded at once
+    double        m_sunClock = 0.0;                   ///< the night's clock at the start, seconds since 1970 (0: now)
     float         m_lookaheadMs = 10.0f;              ///< how far beyond two host blocks the worker renders ahead
     bool          m_realtimeGpuClass = true;          ///< raise the GPU scheduling class to REALTIME
     bool          m_ceiling = true;                   ///< the true-peak limiter (off only to measure levels)
@@ -361,6 +368,8 @@ private:
     void stopVoice( int note, int source );
     void refreshTuning();
     void requestCorpus();
+    void requestRoom( float level );
+    void loadRoom( int index, const std::string &library );
     void scheduleVoice( int index, Voice &v, int n, double dt, bool ground = false );
     void updateGround( double dt );
     void renderSub( int n );
@@ -476,6 +485,9 @@ private:
     bool                           m_external = false;         ///< useCorpus() replaced the palette
     std::atomic<bool>              m_loadFailed{ false };      ///< the last load had nothing
     std::atomic<bool>              m_loaderWaits{ false };     ///< the loader waits for grains of the old corpus to end
+    int                               m_wantRoom = -1;    ///< the room's impulse asked for, -1 none (under m_loadMutex)
+    int                               m_readyRoom = -1;   ///< the one loaded (under m_loadMutex)
+    std::mutex                        m_roomMutex;        ///< prepare() and the loader's setImpulse, one at a time
 
     // modulation
     Modulators                                    m_mods;                 ///< the sources
@@ -504,6 +516,24 @@ private:
     float                                         m_heardDb = -120.0f;    ///< the last block's level
     float                                         m_heardBright = 0.0f;   ///< and its share above 2 kHz
     float                                         m_heardLp = 0.0f;       ///< the brightness split's low pass
+    float              m_heardFar = 0.5f;        ///< the far plane's share of the grains' power, the last block
+    float              m_heardCentroid = 0.0f;   ///< the energy's centre heard, 0 .. 1
+    float              m_heardFlux = 0.0f;       ///< the change heard, 0 .. 1
+    std::vector<float> m_specRing;               ///< the output's last SpecN samples (mono), for the two above
+    int                m_specPos = 0;            ///< where the ring is written
+    std::vector<float> m_specPrev;               ///< the last frame's magnitudes
+    std::vector<float> m_specRe;                 ///< a frame's real parts
+    std::vector<float> m_specIm;                 ///< and imaginary
+    RealFft            m_specFft{ 1024 };        ///< their transform
+    float              m_roughness = 0.0f;       ///< the chord's roughness, 0 .. 1
+    int                m_roughTick = 0;          ///< blocks until it is found again
+    float              m_randomNote = 0.0f;      ///< the last note's draw, -1 .. 1
+    bool               m_dropFell = false;       ///< a drop fell in this block
+    double             m_sunTime = 0.0;          ///< the night's clock, seconds since 1970 (UTC)
+    double             m_latitude = 45.0;        ///< where the instrument is, degrees north
+    double             m_longitude = 0.0;        ///< and east
+    float              m_night = 0.0f;           ///< the night there, 0 .. 1
+    int                m_nightTick = 0;          ///< blocks until the sun is looked at again
     std::array<std::atomic<float>, NumParams>     m_played;               ///< every parameter as played, normalised
     std::array<std::atomic<float>, NumModSources> m_sourceView;           ///< every source, for the panel
 
@@ -541,10 +571,50 @@ private:
     ImageMatch         m_image;                ///< the width per band
     BalanceMatch       m_balance;              ///< the tonal balance
     TruePeakLimiter    m_limiter;              ///< the ceiling
-    std::vector<float> m_fx[12];               ///< near L R, far L R, echo L R, dry near L R, far low L R, loop L R
+    std::vector<float> m_fx[12];    ///< near L R, far L R, wet L R, dry near L R, far low L R, all grains L R
+    std::vector<float> m_fx2[10];   ///< blur L R, room in L R, room out L R, feedback in L R, hall L R
     float              m_prevLoopMix = 0.0f;   ///< the long loop's mix of the last block
     float              m_master = 1.0f;        ///< the master gain, glided
     float              m_dc[4] = {};           ///< the output's DC blocker: last in and out, left and right
+
+    // the rest of Noctuary's chain (13.11.2026)
+    Nebula             m_blur;                  ///< the near plane's spectral smear
+    float              m_blurMix = 0.0f;        ///< its mix at the last block's end
+    Ensemble           m_ensemble;              ///< the near plane's chorus
+    StereoDelay        m_echo2;                 ///< the second delay, in series
+    float              m_prevEcho[4] = {};      ///< the delays' mix and to-far at the last block's end
+    HaasBand           m_haas;                  ///< the near plane's Haas band
+    Oversampler4       m_airOs[2];              ///< the air's saturation ahead of the hall, four times the rate
+    bool               m_airOn = false;         ///< it ran the last block
+    Rng                m_auxRng;                ///< the drifts' dice (the grains' stay untouched)
+    Drifter            m_rotDrift;              ///< the far plane's turning
+    Drifter            m_comodDrift;            ///< its breathing
+    Drifter            m_tapeWow;               ///< the feedback tape's wow
+    Svf                m_envBell;               ///< Envelop's bell on the far side
+    Svf                m_farMidHp[2];           ///< Mid Low Cut's high pass on the far middle (one used, one spare)
+    Convolver          m_room;                  ///< the convolution room
+    Unmask             m_roomUnmask;            ///< the room stepping aside for the near plane
+    std::vector<float> m_roomDelay[2];          ///< its pre-delay ring, left and right
+    int                m_roomDelayMask = 0;     ///< ring length - 1
+    int                m_roomDelayW = 0;        ///< where the ring is written
+    float              m_roomLevelCur = 0.0f;   ///< its level, glided
+    long               m_roomTailLeft = 0;      ///< samples its tail still sounds after the level went to 0
+    float              m_roomLp[2] = {};        ///< its tail cut, left and right
+    float              m_roomHp[4] = {};        ///< its low cut (two one-poles), left and right
+    std::vector<float> m_fbRing[2];             ///< the feedback loop's ring, left and right
+    int                m_fbMask = 0;            ///< ring length - 1
+    int                m_fbW = 0;               ///< where the ring is written
+    float              m_fbLp[2] = {};          ///< the loop's tone, left and right
+    float              m_fbHp[4] = {};          ///< its DC blocker: last in and out, left and right
+    float              m_fbEnv = 0.0f;          ///< the mix's level, followed (the loop's throttle)
+    float              m_fbReg = 1.0f;          ///< the throttle at the last block's end
+    double             m_fbFlutter = 0.0;       ///< the tape's flutter phase
+    bool               m_fbWas = false;         ///< the loop ran the last block
+    Oversampler4       m_fbOs[2];               ///< the loop's saturation, four times the rate
+    Patina             m_patina;                ///< the master's age
+    float              m_patinaDc[4] = {};      ///< the DC blocker ahead of it
+    float              m_floorPeak = 0.0f;      ///< the floor's ceiling: its peak, held
+    float              m_floorLim = 1.0f;       ///< and its gain
 
     // the panel's grains
     mutable std::mutex     m_dotMutex;         ///< guards m_dots

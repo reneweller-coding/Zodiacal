@@ -151,6 +151,72 @@ ARCHETYPES = [
                   drops=(0, 1), calm=0.9, bright=(0.25, 0.45))),
 ]
 
+def space(v, word, s):
+    """The rest of Noctuary's mix (13.11.2026), drawn as often and as far as Noctuary's 14,336 presets use it (their
+    quartiles); the blur more often than there -- grains are what it smooths -- and most of all on the dense clouds."""
+    v.update(echo_time_r=v["echo_time"] * s.uniform(1.15, 1.5), echo_cross=s.uniform(0.25, 0.55),
+             echo_damp=s.uniform(0.5, 0.72), echo_to_far=s.uniform(0.3, 0.58), ens_mix=s.uniform(0.29, 0.51),
+             ens_depth=s.uniform(0.32, 0.57), ens_rate=draw(s, (0.05, 0.25)), hall_mode=s.choice([0, 1, 2, 2, 3]),
+             hall_predelay=s.uniform(20, 110), hall_tail_cut=draw(s, (2200, 4500)), far_mid_lowcut=s.uniform(220, 350))
+    if s.random() < (0.75 if word in DENSE else 0.45):
+        v.update(blur=s.uniform(0.25, 0.5), blur_smear=s.uniform(0.45, 0.75))
+    if s.random() < 0.3:
+        t2 = s.uniform(0.8, 2.1)
+        v.update(echo2=s.uniform(0.15, 0.28), echo2_time=t2, echo2_time_r=t2 * s.uniform(1.2, 1.5),
+                 echo2_feedback=s.uniform(0.4, 0.64), echo2_damp=s.uniform(0.52, 0.77), echo2_to_far=s.uniform(0.35, 0.65))
+    if s.random() < 0.35:
+        v["echo_duck"] = s.uniform(0.39, 0.66)
+    if s.random() < 0.25:
+        v.update(haas=s.uniform(0.24, 0.42), haas_time=s.uniform(13, 19))
+    if s.random() < 0.3:
+        v["envelop"] = s.uniform(0.4, 0.74)
+    if s.random() < 0.3:
+        v["far_width"] = s.uniform(0.49, 0.7)
+    if s.random() < 0.45:
+        v["far_rotate"] = s.uniform(0.37, 0.65)
+    if s.random() < 0.2:
+        v["far_comod"] = s.uniform(0.3, 0.55)
+    if s.random() < 0.5:
+        v.update(room=s.uniform(0.27, 0.49), room_impulse=s.randrange(14), room_predelay=s.uniform(8, 40),
+                 room_tone=draw(s, (3000, 7000)), room_to_far=s.uniform(0.1, 0.3))
+    if s.random() < 0.2:
+        v.update(fb_bus=s.uniform(0.08, 0.15), fb_tone=draw(s, (760, 2200)), fb_drive=s.uniform(0.49, 0.77))
+        if s.random() < 0.6:
+            v["fb_tape"] = s.uniform(0.38, 0.67)
+    if s.random() < 0.25:
+        v.update(patina=s.uniform(0.2, 0.41), patina_wow=s.uniform(0.23, 0.47), patina_hiss=s.uniform(0.07, 0.16),
+                 patina_age=s.uniform(0.25, 0.55))
+
+
+def mood_space(v, m, r):
+    """What a mood does to the rest of the mix (13.11.2026), after mood() and with dice of its own."""
+    if m == 1:   # Deep: a cave or a cathedral under it, enveloping
+        v.update(room=max(v.get("room", 0.0), r.uniform(0.3, 0.5)), room_impulse=r.choice([4, 5, 6, 7]))
+        v["envelop"] = max(v.get("envelop", 0.0), r.uniform(0.4, 0.7))
+    elif m == 2:   # Far: a later hall, a narrower background, the room into it
+        v["hall_predelay"] = min(500.0, v["hall_predelay"] + r.uniform(30, 80))
+        v["far_width"] = r.uniform(0.5, 0.7)
+        v["room_to_far"] = r.uniform(0.25, 0.45)
+    elif m == 3:   # Slow: smeared, slower chorus
+        v.update(blur=max(v.get("blur", 0.0), r.uniform(0.4, 0.6)), blur_smear=r.uniform(0.7, 0.85))
+        v["ens_rate"] = max(0.02, v["ens_rate"] * 0.5)
+    elif m == 4:   # Bright: an open tail, no age
+        v["hall_tail_cut"] = r.uniform(5000, 8000)
+        v["room_tone"] = max(v.get("room_tone", 5000.0), r.uniform(6000, 9000))
+        v["patina"] = 0.0
+    elif m == 5:   # Looping: a second delay and the feedback loop with its tape
+        v.update(echo2=r.uniform(0.2, 0.3), echo2_time=r.uniform(1.2, 2.4), echo2_feedback=r.uniform(0.5, 0.68))
+        v["echo2_time_r"] = v["echo2_time"] * r.uniform(1.2, 1.5)
+        v.update(fb_bus=r.uniform(0.1, 0.16), fb_tone=r.uniform(900, 1800), fb_tape=r.uniform(0.4, 0.65))
+        v["echo_feedback"] = min(0.8, v["echo_feedback"] + 0.1)
+    elif m == 6:   # Night: dark, aged, smeared
+        v.update(patina=r.uniform(0.2, 0.4), hall_tail_cut=r.uniform(1800, 2600))
+        v.update(blur=max(v.get("blur", 0.0), r.uniform(0.35, 0.55)), blur_smear=max(v.get("blur_smear", 0.6), 0.65))
+    elif m == 7:   # Wide: Haas, envelopment, a turning, wider background
+        v.update(haas=r.uniform(0.3, 0.45), haas_time=r.uniform(13, 20), envelop=r.uniform(0.5, 0.8),
+                 far_rotate=r.uniform(0.4, 0.7), far_width=r.uniform(1.2, 1.4))
+
+
 # the moods: a word before the name, and what they change (drawn by their own dice, after the archetype)
 MOODS = ["", "Deep", "Far", "Slow", "Bright", "Looping", "Night", "Wide"]
 MOOD_TITLES = ["As It Is", "Deep", "Far", "Slow", "Bright", "Looping", "Night", "Wide"]
@@ -255,8 +321,8 @@ def preset(group, gi, arch, ai, mi=0):
         consonance=r.uniform(0.6, 0.85), wander=r.uniform(0.2, 0.45),
         scale=r.choice(SCALES), root=r.randrange(12),
         distance=r.uniform(0.3, 0.55), hall_size=r.uniform(1.2, 2.2), hall_decay=r.uniform(5, 12),
-        hall_damp=r.uniform(0.3, 0.6), hall_send=r.uniform(0.1, 0.3), echo=r.uniform(0.0, 0.25),
-        echo_time=r.uniform(0.3, 0.9), echo_feedback=r.uniform(0.35, 0.6), master=0.0)
+        hall_damp=r.uniform(0.3, 0.6), hall_send=r.uniform(0.1, 0.3), echo=r.uniform(0.12, 0.28),
+        echo_time=r.uniform(0.5, 1.6), echo_feedback=r.uniform(0.4, 0.62), master=0.0)
     if field:   # recordings: little transposition, the noise they are
         v.update(harmony=r.uniform(0.25, 0.5), shift=r.choice([0, 1, 2, 3]), register=0.0,
                  noise=r.uniform(0.45, 0.75), octaves=0.0, detune=r.uniform(0, 5))
@@ -272,6 +338,7 @@ def preset(group, gi, arch, ai, mi=0):
         v["loop_mix"] = m.uniform(0.15, 0.35)
     if word == "Deep":
         v["ground_length"] = m.uniform(2.0, 3.5)
+    space(v, word, rng_for("space/" + gname + "/" + base))
     for k, x in values.items():
         v[k] = draw(r, x)
     if field and word in ("Choir", "Mosaic", "Canticle"):
@@ -300,36 +367,52 @@ def preset(group, gi, arch, ai, mi=0):
              lfo4_rate=draw(r, (0.008, 0.04)), env1_shape=r.choice([0, 2, 4, 5]), env1_rate=r.uniform(0.05, 0.25),
              env2_shape=r.choice([0, 1, 3]), env2_rate=r.uniform(0.1, 0.5), macro1=0.0, macro2=0.0, macro3=0.0,
              macro4=0.0, chaos_period=r.uniform(60, 300), coupling=r.uniform(0.1, 0.6), chord_fade=r.uniform(4, 15))
+    f = rng_for("fields/" + gname + "/" + base)
+    v.update(lfo5_shape=f.choice([0, 1, 5]), lfo5_rate=draw(f, (0.003, 0.015)), lfo6_shape=f.choice([1, 5, 6]),
+             lfo6_rate=draw(f, (0.006, 0.03)), lfo7_shape=5, lfo7_rate=draw(f, (0.015, 0.08)), lfo8_shape=f.choice([0, 6]),
+             lfo8_rate=draw(f, (0.002, 0.01)), env3_shape=f.choice([0, 2, 4]), env3_rate=f.uniform(0.03, 0.15),
+             env4_shape=f.choice([1, 3, 5]), env4_rate=f.uniform(0.05, 0.3), env5_shape=f.choice([0, 4, 6]),
+             env5_rate=f.uniform(0.02, 0.1), env6_shape=f.choice([2, 5, 7]), env6_rate=f.uniform(0.02, 0.08),
+             lenia_rate=draw(f, (1.0, 8.0)), lenia_growth=f.uniform(0.13, 0.17), reservoir_chaos=f.uniform(0.9, 1.05),
+             reservoir_memory=draw(f, (2.0, 12.0)), reservoir_input=f.uniform(0.5, 1.0),
+             risset_rate=draw(f, (0.25, 1.0)), risset_time=draw(f, (40.0, 160.0)), risset_way=0 if f.random() < 0.8 else 1)
     for k in ("loop_mix", "loop_feedback"):   # the Loom's own loop (drawn above with the archetype)
         if k in values:
             v[k] = draw(rng_for("loop/" + gname + "/" + base), values[k])
     if mi:
         mood(v, mi, rng_for("mood/" + gname + "/" + name))
+        mood_space(v, mi, rng_for("moodspace/" + gname + "/" + name))
     return name, gname + "/" + MOOD_TITLES[mi], v, field
 
 
 # The matrix's pool: target -> (depth range on the normalised axis, the sources that suit it). Density's axis is
 # steep (skew 0.18: +0.03 is about twice the grains), hence its small depths.
 MOTION = {
-    "bright": ((0.10, 0.25), ["lfo1", "lfo2", "random", "lorenz_x", "kura1", "env1"]),
-    "noise": ((0.08, 0.20), ["lfo2", "rossler_x", "random", "kura2", "lorenz_y"]),
-    "density": ((0.02, 0.05), ["lfo3", "env1", "kura3", "rossler_z", "random", "env2"]),
-    "length": ((0.06, 0.15), ["lfo4", "kura4", "env2", "lorenz_z", "random"]),
-    "coherence": ((0.15, 0.35), ["rossler_x", "lfo1", "kura1", "random"]),
-    "scan": ((0.05, 0.15), ["kura2", "lfo3", "lorenz_x"]),
-    "spray": ((0.10, 0.25), ["lfo3", "kura3", "env1"]),
-    "swarm": ((0.15, 0.35), ["kura4", "lfo2", "env2", "lorenz_y"]),
-    "width": ((0.10, 0.25), ["lfo4", "kura1", "random"]),
-    "distance": ((0.10, 0.25), ["lfo2", "rossler_z", "env1", "kura2"]),
-    "detune": ((0.10, 0.20), ["lfo3", "lorenz_z", "random"]),
-    "shape": ((0.10, 0.30), ["lfo4", "kura3", "env2"]),
-    "chord": ((0.10, 0.25), ["lfo1", "kura4", "random"]),
-    "variety": ((0.10, 0.20), ["lfo2", "rossler_y", "random"]),
-    "octaves": ((0.10, 0.20), ["lfo4", "kura2", "env1"]),
-    "hall_send": ((0.10, 0.20), ["lfo1", "loudness", "env2"]),
-    "echo": ((0.10, 0.20), ["lfo3", "kura1", "heard_bright"]),
-    "resonance": ((0.10, 0.30), ["lfo2", "rossler_x", "kura3", "env1"]),
-    "ring": ((0.10, 0.20), ["lfo4", "random", "kura4"]),
+    "bright": ((0.10, 0.25), ["lfo1", "lfo2", "random", "lorenz_x", "kura1", "env1", "lenia1", "reservoir1", "centroid"]),
+    "noise": ((0.08, 0.20), ["lfo2", "rossler_x", "random", "kura2", "lorenz_y", "lenia2", "reservoir2", "flux"]),
+    "density": ((0.02, 0.05), ["lfo3", "env1", "kura3", "rossler_z", "random", "env2", "risset", "reservoir3", "env4"]),
+    "length": ((0.06, 0.15), ["lfo4", "kura4", "env2", "lorenz_z", "random", "lfo6", "lenia3"]),
+    "coherence": ((0.15, 0.35), ["rossler_x", "lfo1", "kura1", "random", "reservoir4", "lfo5"]),
+    "scan": ((0.05, 0.15), ["kura2", "lfo3", "lorenz_x", "lfo7"]),
+    "spray": ((0.10, 0.25), ["lfo3", "kura3", "env1", "beat", "flux"]),
+    "swarm": ((0.15, 0.35), ["kura4", "lfo2", "env2", "lorenz_y", "lenia4", "env3"]),
+    "width": ((0.10, 0.25), ["lfo4", "kura1", "random", "lfo8", "distance"]),
+    "distance": ((0.10, 0.25), ["lfo2", "rossler_z", "env1", "kura2", "lfo5", "env5"]),
+    "detune": ((0.10, 0.20), ["lfo3", "lorenz_z", "random", "beat", "roughness"]),
+    "shape": ((0.10, 0.30), ["lfo4", "kura3", "env2", "lfo6"]),
+    "chord": ((0.10, 0.25), ["lfo1", "kura4", "random", "lenia2", "random_note"]),
+    "variety": ((0.10, 0.20), ["lfo2", "rossler_y", "random", "reservoir1", "voice_env"]),
+    "octaves": ((0.10, 0.20), ["lfo4", "kura2", "env1", "lfo8", "env6"]),
+    "hall_send": ((0.10, 0.20), ["lfo1", "loudness", "env2", "lenia3", "lfo7"]),
+    "echo": ((0.10, 0.20), ["lfo3", "kura1", "heard_bright", "drop", "reservoir2"]),
+    "resonance": ((0.10, 0.30), ["lfo2", "rossler_x", "kura3", "env1", "roughness", "lenia4"]),
+    "ring": ((0.10, 0.20), ["lfo4", "random", "kura4", "lfo6"]),
+    # the mix moves too (13.11.2026): the blur, the room, the hall's tail, the envelopment, the ensemble
+    "blur": ((0.10, 0.25), ["lfo5", "reservoir3", "env3", "lenia1", "flux"]),
+    "room": ((0.08, 0.20), ["lfo6", "lenia2", "env5", "kura2"]),
+    "hall_tail_cut": ((0.06, 0.15), ["lfo7", "reservoir4", "centroid", "lenia3"]),
+    "envelop": ((0.10, 0.25), ["lfo8", "kura3", "env4"]),
+    "ens_depth": ((0.10, 0.25), ["lfo5", "risset", "lenia4", "beat"]),
 }
 # 12.11.2026: the user heard the dense textures (Dust, Haze, Choir) as still too static; every depth up by a third
 MOTION = {t: ((lo * 1.3, hi * 1.3), s) for t, ((lo, hi), s) in MOTION.items()}
@@ -340,7 +423,7 @@ DENSE_ROWS = [("lfo3", "bright", (0.25, 0.35)), ("kura2", "distance", (0.2, 0.35
 FIRST = ["bright", "density"]
 # for the hands: the macros and the wheel (still at 0, nothing moves until they are turned)
 HANDS = ["macro1>density:0.05", "macro2>bright:0.3", "macro3>resonance:0.6", "macro4>coherence:0.6",
-         "wheel>spray:0.3"]
+         "macro5>blur:0.6", "macro6>room:0.5", "macro7>echo:0.5", "macro8>fb_bus:0.25", "wheel>spray:0.3"]
 
 
 def mod_text(name, gname, word, field, v):
@@ -354,7 +437,7 @@ def mod_text(name, gname, word, field, v):
     if v.get("resonance", 0.0) <= 0.0:
         pool = [t for t in pool if t not in ("resonance", "ring")]
     r.shuffle(pool)
-    targets += [t for t in pool if t not in targets][:r.randint(4, 6)]
+    targets += [t for t in pool if t not in targets][:r.randint(7, 11)]
     rows = []
     for t in targets:
         (lo, hi), sources = MOTION[t]
@@ -370,7 +453,7 @@ def mod_text(name, gname, word, field, v):
             rows.append("%s>%s:%.3g" % (src, t, r.uniform(lo, hi) * (1 if t == "master" else r.choice([-1, 1]))))
     rows.append("chord>drops:%.3g" % r.uniform(0.2, 0.45))
     rows += HANDS
-    return ";".join(rows[:16])
+    return ";".join(rows[:32])
 
 
 def param_defaults():

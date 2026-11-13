@@ -168,8 +168,47 @@ Presets".
 - pluginval: a switch the host had set to 0.9 kept that value through a state (JUCE stores it raw; the state's "on"
   made no change); setStateInformation now tells the host every value again, on its parameter's grid.
 
+## Phase 5 (13.11.2026, 0.5.0): Robert Rich's masters, Noctuary's whole chain, the family's modulation
+
+The user on hoerprobe3: not Polymorph and Ultimae as the references but Robert Rich's recordings, organic ambient;
+many of Empyrean's and Noctuary's effects still missing, the delays and the mixing and mastering units -- the renders
+"zerfranst und wenig organisch". Then: are all of their modulations in? They were not.
+
+- **The aims**: Balance and Image to Robert Rich's 228 recordings (Family/tools/mix_audit.py --balance-ranges /
+  --image-ranges robertrich): warm and dark, the low middle the loudest band (-3.7 dB of the whole), bass -7.5, sub
+  -13.1, air -36; wide in every band. FloorMatch aims at -10.6 / -16 dB (its meters read a tonal floor at half its
+  power, so it ends round his medians). Cloud Bowl: bass -4.4 -> -7.7 dB, low middle -4.9 -> -3.1.
+- **Noctuary's chain** (Engine::mixDown): the feedback loop's return (Noctuary's, with tape), the Blur (the Nebula on
+  the near plane: the grains' attacks wiped into texture), the ensemble, two delays in series (Noctuary's StereoDelay:
+  left and right times, cross, damping, duck; their echoes on the near plane and partly into the far -- the old echo
+  heard all the grains and stood beside everything), the long loop, the near reverb, the early reflections; the far
+  plane's lows dry; the Room (Noctuary's partitioned convolution on fourteen of his impulses: chambers, halls,
+  cathedrals, caverns, plates, a bunker, the Aula Carolina; its own pre-delay, tail cut, to-far and unmask); the air's
+  saturation ahead of the hall (four times the rate); the hall's mode, pre-delay and tail cut (it stood at 9 kHz,
+  Noctuary's presets at 2.9); rotate, unmask, Envelop, comodulation, Mid Low Cut, far width; the Haas band; the floor
+  under its own ceiling; the Patina; the soft clip before the limiter (with the ceiling only, so a measure reads the
+  level as played).
+- **The bank** draws them as often and as far as Noctuary's 14,336 presets use them (their quartiles): the ensemble and
+  the delay always, the room in half, the blur in 45 % (75 % of the dense clouds), Rotate 45 %, Envelop and Width 30 %,
+  the second delay 30 %, feedback 20 %, patina 25 %. The moods take their share: Deep a cave or a cathedral, Far a
+  later hall and a narrower background, Slow the blur, Bright an open tail, Looping the second delay and the tape loop,
+  Night the patina and a dark tail, Wide Haas, Envelop and Rotate.
+- Texture against Robert Rich's 77 measured recordings (Family/tools/texture.py): Cloud Bowl's events a minute 29.5 ->
+  17 (his median 12.8), its loudness range 13.2 -> 7.9 LU (his 4.5 .. 7.4); Rain River 4.6 LU and every band inside.
+- **Modulation** (Modulation.h): eight LFOs, six envelopes, eight macros; Random per Note; Lenia (Noctuary's field
+  read at four places); the reservoir (Empyrean's echo state network, 256 neurons on the CPU, driven by what is heard
+  and played); the Beat of the two lowest voices; Risset's pulse that slows for ever; the real Night where the
+  instrument is (Empyrean's Sun.h, the time zone's city); Voice Env, the Drop's flash; and heard: Distance (the far
+  plane's share), Centroid and Flux (a 1024-point transform of the output), Roughness (Sethares over the voices'
+  harmonics). Thirty-two rows; the bank's matrices draw seven to eleven moving targets from the whole pool, the mix's
+  knobs among them (blur, room, the hall's tail, envelop, the ensemble's depth), and macros 5 - 8 on blur, room, delay
+  and feedback. The Matrix page takes the picture's place; the LFOs and the other sources have pages of their own.
+- Not taken: Empyrean's Merger (its own gravitational-wave sound) and Lightning (its thunder; the Drop's flash stands
+  in for it); Noctuary's Section and Layer (its score), the breakpoint editor of its envelopes, MPE slide.
+
 ## Open
 
+- Listening (the user): hoerprobe4 (work/renders/hoerprobe4, the 15 of hoerprobe3, levelled to -16.8 LUFS).
 - Listening (the user): the archetypes, the palettes, the Drops, the Haze at 100,000 grains a second.
 - The bank's levels as played (zodi_render --measure-bank, then make_presets.py --levels).
 - Next phases to discuss: user presets and the browser (Frame's PresetBrowser),

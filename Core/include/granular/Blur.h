@@ -1,0 +1,192 @@
+/**
+ * @file Blur.h
+ * @brief The Blur (13.11.2026): Noctuary's Nebula on the near plane -- the grains' attacks wiped into texture, so one
+ *        grain flows into the next -- and the Fourier transforms it runs on.
+ *
+ * Copied from Noctuary `Core/include/ambient/Cosmos.h` (Fft, RealFft, Nebula; 13.11.2026); namespace granular.
+ * @author Rene Weller
+ */
+#pragma once
+#include "Dsp.h"
+#include <vector>
+
+namespace granular
+{
+
+/**
+ * @brief A complex radix-2 FFT of a fixed power-of-two size, in place, with its tables built once.
+ *
+ * Stateless after construction, so one instance may be shared by any number of callers and
+ * threads. The forward transform turns by e^-i, the inverse by e^+i and divides by n, so the round
+ * trip returns what went in. For a real signal use RealFft, which does the same for half the work.
+ */
+class Fft
+{
+public:
+    /**
+     * @brief Builds the twiddle and bit-reversal tables for a size.
+     * @param[in] n  the transform length, a power of two (2048 by default)
+     */
+    explicit Fft( int n = 2048 );
+    /**
+     * @brief Transforms in place.
+     * @param[in,out] re       n real parts, replaced by the spectrum's (or the signal's, on the way back)
+     * @param[in,out] im       n imaginary parts, likewise
+     * @param[in]     inverse  false for the forward transform, true for the inverse scaled by 1 / n
+     */
+    void transform( float *re, float *im, bool inverse ) const;
+    /**
+     * @brief The transform length.
+     * @return  n as given to the constructor
+     */
+    int size() const { return m_n; }
+
+private:
+    int                m_n;     ///< the transform length
+    std::vector<float> m_cos,   ///< cos(2 pi k / n), k = 0 .. n/2 - 1
+        m_sin;                  ///< sin(2 pi k / n), the same range
+    std::vector<int> m_rev;     ///< the bit-reversal permutation of 0 .. n - 1
+};
+
+/**
+ * @brief The same spectrum for half the work, when the signal is real -- which in this instrument it
+ *        always is (13.09.2026).
+ *
+ * VTune on the dearest preset of the library put Fft::transform at 2.16
+ * seconds of processor against 0.32 for the next thing on the list, and every one of its callers
+ * had just written a row of zeros into the imaginary half: the Nebula, the shifter, the Memory,
+ * the spectral source. Going back the other way they all build a spectrum that is conjugate
+ * symmetric on purpose, so that direction was paying twice as well.
+ *
+ * The method is the textbook one. N real samples are read as N/2 COMPLEX ones by taking them in
+ * pairs, z[k] = x[2k] + i x[2k+1]; one complex transform of half the length then holds the even
+ * and the odd samples' spectra folded together, and they come apart again with one rotation per
+ * bin: X[k] = (Z[k] + conj(Z[M-k]))/2 - i (Z[k] - conj(Z[M-k]))/2 * e^(-2 pi i k / N). The
+ * inverse undoes exactly that and hands the pairs back.
+ *
+ * `x` may be the same array as `re` -- every write lands on a bin that step has already read --
+ * which is what lets a caller keep the one buffer it had.
+ *
+ * The inverse keeps a scratch half, so an instance is one thread's (Fft itself is stateless and
+ * may be shared; this is not). It is there because the last step of the inverse interleaves two
+ * half-length arrays into one, and that shuffle cannot be done in place by walking it either way:
+ * writing the pair for index k lands on m + (2k - m), which is the imaginary part index 2k - m
+ * still has to read. Measured the hard way -- the round trip came back 1, 5, 3, 7, 5, 7, 7, 8 for
+ * 1 to 8, every odd sample taken from two places further on.
+ */
+class RealFft
+{
+public:
+    /**
+     * @brief Builds the half-length complex transform, the rotation table and the scratch half.
+     * @param[in] n  the real transform length, a power of two (2048 by default)
+     */
+    explicit RealFft( int n = 2048 );
+    /**
+     * @brief The transform length.
+     * @return  n as given to the constructor
+     */
+    int size() const { return m_n; }
+    /**
+     * @brief The forward transform of a real signal.
+     *
+     * x[0 .. n-1] real in; re/im[0 .. n/2] out. The bins above n/2 are filled with the conjugate
+     * mirror as well, so a caller that walks the whole array reads what Fft would have left there.
+     * @param[in]     x   n real samples; may be the same array as re
+     * @param[in,out] re  n floats, receives the real parts of the spectrum
+     * @param[in,out] im  n floats, receives the imaginary parts
+     */
+    void forward( const float *x, float *re, float *im ) const;
+    /**
+     * @brief The inverse transform back to a real signal, using the instance's own scratch half.
+     *
+     * re/im[0 .. n/2] in (whatever is above n/2 is ignored); x[0 .. n-1] real out. The scaling is
+     * Fft's: the round trip returns what went in.
+     * @param[in]     re  the real parts of the spectrum
+     * @param[in]     im  the imaginary parts
+     * @param[in,out] x   n floats, receives the signal; may be the same array as re
+     */
+    void inverse( const float *re, const float *im, float *x ) const { inverse( re, im, x, m_work.data() ); }
+    /**
+     * @brief The inverse transform with the scratch half supplied by the caller.
+     *
+     * The same with the scratch half handed in -- n/2 floats, which may be the `im` array itself,
+     * since every write there lands on a bin the step has read. An instance shared between voices
+     * (the spectral source keeps one per size for all of them) has to take this one: the other
+     * writes into the instance, and a shared instance that writes is a race waiting for the day
+     * somebody renders two voices at once.
+     * @param[in]     re       the real parts of the spectrum
+     * @param[in]     im       the imaginary parts
+     * @param[in,out] x        n floats, receives the signal; may be the same array as re
+     * @param[in,out] scratch  n/2 floats of working space; may be im itself
+     */
+    void inverse( const float *re, const float *im, float *x, float *scratch ) const;
+
+private:
+    int                m_n;              ///< the real transform length
+    Fft                m_half;           ///< the complex transform of n/2 that does the work
+    std::vector<float> m_tc,             ///< cos(2 pi k / n), k = 0 .. n/2
+        m_ts;                            ///< e^(-2 pi i k / n), k = 0 .. n/2 -- its sine
+    mutable std::vector<float> m_work;   ///< n/2, the inverse's imaginary half; sized in the constructor
+};
+
+/**
+ * @brief STFT magnitude smearing with random phases: a Paulstretch-like texture of the input.
+ *
+ * Every Hop samples a Hann frame of N is transformed; each bin's magnitude is smoothed over time
+ * with a coefficient set by Smear, the phases are drawn fresh at random, and the frame is
+ * resynthesised and overlap-added. At Smear 0 the magnitudes follow the input, at 1 the smoother's
+ * time constant is minutes and the spectrum is frozen. Wet only, N samples late.
+ */
+class Nebula
+{
+public:
+    static constexpr int N = 2048,   ///< the frame length and the latency in samples
+        Hop = 512;                   ///< samples between frames: a quarter of the frame
+    /**
+     * @brief Allocates the two channels' buffers, builds the window and seeds the phase generators.
+     * @param[in] sampleRate  the engine's rate (unused: the frame is fixed in samples)
+     * @param[in] seed        seeds the two channels' phase generators
+     */
+    void prepare( double sampleRate, uint64_t seed );
+    /**
+     * @brief The smear, once a block.
+     * @param[in] smear  0 = follows the input, 1 = frozen
+     */
+    void set( float smear );
+    /**
+     * @brief Wet output only (latency N samples).
+     * @param[in]  inL   left input, n samples
+     * @param[in]  inR   right input
+     * @param[out] wetL  receives n samples of the left texture
+     * @param[out] wetR  receives the right
+     * @param[in]  n     samples in the block
+     */
+    void process( const float *inL, const float *inR, float *wetL, float *wetR, int n );
+
+private:
+    /** @brief One channel's rings, spectrum and smoothed magnitudes. */
+    struct Channel
+    {
+        std::vector<float> m_in,   ///< the input ring, N samples
+            m_out,                 ///< the overlap-add output ring, 2 N samples
+            m_mag,                 ///< the smoothed magnitudes, N / 2 + 1 bins
+            m_re,                  ///< the frame and then its spectrum's real parts, N
+            m_im;                  ///< the spectrum's imaginary parts, N
+        int m_inPos = 0,           ///< samples written into `in` so far
+            m_outPos = 0;          ///< samples read out of `out` so far
+        Rng m_rng;                 ///< the channel's own generator for the random phases
+    };
+    /**
+     * @brief One frame of one channel: window, transform, smooth the magnitudes, random phases, back, overlap-add.
+     * @param[in,out] c  the channel
+     */
+    void frame( Channel &c );
+    Channel            m_ch[2];            ///< left and right
+    RealFft            m_fft{ N };         ///< the real transform of N
+    std::vector<float> m_window;           ///< the Hann window, N samples, used on the way in and out
+    int                m_hopCounter = 0;   ///< samples since the last frame; a frame runs when it reaches Hop
+    float              m_alpha = 1.0f;     ///< the magnitude smoother's coefficient, (1 - smear)^2 floored at 2e-4
+};
+
+}   // namespace granular

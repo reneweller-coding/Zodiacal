@@ -46,25 +46,53 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
               { P::AUTO, P::AUTO_MODE, P::AUTO_NOTES, P::AUTO_RATE, P::AUTO_LOW, P::AUTO_HIGH, P::CONSONANCE,
                 P::WANDER } },
             { "Tuning", F::FILTER, { P::SCALE, P::ROOT } },
-            { "Floor", F::ENVELOPE, { P::FLOOR, P::GROUND, P::GROUND_LENGTH, P::SUB, P::SUB_TONE } } } },
+            { "Floor",
+              F::ENVELOPE,
+              { P::FLOOR, P::GROUND, P::GROUND_LENGTH, P::SUB, P::SUB_TONE, P::SUB_CEILING } } } },
         { "Space",
           { { "Distance", F::SPACE, { P::DISTANCE } },
             { "Resonance", F::FILTER, { P::RESONANCE, P::RING } },
-            { "Hall", F::SPACE, { P::HALL_SIZE, P::HALL_DECAY, P::HALL_DAMP, P::HALL_SEND } },
-            { "Echo", F::SPACE, { P::ECHO, P::ECHO_TIME, P::ECHO_FEEDBACK } },
-            { "Near", F::SPACE, { P::NEAR_MIX, P::NEAR_DECAY, P::EARLY } },
-            { "Far", F::SPACE, { P::FAR_LOWCUT, P::DIFFUSE, P::UNMASK } } } },
+            { "Near", F::SPACE, { P::NEAR_MIX, P::NEAR_DECAY, P::EARLY, P::HAAS, P::HAAS_TIME } },
+            { "Hall",
+              F::SPACE,
+              { P::HALL_MODE, P::HALL_SIZE, P::HALL_DECAY, P::HALL_DAMP, P::HALL_TAIL_CUT, P::HALL_PREDELAY,
+                P::HALL_SEND } },
+            { "Far",
+              F::SPACE,
+              { P::FAR_LOWCUT, P::DIFFUSE, P::UNMASK, P::FAR_WIDTH, P::FAR_ROTATE, P::ENVELOP, P::FAR_MID_LOWCUT,
+                P::FAR_COMOD } },
+            { "Room", F::SPACE, { P::ROOM, P::ROOM_IMPULSE, P::ROOM_PREDELAY, P::ROOM_TONE, P::ROOM_TO_FAR } } } },
+        { "Echoes",
+          { { "Blur", F::FILTER, { P::BLUR, P::BLUR_SMEAR } },
+            { "Ensemble", F::MOTION, { P::ENS_MIX, P::ENS_DEPTH, P::ENS_RATE } },
+            { "Delay",
+              F::SPACE,
+              { P::ECHO, P::ECHO_TIME, P::ECHO_TIME_R, P::ECHO_FEEDBACK, P::ECHO_CROSS, P::ECHO_DAMP, P::ECHO_TO_FAR,
+                P::ECHO_DUCK } },
+            { "Delay 2",
+              F::SPACE,
+              { P::ECHO2, P::ECHO2_TIME, P::ECHO2_TIME_R, P::ECHO2_FEEDBACK, P::ECHO2_DAMP, P::ECHO2_TO_FAR } },
+            { "Loop", F::MOTION, { P::LOOP_MIX, P::LOOP_TIME, P::LOOP_FEEDBACK, P::LOOP_TONE, P::LOOP_TO_FAR } } } },
         { "Mix",
-          { { "Loop", F::MOTION, { P::LOOP_MIX, P::LOOP_TIME, P::LOOP_FEEDBACK, P::LOOP_TONE, P::LOOP_TO_FAR } },
+          { { "Feedback", F::MOTION, { P::FB_BUS, P::FB_TONE, P::FB_DRIVE, P::FB_TAPE } },
+            { "Patina", F::FILTER, { P::PATINA, P::PATINA_WOW, P::PATINA_HISS, P::PATINA_AGE } },
             { "Master", F::SPACE, { P::BASS_MONO, P::STEREO_WIDTH, P::IMAGE, P::BALANCE, P::MASTER } } } },
-        { "Modulators",
-          { { "LFOs",
-              F::MOTION,
-              { P::LFO1_SHAPE, P::LFO1_RATE, P::LFO2_SHAPE, P::LFO2_RATE, P::LFO3_SHAPE, P::LFO3_RATE, P::LFO4_SHAPE,
-                P::LFO4_RATE } },
-            { "Envelopes", F::ENVELOPE, { P::ENV1_SHAPE, P::ENV1_RATE, P::ENV2_SHAPE, P::ENV2_RATE } },
-            { "Macros", F::SOURCE, { P::MACRO1, P::MACRO2, P::MACRO3, P::MACRO4 } },
-            { "Chaos", F::MOTION, { P::CHAOS_PERIOD, P::COUPLING, P::CHORD_FADE } } } },
+        { "LFOs",
+          { { "LFO 1 2", F::MOTION, { P::LFO1_SHAPE, P::LFO1_RATE, P::LFO2_SHAPE, P::LFO2_RATE } },
+            { "LFO 3 4", F::MOTION, { P::LFO3_SHAPE, P::LFO3_RATE, P::LFO4_SHAPE, P::LFO4_RATE } },
+            { "Chaos", F::MOTION, { P::CHAOS_PERIOD, P::COUPLING, P::CHORD_FADE } },
+            { "LFO 5 6", F::MOTION, { P::LFO5_SHAPE, P::LFO5_RATE, P::LFO6_SHAPE, P::LFO6_RATE } },
+            { "LFO 7 8", F::MOTION, { P::LFO7_SHAPE, P::LFO7_RATE, P::LFO8_SHAPE, P::LFO8_RATE } } } },
+        { "Sources",
+          { { "Env 1 2", F::ENVELOPE, { P::ENV1_SHAPE, P::ENV1_RATE, P::ENV2_SHAPE, P::ENV2_RATE } },
+            { "Env 3 4", F::ENVELOPE, { P::ENV3_SHAPE, P::ENV3_RATE, P::ENV4_SHAPE, P::ENV4_RATE } },
+            { "Env 5 6", F::ENVELOPE, { P::ENV5_SHAPE, P::ENV5_RATE, P::ENV6_SHAPE, P::ENV6_RATE } },
+            { "Macros",
+              F::SOURCE,
+              { P::MACRO1, P::MACRO2, P::MACRO3, P::MACRO4, P::MACRO5, P::MACRO6, P::MACRO7, P::MACRO8 } },
+            { "Lenia", F::MOTION, { P::LENIA_RATE, P::LENIA_GROWTH } },
+            { "Reservoir", F::MOTION, { P::RES_CHAOS, P::RES_MEMORY, P::RES_INPUT } },
+            { "Risset", F::MOTION, { P::RISSET_RATE, P::RISSET_TIME, P::RISSET_WAY } } } },
     };
 }
 
@@ -394,7 +422,7 @@ void ZodiacalEditor::resized()
     m_keyboard.setKeyWidth( static_cast<float>( m_keyboard.getWidth() ) / 50.0f );
     m_keyboard.setLowestVisibleKey( 24 );
     r.removeFromBottom( 6 );
-    int pageHeight = MatrixView::neededHeight();
+    int pageHeight = 200;
     for ( const auto &p : m_pages )
         if ( const auto *pp = dynamic_cast<const ParamPageView *>( p.get() ) )
             pageHeight = std::max( pageHeight, pp->heightFor( r.getWidth() ) );
@@ -403,7 +431,8 @@ void ZodiacalEditor::resized()
     auto       whole = r;
     auto       page = r.removeFromBottom( pageHeight );
     auto       tabs = big ? whole.removeFromTop( 30 ) : r.removeFromBottom( 30 );
-    for ( auto *t : m_tabs ) t->setBounds( tabs.removeFromLeft( 110 ).reduced( 2, 2 ) );
+    const int  tabW = std::min( 110, tabs.getWidth() / std::max( 1, m_tabs.size() ) );
+    for ( auto *t : m_tabs ) t->setBounds( tabs.removeFromLeft( tabW ).reduced( 2, 2 ) );
     for ( auto &p : m_pages ) p->setBounds( page );
     r.removeFromBottom( 6 );
     m_view.setBounds( r );
@@ -556,5 +585,6 @@ bool ZodiacalEditor::isBigPage( int index ) const
 {
     if ( index < 0 || index >= static_cast<int>( m_pages.size() ) ) return false;
     const juce::Component *p = m_pages[static_cast<size_t>( index )].get();
-    return dynamic_cast<const MapPage *>( p ) != nullptr || dynamic_cast<const JourneyPage *>( p ) != nullptr;
+    return dynamic_cast<const MapPage *>( p ) != nullptr || dynamic_cast<const JourneyPage *>( p ) != nullptr ||
+           dynamic_cast<const MatrixView *>( p ) != nullptr;   // the matrix's 32 rows take the picture's place too
 }
