@@ -273,6 +273,8 @@ by Opus 5.5, one phase per session). Phase 7.0 changes no engine code:
   they are (A), matched to Rich's calm median (B), B with wide lows (C), B with the bass at his upper quartile (D),
   beside five one-minute excerpts of his; all at -16.8 LUFS. The user's verdict decides the bass row and whether the
   width of C is right, before Phase 7.1.
+- The user's verdict (18.11.2026): **D**. The bass row now aims at his upper quartile (-7.0 .. -5.4), the low row and
+  presence over low moved with it; C's width was not answered, the width rows stay at his median.
 
 ## Open
 

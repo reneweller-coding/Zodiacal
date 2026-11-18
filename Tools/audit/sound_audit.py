@@ -89,12 +89,12 @@ BALANCE_NAMES = ('sub', 'bass', 'lowmid', 'mid', 'pres', 'air')
 #: The plan's targets (docs/PLAN_SOUND.md, section 3; recentred on the 159 calm recordings 18.11.2026): key, label, corridor low, high (None open), the limit no preset
 #: may pass ('under' or 'over', value, or None), exempt for noise presets, where it is read ('set' or 'long').
 TARGETS = [
-    ('bass_med', 'bass 56-141 Hz, dB', -9.4, -7.8, ('under', -10.5), False, 'set'),
-    ('low60_250_med', 'low 60-250 Hz, dB', -5.3, -4.1, ('under', -6.5), False, 'set'),
+    ('bass_med', 'bass 56-141 Hz, dB', -7.0, -5.4, ('under', -8.6), False, 'set'),  # the user's D, 18.11.2026
+    ('low60_250_med', 'low 60-250 Hz, dB', -4.2, -2.8, ('under', -5.5), False, 'set'),
     ('sub_med', 'sub under 56 Hz, dB', -24.0, -18.5, ('over', -16.0), False, 'set'),
     ('pres_med', 'presence 1.4-5.7 kHz, dB', -25.0, -22.0, ('over', -19.0), False, 'set'),
     ('pres_p90', 'presence, loud tenth, dB', -18.5, -15.5, ('over', -13.5), False, 'set'),
-    ('pres_over_low_med', 'presence over low, dB', -20.0, -16.5, ('over', -14.5), False, 'set'),
+    ('pres_over_low_med', 'presence over low, dB', -21.0, -17.5, ('over', -15.5), False, 'set'),
     ('pitch_sharp', 'pitch sharpness', 0.25, None, ('under', 0.20), True, 'set'),
     ('pitch_top5', 'energy in 5 pitch classes', 0.60, None, ('under', 0.48), True, 'set'),
     ('grit_pres', 'presence grit', None, 0.26, ('over', 0.32), False, 'set'),

@@ -19,8 +19,8 @@ the targets, section 5 the phases.
   (`zodi_render --preset N --set key=value`), measured with the audit, so the work goes where the numbers say the
   cause is. The causes named in section 2 are read from the code; the probe confirms or re-ranks them.
 - Where the plan says **ASK**, the decision is the user's; do not pick for him.
-- Decided by the user on 18.11.2026 (section 7): the bass aims at **Rich's median**; the five anchors proposed in 5.0
-  stand; in 7.4 **all** presets may change, the first 256 included.
+- Decided by the user on 18.11.2026 (section 7): the bass aims at **Rich's upper quartile** (his first answer was the
+  median; after the ear test he chose D); the five anchors proposed in 5.0 stand; in 7.4 **all** presets may change, the first 256 included.
 - If a step turns out wrong or impossible, say so in the phase's PLAN.md section and take the smallest step that
   still moves the phase's numbers. Do not widen the scope.
 
@@ -149,12 +149,12 @@ sample of 24); "0.6.0" is the baseline set (work/audit/base_0.6.0), Rich's quart
 
 | measure              | 0.6.0  | Rich q1 / med / q3    | target (set median) | no preset beyond |
 |----------------------|-------:|-----------------------|---------------------|------------------|
-| `bass_med`           |  -8.1  | -12.1 / -8.6 / -6.2   | -9.4 .. -7.8 **ASK** | under -10.5     |
-| `low60_250_med`      |  -4.7  | -6.5 / -4.7 / -2.7    | -5.3 .. -4.1        | under -6.5       |
+| `bass_med`           |  -8.1  | -12.1 / -8.6 / -6.2   | -7.0 .. -5.4 (D)    | under -8.6       |
+| `low60_250_med`      |  -4.7  | -6.5 / -4.7 / -2.7    | -4.2 .. -2.8        | under -5.5       |
 | `sub_med`            | -15.1  | -28.1 / -21.2 / -12.7 | -24 .. -18.5        | over -16         |
 | `pres_med`           | -19.0  | -27.5 / -23.6 / -19.4 | -25 .. -22          | over -19         |
 | `pres_p90`           | -14.8  | -21.3 / -16.8 / -12.6 | -18.5 .. -15.5      | over -13.5       |
-| `pres_over_low_med`  | -13.6  | -23.3 / -18.2 / -12.5 | -20 .. -16.5        | over -14.5       |
+| `pres_over_low_med`  | -13.6  | -23.3 / -18.2 / -12.5 | -21 .. -17.5        | over -15.5       |
 | `pitch_sharp`        |  0.19  | 0.23 / 0.28 / 0.36    | >= 0.25             | under 0.20 *     |
 | `pitch_top5`         |  0.59  | 0.54 / 0.65 / 0.74    | >= 0.60             | under 0.48 *     |
 | `grit_pres`          |  0.27  | 0.22 / 0.26 / 0.32    | <= 0.26             | over 0.32        |
@@ -172,14 +172,17 @@ sample of 24); "0.6.0" is the baseline set (work/audit/base_0.6.0), Rich's quart
 \* presets whose palette is a field palette, or whose archetype is Dust, are exempt from the two pitch rows (marked
 "noise" in Tools/audit/audit_set.json: 8 of the 24).
 
-**The bass (the user, 18.11.2026): Rich's median -- but see Phase 7.0's finding.** Over all 159 calm recordings his
-median bass share is -8.6 dB, and the 0.6.0 set already stands at -8.1: the bass *share* is not what is missing.
-What he hears as missing bass comes from the rows around it: the presence 4.5 dB over his median (bass over presence
+**The bass (the user, 18.11.2026): his upper quartile -- variant D of the ear test.** He first chose the median; over
+all 159 calm recordings that is -8.6 dB, and the 0.6.0 set already stands at -8.1, so the ear test added D (B with the
+bass at his upper quartile) and he chose D. The bass row is a corridor around -6.2 that holds D's -5.6 .. -5.7; the low
+row and presence over low moved with it (D measured -2.8 .. -4.6 and -16.3 .. -20.5). The rows around it still carry
+most of the gain:
+what he heard as missing bass came from the presence 4.5 dB over his median (bass over presence
 5 dB short), a sub at -15 dB (his median -21) of energy at 25-40 Hz that counts as bass in no ear, lows folded to mono
 (correlation 0.57 against 0.16), a ground that is one bare sine -- and a bank played between -21 and -31 LUFS, unlevelled
-(the levels wait for 7.4), where quiet presets lose their bass first. The ear test (work/renders/vorhoertest, B against
-D) asks him whether the median is enough once the rest is right; his answer sets this row. If hoerprobe6 still sounds
-thin with all rows met, the target moves towards his upper quartile (-6.2) -- **ASK** then, do not decide it.
+(the levels wait for 7.4), where quiet presets lose their bass first. C's width was not answered with D: the width
+rows stay at his median, and hoerprobe6 asks again. If hoerprobe6 still sounds thin with all rows met, **ASK** -- do
+not raise the bass past this row on your own.
 
 Kept from Phase 6, must not get worse: the outliers (`jump_max`, a 3 s window over the median of its 30 s; Rich's own
 median is 6.4 LU, so the corridor is his, the limit catches the worst: 0.6.0 had 10.4 in Far Frozen Cello); the
@@ -274,7 +277,10 @@ C++ changes.
   over his); all files at -16.8 LUFS, a 10 ms limiter on the few peaks over -1 dBFS. Measured after it: B's presence
   -21.5 .. -22.7 (his -23.6), sub about -20 (his -21.2), bass -7.3 .. -7.7 (his -8.6); C's lows at a correlation of
   0.2 and -2 dB side over mid (his 0.16 / -1.4); D's bass -5.6.
-- **The user's verdict on the ear test: open** (asked 18.11.2026).
+- **The user's verdict (18.11.2026): D** -- the bass at his upper quartile. Section 3's bass row became
+  -7.0 .. -5.4 (no preset under his median), the low row -4.2 .. -2.8 and presence over low -21 .. -17.5, where D
+  measured; the BalanceMatch corridor's bass entry becomes his q3 -1 .. +0.5, Lo -6.6, Hi -5.1. C's width was not
+  answered: the width rows stay at his median, hoerprobe6 asks again.
 
 ### 5.1 Phase 7.1 -- bass and highs (one session)
 
@@ -284,7 +290,8 @@ Cause probe (Choir Psalm and Scan Bow, two minutes each): floor aims raised by 3
 drops off; `calm=1`; octaves 0; the bank's `bright` minus 0.1. Note which moves `pres_med`, `ticks_pres`.
 
 1. **Tables from the calm references** (`sound_audit.py --tables`), with the ear test's offsets: BalanceLo/Hi become a corridor around the
-   target curve -- bass and low mids median -1 .. +1.5 dB, **presence and air q1 .. median** (nothing brighter than
+   target curve -- **bass his upper quartile -1 .. +0.5 dB** (the user's D: Lo -6.6, Hi -5.1), low mids median
+   -1 .. +1.5 dB, **presence and air q1 .. median** (nothing brighter than
    his median passes untrimmed). `Engine.cpp:307-312`.
 2. **The bass that is heard.**
    - The ground keeps harmonics two to four: `GroundCorner` 1.6 -> about 4.3, a steeper slope above it (24 dB an
@@ -292,7 +299,8 @@ drops off; `calm=1`; octaves 0; the bank's `bright` minus 0.1. Note which moves 
      a minor chord). The leveler of the ground (`GroundRms`) then needs its level set again.
    - The sub: `SubShare` and the floor's sub aim down until `sub_med` is at -22 or below; what it frees goes to the
      bass aim. A sub under 32 Hz is not played: it doubles the ground instead.
-   - The floor's bass aim set so that `bass_med` lands on Rich's median, -7.4 (remember: FloorMatch's meters read a
+   - The floor's bass aim set so that `bass_med` lands in its row of section 3, around his upper quartile (-6.2;
+     the ear test's D measured -5.6) (remember: FloorMatch's meters read a
      pure tone at half its power -- docs/PLAN.md Phase 3 -- with harmonics this changes; measure, do not compute).
    - Check the hollow: third octaves 198-250 and 400-500 Hz of the set's median within 3 dB of Rich's median.
 3. **Presence at the source.**
@@ -449,9 +457,10 @@ Cause probe (Haze Drone, Choir Psalm): `bass_mono=40`; the hall's send cut at 70
 
 ## 7. The user's answers (18.11.2026)
 
-1. How much bass: **Rich's median** ("Für den Bass würde ich Richs Median ansetzen").
+1. How much bass: **Rich's median** ("Für den Bass würde ich Richs Median ansetzen"); after the ear test showed
+   the median to be where 0.6.0 already stands: **D, his upper quartile** ("D", 18.11.2026).
 2. The anchors: the five proposed in 5.0 ("die Vorschläge sollten passen").
 3. The first 256 presets: **all presets may change** in 7.4.
 
-Still open, each asked where it comes up: the ear test's verdict (5.0), and the go-ahead for the bank measure's
-fourteen hours of GPU (5.4).
+Still open, each asked where it comes up: C's width (not answered with D; hoerprobe6), and the go-ahead for the
+bank measure's fourteen hours of GPU (5.4).
