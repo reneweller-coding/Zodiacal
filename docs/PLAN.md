@@ -250,8 +250,36 @@ corpus rather than Noctuary's researched ranges, the weight on his arhythmic rec
   (Cloud Bowl -27 -> -31.7 dB), bass and presence inside his range in all fifteen, eleven of them at a loudness range
   of 6.9 LU or less (the bowls still the most dynamic: Cloud Bowl 11.4).
 
+## Phase 7.0 (18.11.2026): the yardstick and the ear test (docs/PLAN_SOUND.md)
+
+The user on 0.6.0: still far too little bass, too bright, hardly harmonic, no epic width and depth -- although Phase 6
+had every band inside Rich's quartiles. The plan for Phase 7 is docs/PLAN_SOUND.md (written by Fable 5.2, carried out
+by Opus 5.5, one phase per session). Phase 7.0 changes no engine code:
+
+- Tools/audit/sound_audit.py: Rich's calm recordings (rhythm <= 0.15, 159 on the NAS) measured in three stretches each
+  -- the shares per 3 s block, the bass's fill, pitch sharpness and the energy on the strongest pitch classes, the
+  presence's grit and ticks, width and correlation per band, mix_audit's image per octave, LRA, outliers -- into
+  Tools/audit/refs/rich_calm.json (statistics only); --set measures a folder of renders against the plan's targets
+  (pass or fail, the worst three), --report and --compare, --tables the engine's tables.
+- Tools/audit/audit_set.json (hoerprobe5's fifteen by name and nine drawn, one per mood) and render_set.py (cold start,
+  five minutes, three at once, the GPU flag). The baseline 0.6.0 is work/audit/base_0.6.0.
+- What the baseline says against the 159: the bass share is at his median (-8.1 against -8.6) -- the presence is 4.5 dB
+  over his median, the sub 6 dB over, the lows mono (correlation 0.57 against 0.16), no foreground (coherence 0.04
+  against 0.17), pitches blurred (sharpness 0.19 against 0.28), the presence ticking 203 times a minute (163); as
+  played from a cold start the harmony stands 7.7 s and moves 2.2 times a minute (his 3.9 / 11.4); and the bank is
+  unlevelled since 0.4.0 (the 24 between -21 and -31 LUFS).
+- The targets of PLAN_SOUND.md section 3 recentred on the 159 (they came from a sample of 24).
+- The ear test (Tools/audit/ear_test.py, work/renders/vorhoertest): Choir Psalm, Haze Drone, Scan Bow and Cloud Bowl as
+  they are (A), matched to Rich's calm median (B), B with wide lows (C), B with the bass at his upper quartile (D),
+  beside five one-minute excerpts of his; all at -16.8 LUFS. The user's verdict decides the bass row and whether the
+  width of C is right, before Phase 7.1.
+
 ## Open
 
+- **The sound plan, Phase 7 (docs/PLAN_SOUND.md, 18.11.2026):** the user on 0.6.0 -- still far too little bass, too
+  bright, hardly harmonic, no epic width and depth. Measured against Rich's arhythmic recordings (Tools/audit/): six dB
+  brighter in bass over presence, pitches a third less sharp, the lows mono, no foreground, half his loudness range.
+  Phases 7.0 - 7.4 there; 7.0 (the yardstick and an ear test) comes first.
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
 - Rich's measured conductor carried to Noctuary's Sleep Concert pack and Empyrean's Sleep Concert group (the user asked).
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had

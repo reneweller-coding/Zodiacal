@@ -1,0 +1,457 @@
+# Zodiacal -- the sound plan (Phase 7): bass, highs, harmony, width and depth
+
+Written 18.11.2026 (Fable 5.2) after measuring; to be carried out by Opus 5.5, one phase per session.
+State of the code it refers to: commit cbc50f3 (0.6.0). Line numbers are that commit's.
+
+The user, on 0.6.0 (presets and conductor): "noch immer extrem bassarm und höhenreich und leider wenig harmonisch.
+Auch die epische Breite und Tiefe fehlt meiner Meinung nach im Mix."
+
+Phase 6 had closed with "bass, presence and air inside Rich's range in all fifteen". Both are true: the yardstick was
+wrong, not the ear. Section 1 says what the yardstick missed, section 2 what the code does that causes it, section 3
+the targets, section 5 the phases.
+
+## 0. How to use this plan
+
+- One phase per session, in the order given. A phase ends with: its numbers (section 3) measured, the tests once,
+  a local commit, a listening set, a section "Phase 7.x" appended to docs/PLAN.md (what was done, before/after
+  numbers, what did not work) -- and then **stop for the user's verdict**. Do not start the next phase unasked.
+- Every phase begins with a **cause probe**: a few short renders of one preset with single stages switched off
+  (`zodi_render --preset N --set key=value`), measured with the audit, so the work goes where the numbers say the
+  cause is. The causes named in section 2 are read from the code; the probe confirms or re-ranks them.
+- Where the plan says **ASK**, the decision is the user's; do not pick for him.
+- Decided by the user on 18.11.2026 (section 7): the bass aims at **Rich's median**; the five anchors proposed in 5.0
+  stand; in 7.4 **all** presets may change, the first 256 included.
+- If a step turns out wrong or impossible, say so in the phase's PLAN.md section and take the smallest step that
+  still moves the phase's numbers. Do not widen the scope.
+
+## 1. What was measured (18.11.2026)
+
+Tools (18.11.2026; both merged into `Tools/audit/sound_audit.py` in Phase 7.0): the family's mix_audit.py
+measures against Rich's stored rows, and new measures read from his recordings on the NAS. Raw numbers:
+`work/audit/baseline_0.6.0/` (not in git). Zodiacal = the fifteen files of work/renders/hoerprobe5.
+"Rich" = his **arhythmic** recordings (rhythm <= 0.15 in work/refs/rich_conductor, the ones the user means):
+142 of the 228 rows of Family/tools/refs/robertrich.json for the long-term measures, 24 recordings (three minutes
+each) for the new ones. Empyrean and Noctuary = their Sleep Concert presets (work/renders/empyrean/base, 4 files;
+work/renders/noctuary/final, 8 files).
+
+Shares are dB of the whole, medians over 3 s blocks unless said otherwise. For Rich: lower quartile / median / upper.
+
+| measure                                   | Zodiacal 0.6.0 | Rich, arhythmic        | Empyrean | Noctuary |
+|-------------------------------------------|---------------:|------------------------|---------:|---------:|
+| bass 56-141 Hz (`bass_med`)               |           -8.6 | -9.4 / -7.4 / -4.2     |     -6.7 |     -2.1 |
+| low 60-250 Hz (`low60_250_med`)           |           -4.5 | -5.8 / -3.9 / -2.7     |     -5.3 |     -1.9 |
+| sub under 56 Hz (`sub_med`)               |          -15.2 | -33.2 / -25.5 / -13.1  |    -13.9 |    -12.2 |
+| presence 1.4-5.7 kHz (`pres_med`)         |          -18.5 | -29.0 / -23.1 / -18.5  |    -17.3 |    -21.7 |
+| presence, loud tenth (`pres_p90`)         |          -14.6 | -23.8 / -17.3 / -12.3  |    -14.4 |    -17.7 |
+| presence over low (`pres_over_low_med`)   |          -15.5 | -24.6 / -18.9 / -12.2  |    -12.1 |    -19.8 |
+| pitch sharpness (`pitch_sharp`)           |          0.168 | 0.201 / 0.249 / 0.386  |    0.587 |    0.201 |
+| energy in 5 pitch classes (`pitch_top5`)  |          0.524 | 0.480 / 0.587 / 0.764  |    0.955 |    0.544 |
+| presence grit (`grit_pres`)               |          0.269 | 0.212 / 0.246 / 0.271  |    0.106 |    0.196 |
+| presence ticks a minute (`ticks_pres`)    |            191 | 107 / 150 / 209        |       81 |      132 |
+| correlation 56-250 Hz (`corr_low`)        |           0.57 | -0.31 / 0.04 / 0.31    |     0.69 |     0.94 |
+| side over mid 56-250 Hz (`width_low`)     |           -5.6 | -2.7 / -0.4 / +2.8     |     -7.4 |    -15.0 |
+| side over mid 1.4-5.7 kHz (`width_pres`)  |           -2.0 | -2.3 / -0.5 / +2.4     |     -3.1 |     -1.7 |
+| loudness range LRA, LU (mix_audit)        |            5.5 | 8.0 / 11.3 / 13.6      |        - |        - |
+| coherence 250 Hz-8 kHz `coh_mid`          |           0.05 | 0.09 / 0.18 / 0.31     |        - |        - |
+| correlation under 120 Hz (mix_audit)      |           0.89 | -0.08 / 0.19 / 0.47    |        - |        - |
+
+What the measures are (sound_audit.py's docstring has them all): `pitch_sharp` -- the spectrum 220-3520 Hz folded to one octave at 10 cents;
+of a pitch class's +-50 cents, the share in its centre 10 cents, mean of the five strongest (a clean, in-tune tone is
+high; detune, chorus, noise are low). `pitch_top5` -- the share of that energy in the five strongest 30-cent classes
+(noise: 0.125). `grit_pres` -- the presence band's envelope modulation at 20-150 Hz over its mean. `ticks_pres` --
+times a minute the presence envelope jumps to twice its one-second median.
+
+Read together:
+
+1. **Tilt.** Bass over presence is 9.9 dB in Zodiacal and 15.7 dB in Rich's median: **six dB brighter**. Presence
+   alone is 4.6 dB over his median: Zodiacal's median is his upper quartile, half the presets are brighter than
+   three quarters of his recordings. The air (over 5.7 kHz) is *not* the problem any more (-44 against -39).
+2. **The sub eats the bass.** Zodiacal holds a constant sub at -15 dB (Rich's median -25.5), most of it at 25-40 Hz
+   (third octaves 25/31/39 Hz: +6 / +6 / +8 dB over Rich) where few systems play and the ear is 20 dB less
+   sensitive. The audible bass is 1.2 dB under his median and far under the upper half of his recordings (-4.2) --
+   and 2 dB under Empyrean, 6.5 dB under Noctuary, which the user's ear knows.
+3. **The bass is one bare tone.** The ground voice is low-passed at 1.6 times its fundamental
+   (Engine.cpp:55 `GroundCorner`): a sine at 65-123 Hz with no harmonics. Third octaves over the fifteen files show
+   a comb: the root's octaves +4 to +6 dB (157 / 315 / 630 / 1260 Hz), the bands between them -1 to -3 dB
+   (198-250, 400-500 Hz). The warm body between 130 and 500 Hz is hollow.
+4. **The balance swings.** Within one file the presence share moves between -30 and -11 dB (Mosaic Chime,
+   Cloud Bowl), the bass between -6.6 and -21.5 dB. A long-term average hides both; the ear hears the worst half
+   minute.
+5. **Pitches do not stand.** `pitch_sharp` 0.168: Zodiacal's *upper* quartile (0.191) is under Rich's *lower*
+   (0.201), a third of Empyrean's. Less of the energy sits on the chord (`pitch_top5` 0.52 against 0.59; Rich's clear
+   recordings 0.72-0.80).
+6. **The highs are rough.** A quarter more ticks than Rich, 2.4 times Empyrean's; grit 0.27 against 0.25 / 0.11.
+   Empyrean has as much presence as Zodiacal and nobody calls it bright: there the presence is sine partials, here it
+   is grain edges.
+7. **The lows are mono, everything else is a wash.** Rich's lows are as wide as his highs (side = mid, correlation
+   around 0); Zodiacal's are folded to mono (correlation 0.57-0.89, the 63 Hz octave 11 dB narrower than his).
+   Above 250 Hz the opposite: coherence 0.05 -- nothing can be placed anywhere, there is no foreground in front of
+   the field (Rich 0.18). Width without anything standing in it is not depth.
+8. **Nothing swells.** LRA 5.5 LU against 11.3. The leveler (Phase 6, up to 5:1) flattens the slow form together
+   with the outliers it was built for.
+
+### Why "inside Rich's range" was wrong
+
+- The range was the quartiles of **all 228** recordings, sequencer pieces included. The arhythmic ones are 2.6 dB
+  darker in the presence and 3.4 dB in the air.
+- "Inside q1..q3 **per band**" lets the bass sit at the bottom edge and the presence at the top edge at once. The
+  floor's bass aim (-10.6, Engine.cpp:319) *is* his lower quartile; the tamer's aims (-16.5 / -33.5, Engine.cpp:43-44)
+  are his median **plus** 2.2 / 2.5 dB -- against the arhythmic median they are +4.8 / +5.9 dB.
+- Long-term shares say nothing about time (4), tuning (5), roughness (6), image (7) or form (8).
+- hoerprobe5 was fifteen hand-picked presets of the first 256, each levelled by file. The bank as the user plays it
+  has 10,240 presets whose gains predate the chain (measured on 0.6.0 so far: 2,578 presets, loudest 3 s between
+  -29.3 and -19.0 LUFS for the middle 90 %). A preset played 6 dB too quiet sounds thin whatever its shares.
+
+## 2. What in the code causes it (read 18.11.2026, to be confirmed by each phase's cause probe)
+
+Bass and highs
+- `Core/src/Engine.cpp:43-45` tamer aims and its 8 dB limit; `:2240-2242` its shelves (6 s follower, 1 dB/s: a
+  bright burst is over before it is tamed).
+- `:47-55` ground: octave from C2 (`GroundLow` 36), corner 1.6 f0, sub under 50 Hz at `SubShare` 0.45; `:319`
+  `m_floorMatch.setAims( -10.6f, -16.0f )`.
+- `:307-312` ImageLo/Hi and BalanceLo/Hi from all of Rich; BalanceMatch moves a band 4 dB at most
+  (`Core/src/Balance.cpp:29-30`).
+- `Core/src/Grains.cu:283-290`: a grain's brightness is its unit's centroid moved by the transposition; nothing
+  knows how much of a unit lies in the presence band. `Engine.cpp:1212-1215`: octave draws put grains an octave up
+  whatever the voice's register.
+
+Harmony
+- `Core/src/Corpus.cpp:410-463` (`analyseUnits`): chroma = every FFT bin of a 4096 window (10.8 Hz) added to its
+  **nearest** pitch class. Under about 370 Hz a bin is wider than a semitone; partials count as notes (a tone's
+  third harmonic is "a fifth", its fifth "a major third"); how far a unit stands from the tempered pitch is not
+  measured, so a unit 40 cents off is transposed by whole semitones and stays 40 cents off.
+- `Grains.cu:285`: `fitEff = tonal * fit + (1 - tonal) * NoiseFit` -- a noisy unit gets a fixed fit and passes into
+  any chord. `:291-293`: nothing costs for notes a unit holds **outside** the chord (a pad that is itself a chord
+  brings its own). `:301` with `Engine.cpp:1226`: the Gumbel temperature (0.005 + 0.25 variety^2) is of the size of
+  the whole fit difference between a good and a mediocre unit.
+- `Engine.cpp:1192` `makeTemplate( note, CHORD )`: a voice's grains may land on any pitch class of the chord.
+  `:1230`: every grain gets a Gaussian detune, plus `centsOff` from the modulation.
+- The catalogue knows more than the engine uses: 5,452 of the 8,328 clips are tonal textures made at a known note
+  (`CatalogClip::m_midi`), each with a harmonicity (`m_harm`) and a harmony class (`m_harmony`); the kernel uses the
+  note only to pick the octave.
+- After the grains: ensemble, blur (random phases), tape wow in the feedback loop -- each smears pitch a little.
+
+Width and depth
+- `Core/src/Params.cpp:224` Bass Mono defaults to 120 Hz; `Engine.cpp:2203` removes the side below it;
+  `:239` the hall's send is cut below 150 Hz (no low end in the hall at all); ground and sub are centred mono voices.
+- `Engine.cpp:1239`: every **grain** draws its own far share (Distance +- 0.15), `:1232-1234` its own pan
+  (Width times a random number). No voice stands near or far, left or right: every voice is everywhere.
+- The leveler (Phase 6) works on the whole programme with a window that grows to 90 s; a swell of two minutes is
+  inside its reach.
+
+## 3. Targets
+
+Measured on the **audit set** (5.0: 24 presets as played from a cold start, five minutes each) by
+`Tools/audit/sound_audit.py --set`, time-resolved, against Rich's 159 calm recordings measured the same way
+(`Tools/audit/refs/rich_calm.json`). A target is a corridor around his **median** -- not his quartile range -- and the
+set's median *and* its worst preset both count. Recentred on the 159 in Phase 7.0 (the first numbers came from a
+sample of 24); "0.6.0" is the baseline set (work/audit/base_0.6.0), Rich's quartiles beside it.
+
+| measure              | 0.6.0  | Rich q1 / med / q3    | target (set median) | no preset beyond |
+|----------------------|-------:|-----------------------|---------------------|------------------|
+| `bass_med`           |  -8.1  | -12.1 / -8.6 / -6.2   | -9.4 .. -7.8 **ASK** | under -10.5     |
+| `low60_250_med`      |  -4.7  | -6.5 / -4.7 / -2.7    | -5.3 .. -4.1        | under -6.5       |
+| `sub_med`            | -15.1  | -28.1 / -21.2 / -12.7 | -24 .. -18.5        | over -16         |
+| `pres_med`           | -19.0  | -27.5 / -23.6 / -19.4 | -25 .. -22          | over -19         |
+| `pres_p90`           | -14.8  | -21.3 / -16.8 / -12.6 | -18.5 .. -15.5      | over -13.5       |
+| `pres_over_low_med`  | -13.6  | -23.3 / -18.2 / -12.5 | -20 .. -16.5        | over -14.5       |
+| `pitch_sharp`        |  0.19  | 0.23 / 0.28 / 0.36    | >= 0.25             | under 0.20 *     |
+| `pitch_top5`         |  0.59  | 0.54 / 0.65 / 0.74    | >= 0.60             | under 0.48 *     |
+| `grit_pres`          |  0.27  | 0.22 / 0.26 / 0.32    | <= 0.26             | over 0.32        |
+| `ticks_pres`         |   203  | 116 / 163 / 216       | <= 165              | over 216         |
+| `corr_low`           |  0.57  | -0.13 / 0.16 / 0.41   | -0.1 .. 0.3         | over 0.5         |
+| `width_low`          |  -5.6  | -3.8 / -1.4 / 1.2     | -3 .. +1            | under -5         |
+| `width_pres`         |  -1.8  | -3.0 / -0.3 / 1.9     | -1.5 .. +1.5        | under -3         |
+| `coh_mid`            |  0.04  | 0.10 / 0.17 / 0.31    | 0.12 .. 0.28        | under 0.08       |
+| mono fold-down loss  |  -2.0  | -3.6 / -2.6 / -1.6    | >= -3.5 dB          | under -4.5       |
+| LRA (10 min render)  |   7.8  | 7.9 / 10.4 / 13.0     | 8 .. 13             | under 6.5        |
+| `jump_max` (outliers)|   4.3  | 4.8 / 6.4 / 7.9       | <= 7                | over 9           |
+| harmony stands, s    |   7.7  | 3.2 / 3.9 / 6.0       | 3 .. 6              |                  |
+| harmony moves/min    |   2.2  | 7.4 / 11.4 / 15.1     | 7 .. 15             |                  |
+
+\* presets whose palette is a field palette, or whose archetype is Dust, are exempt from the two pitch rows (marked
+"noise" in Tools/audit/audit_set.json: 8 of the 24).
+
+**The bass (the user, 18.11.2026): Rich's median -- but see Phase 7.0's finding.** Over all 159 calm recordings his
+median bass share is -8.6 dB, and the 0.6.0 set already stands at -8.1: the bass *share* is not what is missing.
+What he hears as missing bass comes from the rows around it: the presence 4.5 dB over his median (bass over presence
+5 dB short), a sub at -15 dB (his median -21) of energy at 25-40 Hz that counts as bass in no ear, lows folded to mono
+(correlation 0.57 against 0.16), a ground that is one bare sine -- and a bank played between -21 and -31 LUFS, unlevelled
+(the levels wait for 7.4), where quiet presets lose their bass first. The ear test (work/renders/vorhoertest, B against
+D) asks him whether the median is enough once the rest is right; his answer sets this row. If hoerprobe6 still sounds
+thin with all rows met, the target moves towards his upper quartile (-6.2) -- **ASK** then, do not decide it.
+
+Kept from Phase 6, must not get worse: the outliers (`jump_max`, a 3 s window over the median of its 30 s; Rich's own
+median is 6.4 LU, so the corridor is his, the limit catches the worst: 0.6.0 had 10.4 in Far Frozen Cello); the
+harmony stands 3-6 s, 7-15 moves a minute (rich_measure.py). As played from a cold start the 0.6.0 bank fails both
+harmony rows (7.7 s, 2.2 moves) -- Phase 6 had measured two presets after a warm-up. Part of it is the pitch rows:
+rich_measure.py finds notes by a harmonic sieve, and blurred pitches give it fewer notes to move. Re-measure after 7.2
+before touching the conductor.
+
+The numbers are the tripwire, the user's ear is the verdict (memory: averages do not make music). Each phase's
+listening set carries Rich excerpts beside the renders for that reason.
+
+## 4. Working rules for the implementing session
+
+- No agents, subagents or workflows. Work directly.
+- **GPU:** one job at a time across all sessions. Before any CUDA run read `G:/Tools/Games/GPU_BELEGT.txt` and
+  `GPU_PAUSE.txt`; if another session's flag stands, wait or do CPU work. Write your own flag while you run, remove
+  only your own. Long jobs: BelowNormal priority, 3 workers at most (work/bank10k/run.py shows how, GPU class
+  included). Keep GPU tests short.
+- Tests once per phase, before its commit: `.\build.ps1 msvc -Test` (granular_selftest), pluginval several runs
+  (docs/PLAN.md, Phase 4 and 6: new parameters must be neutral in setState), the style of docs/STYLE.md
+  (Doxygen template, clang-format at 120 columns -- format only the lines you touch).
+- Commit locally, German commit messages like the log's. Never push. Never mention installing: the user installs.
+- Patch scripts go through the Write tool, not heredocs; assert every replacement count before writing.
+- Do not change Noctuary, Empyrean or Family/tools; new reference files and tools live in this repository
+  (`Tools/audit/`). Recordings are never copied into a repository: statistics only. Listening excerpts of Rich's
+  recordings stay in `work/` (ignored by git) and are never published.
+- The bank measure (work/bank10k) is **held by the user**; `work/bank10k/bank.json` is a partial merge (2,578 of
+  10,240, measured on 0.6.0). Do not run it and do not feed it to `make_presets.py --levels` before Phase 7.4.
+- A new unit layout invalidates `%LOCALAPPDATA%/Zodiacal/Units`: bump the cache's version, never delete the folder
+  by hand with a recursive remove.
+
+## 5. The phases
+
+### 5.0 Phase 7.0 -- the yardstick, and the ear before the code (one session, mostly CPU)
+
+Goal: one command that says pass or fail per target, and the user's answer to "how much bass, how wide" before any
+C++ changes.
+
+1. **`Tools/audit/sound_audit.py`** from the two scripts in `Tools/audit/` (they work; merge and tidy them).
+   Done 18.11.2026: all arhythmic recordings found on the NAS (161, the spoken introduction left out) instead of the
+   142 that mix_audit had rows for.
+   - `--refs`: measure all 142 arhythmic recordings on the NAS
+     (`//192.168.178.75/SambaFestplatte/Musik/Alben/Robert Rich`, rows per recording, resumable, BelowNormal, about
+     an hour and a half) into `Tools/audit/refs/rich_calm.json` -- statistics only. Three stretches of three minutes
+     per recording instead of one. Add: the share of the strongest pitch class against the next four (`pc_top1`),
+     and mix_audit's image measures per octave (width, coherence, spread) for the same 142 rows.
+   - `--set <folder>`: measure a folder of renders, print section 3's table with pass / fail per row and the three
+     worst presets per row, write `<folder>/audit.json`. `--compare a b` prints two runs side by side.
+   - It also prints, from the 142 rows, the tables the engine needs: BalanceLo/Hi, ImageLo/Hi (quartiles *and*
+     medians), the floor's and the tamer's aims.
+2. **The audit set** (`Tools/audit/audit_set.json`): the fifteen of hoerprobe5 **by name** (Cloud Bowl, Mosaic
+   Chime, Dust Shard, Choir Psalm, Scan Bow, Haze Drone, Pulse Harp, Scan River, Rain River, Breathing Night, Dust
+   Hull, Breathing Engine, Frozen Ritual, Haze Crackle, Mosaic Archive -- hoerprobe5's file numbers are the old
+   bank's, the 0.4.0 bank puts them elsewhere) plus nine drawn with a fixed seed from the rest, one per mood at
+   least. Mark the noise archetypes. `Tools/audit/render_set.py`: every preset **as played from a cold start**
+   (the first minute counts: that is what stepping through presets sounds like), five minutes, the preset's own
+   gain, three workers, the GPU flag. Render and measure 0.6.0 once: that is the baseline every phase compares to.
+   One ten-minute render of four presets for the LRA row.
+3. **The ear test** (offline, Python, no engine change) on four of the fifteen (Choir Psalm, Haze Drone, Scan Bow,
+   Cloud Bowl), each levelled to -16.8 LUFS, into `work/renders/vorhoertest/`:
+   - A: as it is.
+   - B: third octaves matched to arhythmic Rich's median (smoothed, at most +-8 dB, minimum-phase FIR), the sub
+     under 40 Hz taken down 8 dB.
+   - C: B with wide lows: below 300 Hz the side raised to the mid's level by decorrelating the channels (an
+     all-pass pair or a Hilbert pair, not a delay), the presence band's side +1.5 dB.
+   The bass level is decided (Rich's median, which is B), so there are no louder-bass variants; the test is the
+   cheap check that the targets sound right to him before any C++ is written for them.
+   Beside them five one-minute excerpts of Rich at the same loudness as anchors (the user agreed, 18.11.2026):
+   Nest "Memories Of Wandering, Part 1"; Inner Landscapes "Part 4"; Humidity "Lost Caverns Of Caryatis";
+   Perpetual "Part 2"; Below Zero "Star Maker".
+   **ASK** the user: does B have enough bass and a dark enough top, is C's width right. If he says so, move the
+   rows of section 3 and write the new numbers there.
+4. No engine change, so no tests; commit the tools and the updated targets.
+
+**Done 18.11.2026** (the tools are as described above; what differs or was found):
+- `--refs`: 161 calm recordings on the NAS, 159 measured (two under two minutes), 54 minutes at three jobs. The
+  tables for 7.1 and 7.3 (`sound_audit.py --tables`; bands under 56, 56-141, 141-449, 449-1425, 1425-5700, over 5700):
+  - BalanceMatch, his quartiles: Lo { -26.0, -10.5, -4.4, -10.8, -25.1, -43.0 }, Hi { -8.8, -5.6, -2.2, -4.9, -16.2,
+    -32.3 }, medians { -17.3, -7.9, -3.3, -7.1, -20.9, -38.0 }; the plan's corridor (bass and low mids median -1 ..
+    +1.5, presence and air q1 .. median): Lo { -26.0, -8.9, -4.3, -10.8, -25.1, -43.0 }, Hi { -8.8, -6.4, -1.8, -4.9,
+    -20.9, -38.0 }.
+  - ImageMatch (63/125, 250, 500/1000, 2000/4000, 8000/16000 Hz): Lo { -4.1, -4.0, -3.9, -3.3, -2.4 }, Hi { 0.8, 1.3,
+    1.5, 1.7, 1.4 }, medians { -1.8, -1.0, -0.8, -0.6, -0.3 } -- wider than the old table (-7.4 .. -0.4 for the lows).
+  - Floor (3 s blocks): bass 56-141 q1 -12.1, median -8.6, q3 -6.2; sub q1 -28.1, median -21.2, q3 -12.7.
+  - Tamer: presence median -23.6, air -39.9 -> aims (median + 1 dB) -22.6 and -38.9 (they stand at -16.5 / -33.5).
+- The audit set renders in 15 minutes (three at once), the audit measures it in about three. The bank as played is
+  **not levelled**: Presets.inc carries no Master since 0.4.0 (make_presets.py ran without --levels; the bank
+  measure is held), so the 24 play between -21.0 and -30.7 LUFS -- quiet presets lose their bass to the ear first.
+- The ear test is `Tools/audit/ear_test.py`, into work/renders/vorhoertest: A as it is, B Rich's calm median, C B
+  with wide lows, and **D** B with the bass at his upper quartile (added because the median turned out to be where
+  Zodiacal's bass share already is). The EQ needed up to 12 dB (+-8 left Choir Psalm's and Scan Bow's presence 4 dB
+  over his); all files at -16.8 LUFS, a 10 ms limiter on the few peaks over -1 dBFS. Measured after it: B's presence
+  -21.5 .. -22.7 (his -23.6), sub about -20 (his -21.2), bass -7.3 .. -7.7 (his -8.6); C's lows at a correlation of
+  0.2 and -2 dB side over mid (his 0.16 / -1.4); D's bass -5.6.
+- **The user's verdict on the ear test: open** (asked 18.11.2026).
+
+### 5.1 Phase 7.1 -- bass and highs (one session)
+
+Goal: the rows `bass_med` to `ticks_pres` of section 3, at the source first, the master only finishing.
+
+Cause probe (Choir Psalm and Scan Bow, two minutes each): floor aims raised by 3 dB; `tame=1` against `tame=0`;
+drops off; `calm=1`; octaves 0; the bank's `bright` minus 0.1. Note which moves `pres_med`, `ticks_pres`.
+
+1. **Tables from the calm references** (`sound_audit.py --tables`), with the ear test's offsets: BalanceLo/Hi become a corridor around the
+   target curve -- bass and low mids median -1 .. +1.5 dB, **presence and air q1 .. median** (nothing brighter than
+   his median passes untrimmed). `Engine.cpp:307-312`.
+2. **The bass that is heard.**
+   - The ground keeps harmonics two to four: `GroundCorner` 1.6 -> about 4.3, a steeper slope above it (24 dB an
+     octave), so 2 f0, 3 f0 (the fifth) and 4 f0 fill 130-500 Hz; not the fifth harmonic (a major third: wrong over
+     a minor chord). The leveler of the ground (`GroundRms`) then needs its level set again.
+   - The sub: `SubShare` and the floor's sub aim down until `sub_med` is at -22 or below; what it frees goes to the
+     bass aim. A sub under 32 Hz is not played: it doubles the ground instead.
+   - The floor's bass aim set so that `bass_med` lands on Rich's median, -7.4 (remember: FloorMatch's meters read a
+     pure tone at half its power -- docs/PLAN.md Phase 3 -- with harmonics this changes; measure, do not compute).
+   - Check the hollow: third octaves 198-250 and 400-500 Hz of the set's median within 3 dB of Rich's median.
+3. **Presence at the source.**
+   - A voice's brightness target falls with its register: `r.m_bright` minus about 0.08 per octave over C4
+     (`Engine.cpp:1220`); the +12 octave draw only for voices under C5.
+   - `BrightOverCost` 3 -> 5 (`Grains.cu:23`); the bank's `bright` draws 0.08-0.12 lower, `focus` not under 0.5.
+   - If 7.2 has not been done yet, stop here for the source; the per-unit presence share comes with the new unit
+     layout (5.2 step 1) and its gain trim then.
+4. **The tamer as a dynamic shelf.** Aims: the arhythmic median + 1 dB (-22.6 / -38.9 from the 159; check them in
+   its own stereo measure, a 6 s follower against the audit's 3 s blocks); limit 8 -> 10 dB; the follower rises in 1.5 s and falls in 8 s; the cut moves
+   4 dB/s down, 1 dB/s back. `pres_p90` is its row.
+5. **Grit.** The cause probe decides between: longer attacks for grains whose brightness after transposition is over
+   about 0.55 (15 ms at least); more overlap on voices over C5; `calm` higher in the tonal archetypes; the drops
+   3 dB lower and capped in brightness. Rows `grit_pres`, `ticks_pres`.
+6. Selftest: with a harmonic test corpus, a ground on D shows power at 147 and 220 Hz within 12 dB of its fundamental and nothing at 367 Hz
+   above -30 dB; the tamer's existing test at the new aims. Audit the set, compare with the baseline.
+7. Listening set `work/renders/hoerprobe6` (the fifteen, levelled to -16.8 LUFS, the anchors beside them). Commit.
+   **Stop.**
+
+### 5.2 Phase 7.2 -- harmony (two sessions: units and kernel; then mask, voicing, bank)
+
+Goal: `pitch_sharp` >= 0.25 and `pitch_top5` >= 0.60 over the set, the tonal archetypes >= 0.30 / 0.72 -- and the
+user hearing chords. Empyrean's 0.59 / 0.95 is the family's far end, not the goal: grains may breathe.
+
+Cause probe (Choir Psalm, Haze Drone, Breathing Night -- 0.60/0.16, 0.67/0.24, 0.30/0.12): each alone, then all:
+`detune=0`; the modulation off (`--mod ""`); `ens_mix=0`; `blur=0`; feedback and patina off; `variety=0`;
+`harmony=1`; `chord=0`; a palette of single-note textures only. Rank them. If one of the cheap ones (detune,
+modulated cents, ensemble) carries most of the loss, fix that first and re-measure before building anything.
+
+1. **Units, second layout** (`Core/include/granular/Corpus.h`, `Core/src/Corpus.cpp`, `Core/src/Grains.cu`):
+   `CorpusUnit` 80 -> 96 bytes (six float4; the kernels read `units + 5 * i`, the static_assert, the upload, the
+   cache's version). New fields:
+   - `m_tune`, cents (-50 .. 50): how far its pitches stand from equal temperament at 440 Hz;
+   - `m_pitch`, 0 .. 1: how much of its power one harmonic series explains (one note: high; a chord, noise: low);
+   - `m_pres`, 0 .. 1: its share in 1.4-5.7 kHz (log axis like `m_noise`);
+   - one spare.
+   Analysis: a longer window for pitch (16384 frames centred on the unit, Hann), peaks by parabolic interpolation
+   between 60 Hz and 5 kHz; a harmonic sieve (candidates from the eight strongest peaks and their halves and thirds;
+   a candidate's score = the power of the peaks within 25 cents of its multiples up to the twelfth, over all peak
+   power) gives the fundamentals; the **chroma is built from the fundamentals** the sieve explains (up to three,
+   by score) plus the unexplained peaks at half weight -- not from bins; `m_tune` is the weighted circular mean of
+   the series' deviation from the tempered grid. For a clip made at a known note the note is the prior: if the
+   sieve's best fundamental is within a semitone of it (any octave), take the note's pitch class as the chroma's
+   first entry.
+   Selftest: a harmonic tone at A3 + 30 cents gives `m_tune` 30 +- 4 and `m_pitch` > 0.85; a three-note chord
+   `m_pitch` < 0.6 and three chroma entries; noise `m_pitch` < 0.2; a low tone at 82 Hz lands on E.
+2. **The kernel** (`Grains.cu:240-301`, `bear` at `:136-140`):
+   - exact tuning: the grain's rate takes `semis + cents - m_pitch * m_tune`;
+   - foreign notes cost: `harmony * ForeignCost * sum of chroma[k]^2 where the turned template is under 0.05`,
+     `ForeignCost` about 1.5;
+   - a voice that asks for tone (`r.m_noise` < 0.35) gets no `NoiseFit`: `fitEff = tonal * fit`, plus
+     `harmony * SalienceCost * (1 - m_pitch)`, `SalienceCost` about 0.5; the texture voices (noise asked) keep
+     today's rule;
+   - for those tonal requests the temperature is halved;
+   - the presence trim: a grain's gain falls by up to 6 dB as its unit's `m_pres` (moved by the transposition) exceeds
+     what its voice's brightness allows (finishes 5.1 step 3).
+   Selftest: with a corpus of one in-tune and one 40-cent-sharp tone, both sound in tune (two partials less than
+   5 cents apart in the render); a chord clip is not chosen for a single-note voice when a single note is there.
+3. **Less smear after the grains** -- only what the cause probe showed: the bank's `detune` (cents) and the depths
+   of modulation rows on pitch, the ensemble's depth, the feedback's tape wow, each lowered for the tonal archetypes
+   until the row moves.
+4. **The chord mask** (new, `Core/include/granular/Blur.h` / `Core/src/Blur.cpp` beside Nebula, its RealFft):
+   on the **far plane and the sends to room and hall** (not the near plane: its latency of one frame is a
+   pre-delay there and would be a lag under the fingers here). Frame 4096, hop 1024, magnitudes only, phases kept.
+   Per bin a gain between `floor` and 1: 1 within about 30 cents (Gaussian) of a partial of any sounding note --
+   voices, bed, ground, in the conductor's own tuning, partials while they are under 5 kHz and further apart than
+   the mask is wide -- and `floor` = -18 dB times the parameter between them; over 5 kHz the mask is open (the
+   tamer's business). The gains glide per bin (up in 0.3 s, down in 1.5 s), so a chord change is a cross-fade.
+   Parameter `chord_mask` ("Tune", Harmony page), 0 .. 1, default 0.5; neutral in setState (pluginval). The bank:
+   0.5-0.8 for the tonal archetypes, 0.15-0.35 for the noise archetypes (their weather stays weather, tinted).
+   Selftest: noise through the mask at 1 on a chord shows 12 dB between a partial's bin and the middle between two.
+   This is the step that makes harmony certain however a palette is drawn; steps 1-2 make it sound like the
+   instrument rather than like a filter. Do both.
+5. **Voicing** (`Engine.cpp` around `:1186-1240`, `updateBed`; the conductor's own rules stay):
+   - the near voices (5.3) play their own note: the bank's `chord` share at most 0.35; the far voices may spread
+     over the chord as now;
+   - the bed carries the chord's other notes first (third, fifth, seventh before the root), from C3 (`BedLow` 55 ->
+     48), so 130-500 Hz holds more than the root's octaves; `pc_top1` (5.0) near Rich's;
+   - octave doubling: `octaves` at most 0.4 in the bank.
+   Check with rich_measure.py on the set: thirds 0.30-0.42, fifths 0.18-0.28, minor sevenths 0.12-0.25 of the
+   pairs sounding (Rich: 0.36 / 0.22 / 0.20), the harmony standing 3-6 s as before.
+6. **Palettes** (`Core/src/Catalog.cpp`, paletteClips; `Tools/presets/make_presets.py`): in a tonal archetype at
+   least 60 % of a palette's clips are tonal textures with `m_harm` >= 0.5; field recordings feed the texture voices
+   and the drops.
+7. Audit, selftest, pluginval. `work/renders/hoerprobe7`. Commit after session one (steps 1-3) and after session
+   two. **Stop** after each.
+
+### 5.3 Phase 7.3 -- width, depth and the slow form (one to two sessions)
+
+Goal: rows `corr_low` to LRA. The picture to build: one or two voices that *stand somewhere* close, a field far
+behind them, lows that surround, and a level that breathes over minutes.
+
+Cause probe (Haze Drone, Choir Psalm): `bass_mono=40`; the hall's send cut at 70 Hz; `width=0.2` on all voices;
+`leveler=0`; measure `corr_low`, `coh_mid`, LRA (ten minutes for the last).
+
+1. **Wide lows.**
+   - Bass Mono's default 120 -> 50 Hz (`Params.cpp:224`), the bank 40-60. The far plane's low split
+     (`Engine.cpp:2103`) must not follow it down: give it its own 125 Hz.
+   - The ground as two streams, left and right, with their own unit choices (different seeds), panned about
+     +-0.6; the floor measures both channels' power already.
+   - The sub as a quadrature pair (left the sine, right about 70 degrees behind): correlation near 0.3, 1.7 dB lost
+     in mono.
+   - The hall's send cut 150 -> 70 Hz (`Engine.cpp:239`); if the tail then booms (third octaves 80-160 Hz over
+     Rich's upper quartile), raise the hall's own low cut (`setSpace`'s third argument, `:2074`) before touching the
+     send. The mono row guards all of this.
+2. **Planes instead of a mist.**
+   - A voice gets its plane when its note begins: near, middle or far. Its grains take the voice's distance
+     (`Engine.cpp:1239`: the per-grain +-0.15 becomes +-0.04) and, for a near voice, the voice's pan (the per-grain
+     pan spread times 0.15). New parameter `planes` ("Depth", Space page), 0 .. 1, default 0.6: at 0 today's
+     behaviour, at 1 near = Distance - 0.35, far = Distance + 0.35. The conductor's lead voice (Auto Lead) is near;
+     with four or more voices a second one; the bed and at least two voices are far. Neutral in setState.
+   - Near stays clear: no blur, ensemble or diffuser on the near plane (check `mixDown`, `Engine.cpp:1810-2110`,
+     which buses each stage takes); early reflections and the near reverb place it; about 2 dB over the far plane.
+   - Far is far: the hall's pre-delay 40-90 ms and its tail cut (already 3.5 kHz) in the bank, the far plane 4 dB
+     under the near, wide (Far Width up to 1.3).
+   - ImageLo/Hi from the calm references (`--tables`), as a corridor around his medians; the side's air shelf
+     (`m_midSide.set`'s second argument, `:2203`) from 0 to about +2 dB if `width_pres` asks for it.
+   Rows: `coh_mid` 0.12-0.28 with the spread not under 0.33 (audit.json holds both per octave).
+3. **The slow form.**
+   - The leveler keeps catching outliers and lets the form through: its long window 90 -> 300 s, its default 0.6 ->
+     about 0.35; the short branch (2 s) as it is. The outlier row of section 3 must still pass.
+   - The bank writes form rows into every preset's matrix: one phrase envelope (a period of 90-240 s, a rise of
+     30-60 s) on the master (+3 .. +6 dB), the hall's send, the density and, lightly, the brightness -- one swell,
+     together; today's `lfo1>master` rows of 0.06-0.09 stay as the small breath. If the envelopes cannot be that
+     long, lengthen their range (Params) rather than adding a source.
+   Row: LRA 8-13 LU on the ten-minute renders.
+4. Audit, selftest (a near voice's grains within +-0.1 of its pan; correlation of a ground alone under 0.5; the
+   leveler passes a 4 dB swell of 120 s with less than 1 dB of loss), pluginval. `work/renders/hoerprobe8`, with
+   one ten-minute piece. Commit. **Stop.**
+
+### 5.4 Phase 7.4 -- the bank as played (one session and a night)
+
+1. `make_presets.py` with everything 7.1-7.3 added (planes, chord mask, form rows, the lower brightness, the tonal
+   palettes). All 10,240 presets may change, the first 256 included (the user, 18.11.2026: "Natürlich dürfen sich
+   in 7.4 alle Presets ändern!") -- say in PLAN.md that they did.
+2. **ASK** before the measure: it holds the GPU about 14 hours (work/bank10k/run.py, resumable, pauses on
+   GPU_PAUSE.txt). Move the old `bank*.json` aside first. Then `make_presets.py --levels`, `make_map.py`,
+   `make_journeys.py`, rebuild.
+3. The audit on the set **and** on 64 presets drawn with a fixed seed from the whole bank, as played with the new
+   gains; the spread of the loudest 3 s after levelling within +-1.5 LU.
+4. Version 0.7.0, README, PLAN.md (Phase 7 summary, the Open list), tests, commit. A last listening set from the
+   moods (twenty presets the user has not heard).
+
+## 6. Not to do
+
+- Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and
+  both measured fine.
+- Do not call a phase done on the long-term band shares; use the audit's time-resolved rows and its worst presets.
+- Do not level listening files one by one and then judge the bank by them; the bank's own gains are part of the
+  sound (7.4).
+- Do not tune a single preset by hand to pass; the bank is drawn, fix the draw.
+- Do not copy more of Noctuary's chain in: the chain is complete, the sources are the problem.
+- Do not take another reference than Rich's arhythmic recordings without asking.
+
+## 7. The user's answers (18.11.2026)
+
+1. How much bass: **Rich's median** ("Für den Bass würde ich Richs Median ansetzen").
+2. The anchors: the five proposed in 5.0 ("die Vorschläge sollten passen").
+3. The first 256 presets: **all presets may change** in 7.4.
+
+Still open, each asked where it comes up: the ear test's verdict (5.0), and the go-ahead for the bank measure's
+fourteen hours of GPU (5.4).

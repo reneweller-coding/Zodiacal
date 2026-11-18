@@ -1,0 +1,181 @@
+{
+ "about": "Renders the audit set (Tools/audit/audit_set.json) as played from a cold start, for sound_audit.py --set.",
+ "seed": 7,
+ "seconds": 300,
+ "long": [
+  "Choir Psalm",
+  "Haze Drone",
+  "Scan Bow",
+  "Cloud Bowl"
+ ],
+ "presets": [
+  {
+   "index": 0,
+   "name": "Cloud Bowl",
+   "group": "Bowls & Bells/As It Is",
+   "noise": false,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 3,
+   "name": "Mosaic Chime",
+   "group": "Bowls & Bells/As It Is",
+   "noise": false,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 261,
+   "name": "Dust Shard",
+   "group": "Glass & Ice/As It Is",
+   "noise": true,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 523,
+   "name": "Choir Psalm",
+   "group": "Voices/As It Is",
+   "noise": false,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 769,
+   "name": "Scan Bow",
+   "group": "Strings/As It Is",
+   "noise": false,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 1286,
+   "name": "Haze Drone",
+   "group": "Drones/As It Is",
+   "noise": false,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 1544,
+   "name": "Pulse Harp",
+   "group": "Keys & Strings Plucked/As It Is",
+   "noise": false,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 2561,
+   "name": "Scan River",
+   "group": "Water & Weather/As It Is",
+   "noise": true,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 2567,
+   "name": "Rain River",
+   "group": "Water & Weather/As It Is",
+   "noise": true,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 2828,
+   "name": "Breathing Night",
+   "group": "Night & Earth/As It Is",
+   "noise": true,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 3077,
+   "name": "Dust Hull",
+   "group": "Machines & Cities/As It Is",
+   "noise": true,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 3084,
+   "name": "Breathing Engine",
+   "group": "Machines & Cities/As It Is",
+   "noise": true,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 3330,
+   "name": "Frozen Ritual",
+   "group": "Space & Ritual/As It Is",
+   "noise": false,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 3590,
+   "name": "Haze Crackle",
+   "group": "Grain & Crackle/As It Is",
+   "noise": true,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 3843,
+   "name": "Mosaic Archive",
+   "group": "Mosaics/As It Is",
+   "noise": false,
+   "why": "hoerprobe5"
+  },
+  {
+   "index": 5382,
+   "name": "Haze Turbine",
+   "group": "Drones & Industry/As It Is",
+   "noise": false,
+   "why": "drawn"
+  },
+  {
+   "index": 2452,
+   "name": "Bright Lattice Fifth",
+   "group": "Pure & Just/Bright",
+   "noise": false,
+   "why": "drawn"
+  },
+  {
+   "index": 6440,
+   "name": "Deep Pulse Neon",
+   "group": "Tape & City/Deep",
+   "noise": false,
+   "why": "drawn"
+  },
+  {
+   "index": 834,
+   "name": "Far Frozen Cello",
+   "group": "Strings/Far",
+   "noise": false,
+   "why": "drawn"
+  },
+  {
+   "index": 1204,
+   "name": "Looping Lattice Reed",
+   "group": "Organs & Horns/Looping",
+   "noise": false,
+   "why": "drawn"
+  },
+  {
+   "index": 8905,
+   "name": "Night Burst Cyclone",
+   "group": "Weather/Night",
+   "noise": true,
+   "why": "drawn"
+  },
+  {
+   "index": 1632,
+   "name": "Slow Cloud Keys",
+   "group": "Keys & Strings Plucked/Slow",
+   "noise": false,
+   "why": "drawn"
+  },
+  {
+   "index": 6124,
+   "name": "Wide Breathing Sigh",
+   "group": "Breath & Wind/Wide",
+   "noise": false,
+   "why": "drawn"
+  },
+  {
+   "index": 9571,
+   "name": "Slow Mosaic Starlight",
+   "group": "Glass & Space/Slow",
+   "noise": false,
+   "why": "drawn"
+  }
+ ]
+}
