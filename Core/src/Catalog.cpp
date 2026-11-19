@@ -127,6 +127,11 @@ const char *catalogGesture( int i )
     return i >= 0 && i < NumCatalogGestures ? CatalogGestures[i] : "";
 }
 
+const char *catalogHarmony( int i )
+{
+    return i >= 0 && i < NumCatalogHarmonies ? CatalogHarmonies[i] : "";
+}
+
 std::vector<int> paletteCategories( int palette )
 {
     const PaletteDef &p = Palettes[std::clamp( palette, 0, NumPalettes - 1 )];

@@ -26,6 +26,21 @@ constexpr float  NoiseFit = 0.35f;          ///< how well a noise unit "fits" an
 constexpr float  OctavesOfBright = 6.6439f; ///< octaves from 100 Hz to 10 kHz, the brightness axis
 constexpr int    BlockBudget = 4 << 20;     ///< units scored per block at most, over all requests (a dense haze samples)
 constexpr int    LeastCap = 4096;           ///< units a request scores at least (all of them when there are fewer)
+// Phase 7.2 (19.11.2026): harmony
+constexpr float ForeignCost = 1.5f;       ///< cost of a unit's power on notes its voice's template does not hold
+constexpr float ForeignEdge = 0.05f;      ///< a template weight under this is a foreign note
+constexpr float SalienceCost = 0.5f;      ///< cost of the power no single note explains, for a tonal request
+constexpr float TonalAsk = 0.35f;         ///< a request asking for less noise than this wants tone
+constexpr float PresTrimDb = 3.0f;        ///< a grain's gain falls by this at most when its presence is too much
+                                          ///< (6 dB from the upper quartile took 3-4 LU off the tonal presets and the
+                                          ///< loud tenth's presence under Rich's corridor; the ticks did not move)
+constexpr float PresPerOctave = 0.15f;    ///< how far a unit's presence moves on its axis an octave up (6 dB)
+constexpr float PresAllowAt = 0.18f;      ///< the presence a voice allows: the library's upper tenth at its
+constexpr float PresAllowSlope = 1.55f;   ///< brightness (150 clips, 16,858 units: 0.49 at 0.2, 0.80 at 0.4)
+constexpr float PresTrimSpan = 0.25f;     ///< the excess over which the trim comes to its full depth
+
+/** @brief A unit's words on the device: six float4 (Corpus.h, CorpusUnit). */
+constexpr int UnitWords = 6;
 
 /** @brief A clip as the device reads it. */
 struct DevClip
@@ -123,6 +138,23 @@ __device__ __forceinline__ float window( float x, float shape, float flat )
 }
 
 /**
+ * @brief The presence trim (Phase 7.2): a grain whose unit, moved by its transposition, holds more of 1.4-5.7 kHz than
+ *        its voice's brightness allows comes in up to PresTrimDb quieter -- grain edges there are what the ear reads as
+ *        grit, and the tamer only sees them after they are summed.
+ * @param[in] pres    the unit's presence (m_pres)
+ * @param[in] semis   the grain's transposition
+ * @param[in] bright  the brightness its voice asks for
+ * @return the gain factor, 0.5 .. 1
+ */
+__device__ __forceinline__ float presTrim( float pres, float semis, float bright )
+{
+    const float after = pres + semis * ( PresPerOctave / 12.0f );
+    const float allow = fmaxf( PresAllowAt + PresAllowSlope * bright, 0.05f );
+    const float over = fminf( fmaxf( ( after - allow ) / PresTrimSpan, 0.0f ), 1.0f );
+    return exp10f( -PresTrimDb * over * ( 1.0f / 20.0f ) );
+}
+
+/**
  * @brief Writes a newborn grain into its slot.
  * @param[out] g      the slot
  * @param[in]  r      the request
@@ -179,7 +211,7 @@ __device__ void bear( DevGrain &g, const GrainRequest &r, const DevClip &clip, d
 /**
  * @brief Chooses every request's grain (one block per request) and writes it into its slot.
  * @param[in]     req      the requests (each names its generation)
- * @param[in]     units0   generation 0's units, five float4 each
+ * @param[in]     units0   generation 0's units, six float4 each (UnitWords)
  * @param[in]     units1   generation 1's
  * @param[in]     nUnits0  how many in generation 0
  * @param[in]     nUnits1  and in generation 1
@@ -228,7 +260,8 @@ __global__ void __launch_bounds__( SelectThreads )
         if ( c.m_units > 0 )
         {
             const int k = min( c.m_units - 1, max( 0, static_cast<int>( at / UnitHop ) ) );
-            gain = __ldg( units + 5 * ( c.m_firstUnit + k ) + 3 ).w;
+            gain = __ldg( units + UnitWords * ( c.m_firstUnit + k ) + 3 ).w *
+                   presTrim( __ldg( units + UnitWords * ( c.m_firstUnit + k ) + 5 ).z, st.m_semis, r.m_bright );
         }
         bear( grains[r.m_slot], r, c, at, st.m_semis, gain, gen, fs );
         choices[blockIdx.x] = { -1, st.m_clip, st.m_semis + r.m_cents * 0.01f, 0.0f };
@@ -248,6 +281,15 @@ __global__ void __launch_bounds__( SelectThreads )
     const int   S = harmonic ? min( 12, static_cast<int>( r.m_shift ) ) : 0;
     const bool  octave = ( r.m_flags & REQ_OCTAVE ) != 0;
     const float centsSemis = r.m_cents * 0.01f;
+    // a request that asks for tone (Phase 7.2): a noisy unit no longer fits any chord by NoiseFit, a unit no single
+    // note explains costs, and the dice are half as loud
+    // (not the floor's: a palette without low tones -- Glass & Ice -- grounds itself on its noise; Dust Shard's bass
+    // fell to -17 dB without it)
+    const bool  tonalAsk = r.m_noise < TonalAsk && r.m_bus == 0;
+    const float temperature = tonalAsk ? 0.5f * r.m_temperature : r.m_temperature;
+    // foreign notes cost on the voices' buses only: an inharmonic palette's units read as several notes, and the
+    // floor's ground, low-passed under its second harmonic, would ground itself on noise without low partials
+    const float foreignCost = r.m_bus == 0 ? ForeignCost : 0.0f;
     int         stride = 1, start = 0;
     if ( nUnits > cap )
     {
@@ -258,23 +300,30 @@ __global__ void __launch_bounds__( SelectThreads )
     int   myUnit = -1;
     for ( int i = start + tid * stride; i < nUnits; i += SelectThreads * stride )
     {
-        const float4 a = __ldg( units + 5 * i ), b = __ldg( units + 5 * i + 1 ), cc = __ldg( units + 5 * i + 2 ),
-                     d = __ldg( units + 5 * i + 3 );
-        const int4   e = __ldg( reinterpret_cast<const int4 *>( units ) + 5 * i + 4 );
+        const float4 a = __ldg( units + UnitWords * i ), b = __ldg( units + UnitWords * i + 1 ),
+                     cc = __ldg( units + UnitWords * i + 2 ), d = __ldg( units + UnitWords * i + 3 );
+        const int4   e = __ldg( reinterpret_cast<const int4 *>( units ) + UnitWords * i + 4 );
         if ( e.w & UNIT_SILENT ) continue;   // nothing to hear
+        const float4 pu = __ldg( units + UnitWords * i + 5 );   // tune, pitch, presence
         const float  chroma[12] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, cc.x, cc.y, cc.z, cc.w };
         const float  bright = d.x, noise = d.y, onsetU = d.z;
         const float  tonal = 1.0f - noise;
+        const float  salience = tonalAsk ? SalienceCost * ( 1.0f - pu.y ) : 0.0f;
         const float  timbre = r.m_focus * 4.0f * ( noise - r.m_noise ) * ( noise - r.m_noise ) +
                              r.m_onsetWeight * ( onsetU - r.m_onset ) * ( onsetU - r.m_onset );
         float        bestCost = 1e30f, bestT = 0.0f;
         for ( int t = -S; t <= S; ++t )
         {
-            float fit = 0.0f;
+            float fit = 0.0f, foreign = 0.0f;
             if ( harmonic )
             {
 #pragma unroll
-                for ( int k = 0; k < 12; ++k ) fit += chroma[k] * tmpl[( k + t + 24 ) % 12];
+                for ( int k = 0; k < 12; ++k )
+                {
+                    const float w = tmpl[( k + t + 24 ) % 12];
+                    fit += chroma[k] * w;
+                    if ( w < ForeignEdge ) foreign += chroma[k] * chroma[k];   // the chroma's squares are power shares
+                }
             }
             int k = 0;
             if ( octave && e.z >= 0 )
@@ -282,15 +331,17 @@ __global__ void __launch_bounds__( SelectThreads )
                     -3, min( 1, __float2int_rn( ( r.m_centre - static_cast<float>( e.z + t ) ) * ( 1.0f / 12.0f ) ) ) );
             const float semis = static_cast<float>( t + 12 * k );
             const float brightAfter = bright + ( semis + centsSemis ) * ( 1.0f / ( 12.0f * OctavesOfBright ) );
-            const float fitEff = tonal * fit + ( 1.0f - tonal ) * NoiseFit;
+            const float fitEff = tonalAsk ? tonal * fit : tonal * fit + ( 1.0f - tonal ) * NoiseFit;
             // brighter than asked costs three times what darker does (13.11.2026): a bowl moved two octaves up put all its
             // partials into the air (Cloud Bowl's stretches of -21 dB over 5.7 kHz, Robert Rich's median -36); and a
             // grain moves one octave up at most
             const float over = brightAfter - r.m_bright;
             const float brightCost = r.m_focus * 4.0f * over * over * ( over > 0.0f ? BrightOverCost : 1.0f );
-            const float cost = ( harmonic ? r.m_harmony * ( 1.0f - fitEff ) : 0.0f ) + brightCost +
-                               ShiftCost * fabsf( static_cast<float>( t ) ) +
-                               OctaveCost * fabsf( static_cast<float>( k ) );
+            // foreign notes cost as far as the unit is tonal: a noise unit's peaks are not notes
+            const float cost =
+                ( harmonic ? r.m_harmony * ( 1.0f - fitEff + foreignCost * tonal * foreign + salience ) : 0.0f ) +
+                brightCost + ShiftCost * fabsf( static_cast<float>( t ) ) +
+                OctaveCost * fabsf( static_cast<float>( k ) );
             if ( cost < bestCost )
             {
                 bestCost = cost;
@@ -298,7 +349,7 @@ __global__ void __launch_bounds__( SelectThreads )
             }
         }
         const float u = unit01( hash2( r.m_seed, static_cast<unsigned int>( i ) ) );
-        const float score = -( bestCost + timbre ) + r.m_temperature * ( -__logf( -__logf( u ) ) );
+        const float score = -( bestCost + timbre ) + temperature * ( -__logf( -__logf( u ) ) );
         if ( score > myScore )
         {
             myScore = score;
@@ -328,24 +379,29 @@ __global__ void __launch_bounds__( SelectThreads )
         choices[blockIdx.x] = { -1, -1, 0.0f, -1e30f };
         return;
     }
-    const float4   d = units[5 * ui + 3];
-    const int4     e = reinterpret_cast<const int4 *>( units )[5 * ui + 4];
+    const float4   d = units[UnitWords * ui + 3];
+    const int4     e = reinterpret_cast<const int4 *>( units )[UnitWords * ui + 4];
+    const float4   pu = units[UnitWords * ui + 5];
     const DevClip &c = clips[e.x];
     double         at = e.y;
     const float    jitter = ( unit01( hash2( r.m_seed, 0x5B4A7u ) ) * 2.0f - 1.0f ) * r.m_spray * c.m_rate;
     at += jitter;
     if ( !c.m_loop ) at = fmin( fmax( at, 0.0 ), static_cast<double>( max( 0, c.m_frames - 1 ) ) );
-    bear( grains[r.m_slot], r, c, at, bestSemis[0], d.w, gen, fs );
+    // exact tuning (Phase 7.2): the unit's own distance from equal temperament comes off, so a unit 40 cents sharp
+    // lands where its note is asked, not 40 cents beside it; the followers read on with it
+    const float semis = bestSemis[0] - 0.01f * pu.x;
+    const float gain = d.w * presTrim( pu.z, semis, r.m_bright );
+    bear( grains[r.m_slot], r, c, at, semis, gain, gen, fs );
     if ( haveStream && ( r.m_flags & REQ_ANCHOR ) )
     {
         DevStream &st = streams[s];
         st.m_pos = e.y;
         st.m_clip = e.x;
         st.m_gen = gen;
-        st.m_semis = bestSemis[0];
-        st.m_gain = d.w;
+        st.m_semis = semis;
+        st.m_gain = gain;
     }
-    choices[blockIdx.x] = { ui, e.x, bestSemis[0] + r.m_cents * 0.01f, bestScore[0] };
+    choices[blockIdx.x] = { ui, e.x, semis + r.m_cents * 0.01f, bestScore[0] };
 }
 
 /**

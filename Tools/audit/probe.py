@@ -7,7 +7,9 @@ variant's rows and its change against the first variant.
     python Tools/audit/probe.py work/audit/probe71 --preset "Choir Psalm" --preset "Scan Bow" --seconds 120
         --variant base --variant tame0:tame=0 --variant bright-:bright+=-0.1 [--rows bass_med,pres_med]
 
-A variant is name[:key=value,key=value,...]; key+=d adds d to the preset's own value (read from Presets.inc).
+A variant is name[:key=value,key=value,...]; key+=d adds d to the preset's own value (read from Presets.inc);
+mod=<matrix> replaces the preset's modulation (mod= alone: none). A variant with nothing changed renders the preset
+again: two of them show how far a cold start scatters by itself.
 Renders are kept: a rerun measures what is there and renders only what is missing.
 """
 import argparse
@@ -146,7 +148,7 @@ def main():
             dest = os.path.join(out, '%05d_%s__%s.wav' % (i, name.replace(' ', '_'), vname))
             cmd = [rs.EXE, '--preset', str(i), '--seconds', '%g' % a.seconds]
             for kv in sets:
-                cmd += ['--set', kv]
+                cmd += ['--mod', kv[4:]] if kv.startswith('mod=') else ['--set', kv]
             jobs.append((cmd, dest))
             cells.append((name, vname, ' '.join(sets), dest))
     if not render(jobs, a.workers):

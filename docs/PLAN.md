@@ -298,12 +298,32 @@ sub at -19.9 (-15.1; his -21.2); the loudness range 9.4 LU (7.8). What changed:
 - Open from it: the air (-47.1, under his first quartile -- ask whether hoerprobe6 is dull at the top), grit and ticks
   (no lever in 7.1, to 7.2), the lows mono and narrower (0.72, to 7.3), Far Frozen Cello's drop (13 LU).
 
+## Phase 7.2, session one (19.11.2026): tuned units, the kernel, the swarm (docs/PLAN_SOUND.md 5.2)
+
+The user on hoerprobe6: "Passt, weiter mit 7.2". As played from a cold start the audit set's pitches now stand
+clearer: `pitch_sharp` 0.236 (7.1: 0.188, Rich 0.28, the target 0.25 not yet), `pitch_top5` 0.68 (0.59; his 0.65),
+presence grit 0.26 (0.28); bass and presence as in 7.1. What changed:
+
+- Units, second layout (Corpus.h/.cpp, 96 bytes, six float4): a harmonic sieve over 16384 frames gives the chroma from
+  the fundamentals (up to three; a tone's fifth harmonic is no longer a third), `m_tune` (cents from 440 Hz equal
+  temperament, from the clip's note for single-note clips), `m_pitch` (one series' share), `m_pres`. Cache version 7.
+- The kernel (Grains.cu): a grain takes its unit's tuning off; foreign notes cost (1.5 times their power share); a
+  voice asking for tone gets no NoiseFit, pays for power no single note explains and draws at half the temperature;
+  a presence trim of 3 dB at most. The floor's ground keeps the old rules (Dust Shard's bass).
+- The swarm's pitch walk 40 -> 8 cents, mostly shared by all voices; ground and bed walk with them.
+- Tools: probe.py's `mod=` variant; `catalogHarmony()`. Selftest: the sieve (four cases), exact tuning on the GPU, the
+  single note over the chord.
+- Open from it: `pitch_sharp` 0.236 (the chord mask, session two), ticks 212 (no lever yet), Choir Psalm 3-4 LU
+  quieter without its swells (the new chroma's anchors; the long four's loudness range 9.4 -> 7.4 LU), the harmony
+  rows (0.9 moves a minute).
+
 ## Open
 
 - **The sound plan, Phase 7 (docs/PLAN_SOUND.md, 18.11.2026):** the user on 0.6.0 -- still far too little bass, too
-  bright, hardly harmonic, no epic width and depth. 7.0 and 7.1 done; next 7.2 (harmony).
-- Listening (the user): hoerprobe6 (work/renders/hoerprobe6, Phase 7.1: the fifteen as played, -16.8 LUFS, Rich's
-  anchors beside them) -- enough bass now, the top dull or right?
+  bright, hardly harmonic, no epic width and depth. 7.0, 7.1 and 7.2's first session done; next 7.2's second (the
+  chord mask, voicing, palettes).
+- Listening (the user): hoerprobe7 (work/renders/hoerprobe7, Phase 7.2 session one: the fifteen as played, -16.8
+  LUFS, Rich's anchors beside them) -- do the pitches stand now? hoerprobe6 passed ("Passt", 19.11.2026).
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
 - Rich's measured conductor carried to Noctuary's Sleep Concert pack and Empyrean's Sleep Concert group (the user asked).
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had

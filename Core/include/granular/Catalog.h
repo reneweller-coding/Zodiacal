@@ -61,6 +61,12 @@ const char *catalogWorld( int i );
  * @return its name ("struck", "swell" ...)
  */
 const char *catalogGesture( int i );
+/**
+ * @brief A harmony's name.
+ * @param[in] i  the harmony
+ * @return its name ("single note", "maj7", "Dorian" ...)
+ */
+const char *catalogHarmony( int i );
 
 constexpr int NumPalettes = 24;                   ///< the palettes
 extern const char *const PaletteNames[NumPalettes];   ///< their names, as the panel shows them

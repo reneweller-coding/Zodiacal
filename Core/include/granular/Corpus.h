@@ -5,8 +5,16 @@
  *
  * A unit is the place a grain can start. Its description is what the GPU chooses by (Grains.cu): the twelve pitch
  * classes it holds (chroma), how bright it is (spectral centroid), how noisy (spectral flatness), whether something
- * begins there (spectral flux) and the gain that brings it to the corpus's level. Units are analysed once per clip
+ * begins there (spectral flux), the gain that brings it to the corpus's level, how far it stands from equal
+ * temperament, how clearly one note stands in it and its share in the presence band. Units are analysed once per clip
  * and cached under %LOCALAPPDATA%/Zodiacal/Units, so a palette loads again in the time the decoding takes.
+ *
+ * The pitches (Phase 7.2, 19.11.2026) are read over PitchWindow frames centred on the unit by a harmonic sieve: the
+ * spectrum's peaks, candidate fundamentals from the strongest of them and their halves and thirds, each scored by the
+ * power of the peaks within SieveCents of its first twelve multiples; the best one, then up to two more on what it
+ * left. The chroma holds those fundamentals (a tone's fifth harmonic is not a third) and the peaks no series explained
+ * at half weight. Until then every FFT bin went to its nearest pitch class: under about 370 Hz a bin was wider than a
+ * semitone, partials counted as notes, and a unit 40 cents off was moved by whole semitones and stayed 40 cents off.
  *
  * The audio is kept at the clip's own rate (44.1 kHz for the library); a grain's increment carries the ratio to the
  * engine's rate. Each clip is normalised to its peak before it is rounded to 16 bits, so the quiet field recordings
@@ -27,6 +35,7 @@ constexpr int UnitHop = 2048;      ///< source frames between two units (46 ms a
 constexpr int UnitWindow = 4096;   ///< source frames a unit is analysed over
 constexpr float UnitLevelDb = -20.0f;   ///< the RMS a grain is brought towards, dB
 constexpr double ClipSeconds = 24.0;     ///< seconds of each clip a palette loads (an excerpt the draw places)
+constexpr int    PitchWindow = 16384;    ///< source frames a unit's pitches are read over (370 ms at 44.1 kHz)
 
 /** @brief A unit's flags. */
 enum UnitFlagE : std::int32_t
@@ -37,11 +46,12 @@ enum UnitFlagE : std::int32_t
 };
 
 /**
- * @brief One place a grain can start, as the GPU reads it (80 bytes, five float4 on the device).
+ * @brief One place a grain can start, as the GPU reads it (96 bytes, six float4 on the device; 80 until 7.2).
  */
 struct CorpusUnit
 {
-    float        m_chroma[12];   ///< the pitch classes it holds, C first, unit length (all 0 for silence)
+    float m_chroma[12];   ///< the pitch classes it holds, C first, unit length (all 0 for silence); the squares
+                          ///< are power shares: its fundamentals, and the peaks no series explains at half weight
     float        m_bright;       ///< 0 dark (centroid 100 Hz) .. 1 bright (10 kHz), log axis
     float        m_noise;        ///< 0 tonal .. 1 noise (spectral flatness, log axis)
     float        m_onset;        ///< 0 steady .. 1 something begins here (spectral flux)
@@ -50,8 +60,14 @@ struct CorpusUnit
     std::int32_t m_frame;        ///< its first frame in the clip
     std::int32_t m_midi;         ///< the note its clip was made at, -1 none
     std::int32_t m_flags;        ///< UnitFlagE
+    float        m_tune;         ///< cents its pitches stand from equal temperament at 440 Hz (from its clip's note
+    ///< when that is known, -100 .. 100), times how sure the sieve is; a grain takes it off
+    float m_pitch;   ///< 0 .. 1: the share of its power one harmonic series explains (one note high; a
+                     ///< chord, noise low)
+    float m_pres;    ///< its share in 1.4-5.7 kHz, 0 (1e-4 and under) .. 1 (all of it), log axis
+    float m_spare;   ///< 0, for the next field
 };
-static_assert( sizeof( CorpusUnit ) == 80, "five float4 on the GPU" );
+static_assert( sizeof( CorpusUnit ) == 96, "six float4 on the GPU" );
 
 /** @brief One clip of the corpus. */
 struct CorpusClip
@@ -131,10 +147,13 @@ CorpusData loadCorpus( const std::vector<int> &clips, const std::string &library
  * @param[in]  frames  its length
  * @param[in]  rate    its sample rate
  * @param[in]  loop    a seamless loop (the last units wrap)
+ * @param[in]  prior   the note a single-note clip was made at, -1 none: when the sieve's strongest fundamental is
+ *                     within a semitone of its pitch class (any octave), that class is taken and the tuning read
+ *                     against it
  * @param[out] units   receives the units (m_clip, m_midi and m_flags left for the caller)
  * @param[out] unitDb  receives each unit's RMS, dB
  */
-void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loop, std::vector<CorpusUnit> &units,
-                   std::vector<float> &unitDb );
+void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loop, int prior,
+                   std::vector<CorpusUnit> &units, std::vector<float> &unitDb );
 
 }   // namespace granular

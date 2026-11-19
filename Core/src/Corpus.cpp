@@ -5,6 +5,7 @@
  */
 #include "granular/Corpus.h"
 
+#include "granular/Blur.h"
 #include "granular/Catalog.h"
 #include "granular/Dsp.h"
 
@@ -16,6 +17,7 @@
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -32,8 +34,21 @@ namespace
 {
 constexpr int          Half = UnitWindow / 2;   ///< bins of the spectrum used
 constexpr std::uint32_t CacheMagic = 0x494E555Au;   ///< "ZUNI"
-constexpr std::uint32_t CacheVersion = 6;           ///< bumped whenever the analysis changes
+constexpr std::uint32_t CacheVersion = 7;           ///< bumped whenever the analysis changes (7: the sieve, 7.2)
 constexpr float         Partial = 0.5f;   ///< how far a unit's own level is levelled (0 the clip's only .. 1 fully)
+// the harmonic sieve (Phase 7.2, 19.11.2026)
+constexpr double SieveLow = 30.0;       ///< the lowest peak it reads, Hz
+constexpr double SieveHigh = 5000.0;    ///< the highest, Hz
+constexpr int    SievePeaks = 60;       ///< the strongest peaks it keeps
+constexpr int    SieveSeeds = 8;        ///< peaks whose frequency, half and third are candidate fundamentals
+constexpr int    SieveHarmonics = 12;   ///< multiples of a candidate it looks for
+constexpr double SieveCents = 25.0;     ///< how near a peak must be to a multiple
+constexpr double SieveOctaveUp = 0.9;   ///< a higher candidate wins when it explains this much of the best's power
+constexpr double SieveLeast = 0.08;     ///< a series explaining less of the band's power is not a note
+constexpr int    SieveNotes = 3;        ///< fundamentals at most
+constexpr double SieveLoose = 0.5;      ///< the weight of peaks no series explains, in the chroma
+constexpr double SureFrom = 0.25;       ///< the explained share at which the tuning starts to count
+constexpr double SureSpan = 0.35;       ///< and over which it comes to count fully
 
 /** @brief The FFT's tables for UnitWindow points, made once. */
 struct FftTables
@@ -344,7 +359,10 @@ Loaded loadOne( const std::string &library, int index, std::uint32_t seed, doubl
     {
         out.m_units = {};
         out.m_units.m_loudDb = rmsDb( mono.data(), n );
-        analyseUnits( mono.data(), n, rate, c.m_kind == 1 && out.m_whole, out.m_units.m_units, out.m_units.m_unitDb );
+        // the clip's note is a prior for single notes only: a chord's or a scale's other notes are not its root
+        const int prior = std::strcmp( catalogHarmony( c.m_harmony ), "single note" ) == 0 ? c.m_midi : -1;
+        analyseUnits( mono.data(), n, rate, c.m_kind == 1 && out.m_whole, prior, out.m_units.m_units,
+                      out.m_units.m_unitDb );
         levelUnits( out.m_units );
         if ( !cache.empty() ) writeCache( cache, stamp, out.m_units );
     }
@@ -399,23 +417,212 @@ double CorpusData::seconds() const
     return s;
 }
 
-void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loop, std::vector<CorpusUnit> &units,
-                   std::vector<float> &unitDb )
+namespace
+{
+/** @brief A spectral peak the sieve reads. */
+struct Peak
+{
+    double m_hz;            ///< its frequency, parabolically interpolated
+    double m_pow;           ///< its power (the main lobe's five bins)
+    int    m_series = -1;   ///< the fundamental that explains it, -1 none yet
+    int    m_n = 0;         ///< as which multiple
+};
+
+/** @brief What the sieve reads from one spectrum. */
+struct PitchRead
+{
+    double m_power[12] = {};   ///< power per pitch class: the fundamentals, the loose peaks at half weight
+    double m_tune = 0.0;       ///< cents from equal temperament (from the prior's note when it was taken)
+    double m_pitch = 0.0;      ///< the strongest series' share of the band's power
+    double m_sure = 0.0;       ///< every series' share
+};
+
+/**
+ * @brief A frequency's pitch class.
+ * @param[in] hz  the frequency
+ * @return 0 (C) .. 11 (B), equal temperament at 440 Hz
+ */
+int pitchClassOf( double hz )
+{
+    return ( ( static_cast<int>( std::lround( 69.0 + 12.0 * std::log2( hz / 440.0 ) ) ) % 12 ) + 12 ) % 12;
+}
+
+/**
+ * @brief How much of the peaks left a candidate fundamental explains.
+ * @param[in] peaks  the peaks (those of a series already found are skipped)
+ * @param[in] f0     the candidate, Hz
+ * @return the power of the peaks within SieveCents of its multiples, halved when it has no fundamental of its own (a
+ *         virtual pitch under two real notes, C3 under C4 and G4, must lose to them)
+ */
+double sieveScore( const std::vector<Peak> &peaks, double f0 )
+{
+    double s = 0.0, top = 0.0, own = 0.0;
+    for ( const Peak &q : peaks )
+    {
+        if ( q.m_series >= 0 ) continue;
+        const long n = std::lround( q.m_hz / f0 );
+        if ( n < 1 || n > SieveHarmonics ) continue;
+        if ( std::fabs( 1200.0 * std::log2( q.m_hz / ( static_cast<double>( n ) * f0 ) ) ) >= SieveCents ) continue;
+        s += q.m_pow;
+        top = std::max( top, q.m_pow );
+        if ( n == 1 ) own = std::max( own, q.m_pow );
+    }
+    return own >= 0.01 * top ? s : 0.5 * s;
+}
+
+/**
+ * @brief Reads the notes of one power spectrum by a harmonic sieve.
+ * @param[in] pw     the power spectrum, PitchWindow / 2 bins
+ * @param[in] binHz  Hz a bin
+ * @param[in] prior  the note the clip was made at, -1 none
+ * @return the read
+ */
+PitchRead readPitch( const std::vector<float> &pw, double binHz, int prior )
+{
+    PitchRead out;
+    const int lo = std::max( 2, static_cast<int>( std::ceil( SieveLow / binHz ) ) );
+    const int hi = std::min( static_cast<int>( pw.size() ) - 3, static_cast<int>( SieveHigh / binHz ) );
+    double    band = 0.0, top = 0.0;
+    for ( int k = lo; k <= hi; ++k )
+    {
+        band += pw[k];
+        top = std::max( top, static_cast<double>( pw[k] ) );
+    }
+    if ( !( band > 0.0 ) ) return out;
+    std::vector<Peak> peaks;
+    for ( int k = lo; k <= hi; ++k )
+    {
+        if ( !( pw[k] > pw[k - 1] && pw[k] >= pw[k + 1] && pw[k] > top * 1e-5 ) ) continue;
+        const double a = std::log( pw[k - 1] + 1e-30 ), b = std::log( pw[k] + 1e-30 ),
+                     c = std::log( pw[k + 1] + 1e-30 );
+        const double den = a - 2.0 * b + c;
+        const double d = den < 0.0 ? std::clamp( 0.5 * ( a - c ) / den, -0.5, 0.5 ) : 0.0;
+        double       p = 0.0;
+        for ( int j = k - 2; j <= k + 2; ++j ) p += pw[j];
+        peaks.push_back( { ( k + d ) * binHz, p } );
+    }
+    std::sort( peaks.begin(), peaks.end(), []( const Peak &x, const Peak &y ) { return x.m_pow > y.m_pow; } );
+    if ( static_cast<int>( peaks.size() ) > SievePeaks ) peaks.resize( SievePeaks );
+    double f0s[SieveNotes] = {}, got[SieveNotes] = {};
+    int    notes = 0;
+    while ( notes < SieveNotes )
+    {
+        std::vector<double> cands;
+        int                 seeds = 0;
+        for ( const Peak &q : peaks )
+        {
+            if ( q.m_series >= 0 ) continue;
+            for ( int d = 1; d <= 3; ++d )
+                if ( q.m_hz / d >= 0.9 * SieveLow ) cands.push_back( q.m_hz / d );
+            if ( ++seeds == SieveSeeds ) break;
+        }
+        if ( cands.empty() ) break;
+        std::vector<double> score( cands.size() );
+        double              best = 0.0;
+        for ( size_t i = 0; i < cands.size(); ++i )
+        {
+            score[i] = sieveScore( peaks, cands[i] );
+            best = std::max( best, score[i] );
+        }
+        // the highest candidate that explains nearly as much: the note, not the octave under it
+        double f0 = 0.0, s = 0.0;
+        for ( size_t i = 0; i < cands.size(); ++i )
+            if ( score[i] >= SieveOctaveUp * best && cands[i] > f0 )
+            {
+                f0 = cands[i];
+                s = score[i];
+            }
+        if ( s < SieveLeast * band ) break;
+        for ( Peak &q : peaks )
+        {
+            if ( q.m_series >= 0 ) continue;
+            const long n = std::lround( q.m_hz / f0 );
+            if ( n < 1 || n > SieveHarmonics ) continue;
+            if ( std::fabs( 1200.0 * std::log2( q.m_hz / ( static_cast<double>( n ) * f0 ) ) ) >= SieveCents ) continue;
+            q.m_series = notes;
+            q.m_n = static_cast<int>( n );
+        }
+        f0s[notes] = f0;
+        got[notes] = s;
+        ++notes;
+    }
+    // the tuning: the circular mean (period 100 cents) of the fundamentals the explained peaks imply, by power
+    double re = 0.0, im = 0.0;
+    for ( const Peak &q : peaks )
+    {
+        if ( q.m_series < 0 ) continue;
+        const double cents = 1200.0 * std::log2( q.m_hz / q.m_n / 440.0 );
+        re += q.m_pow * std::cos( 2.0 * 3.14159265358979 * cents / 100.0 );
+        im += q.m_pow * std::sin( 2.0 * 3.14159265358979 * cents / 100.0 );
+    }
+    if ( notes > 0 && ( re != 0.0 || im != 0.0 ) )
+        out.m_tune = std::atan2( im, re ) / ( 2.0 * 3.14159265358979 ) * 100.0;
+    for ( int i = 0; i < notes; ++i )
+    {
+        int pc = pitchClassOf( f0s[i] );
+        if ( i == 0 && prior >= 0 )
+        {   // the clip's note decides between the two neighbours a unit far off stands between
+            double rel = std::fmod( 1200.0 * std::log2( f0s[0] / 440.0 ) - 100.0 * ( prior - 69 ), 1200.0 );
+            if ( rel > 600.0 ) rel -= 1200.0;
+            if ( rel <= -600.0 ) rel += 1200.0;
+            if ( std::fabs( rel ) < 100.0 )
+            {
+                pc = ( ( prior % 12 ) + 12 ) % 12;
+                out.m_tune += 100.0 * std::lround( ( rel - out.m_tune ) / 100.0 );
+            }
+        }
+        out.m_power[pc] += got[i];
+    }
+    for ( const Peak &q : peaks )
+        if ( q.m_series < 0 ) out.m_power[pitchClassOf( q.m_hz )] += SieveLoose * q.m_pow;
+    double all = 0.0;
+    for ( int i = 0; i < notes; ++i ) all += got[i];
+    out.m_pitch = notes > 0 ? std::min( 1.0, got[0] / band ) : 0.0;
+    out.m_sure = std::min( 1.0, all / band );
+    return out;
+}
+
+/**
+ * @brief The Hann window of PitchWindow points, made once.
+ * @return the window
+ */
+const std::vector<float> &pitchHann()
+{
+    static const std::vector<float> w = []
+    {
+        std::vector<float> h( PitchWindow );
+        for ( int i = 0; i < PitchWindow; ++i )
+            h[static_cast<size_t>( i )] =
+                static_cast<float>( 0.5 - 0.5 * std::cos( 2.0 * 3.14159265358979 * i / PitchWindow ) );
+        return h;
+    }();
+    return w;
+}
+
+}   // namespace
+
+void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loop, int prior,
+                   std::vector<CorpusUnit> &units, std::vector<float> &unitDb )
 {
     (void)loop;
     const FftTables                 &t = fftTables();
+    static const RealFft             pitchFft( PitchWindow );   // forward() keeps no state: shared by the loaders
+    const std::vector<float>        &hann = pitchHann();
     std::vector<std::complex<float>> x( UnitWindow );
     std::vector<float>               mag( Half ), prev( Half, 0.0f ), flux;
-    std::vector<int>                 pcOf( Half, -1 );
+    std::vector<float>               px( PitchWindow ), pre( PitchWindow ), pim( PitchWindow ), ppw( PitchWindow / 2 );
     const double                     binHz = rate / UnitWindow;
-    int                              lo = 1, hi = Half - 1, flatLo = 1, flatHi = Half - 1;
+    int                              lo = 1, hi = Half - 1, flatLo = 1, flatHi = Half - 1, presLo = Half, presHi = 0;
     for ( int k = 1; k < Half; ++k )
     {
         const double f = k * binHz;
-        if ( f >= 50.0 && f <= 5000.0 )
-            pcOf[k] = ( ( static_cast<int>( std::lround( 69.0 + 12.0 * std::log2( f / 440.0 ) ) ) % 12 ) + 12 ) % 12;
         if ( f < 100.0 ) flatLo = k + 1;
         if ( f <= 10000.0 ) flatHi = k;
+        if ( f >= 1425.0 && f < 5700.0 )
+        {
+            presLo = std::min( presLo, k );
+            presHi = std::max( presHi, k );
+        }
     }
     const size_t first = units.size();
     bool         havePrev = false;
@@ -425,8 +632,7 @@ void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loo
         const float  db = rmsDb( w, UnitWindow );
         for ( int i = 0; i < UnitWindow; ++i ) x[i] = { w[i] * t.m_hann[i], 0.0f };
         fft( x );
-        double pSum = 0.0, fSum = 0.0, magSum = 0.0, fluxSum = 0.0, logSum = 0.0, linSum = 0.0;
-        float  chroma[12] = {};
+        double pSum = 0.0, fSum = 0.0, magSum = 0.0, fluxSum = 0.0, logSum = 0.0, linSum = 0.0, presSum = 0.0;
         for ( int k = lo; k <= hi; ++k )
         {
             const float p = std::norm( x[k] );
@@ -435,7 +641,7 @@ void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loo
             fSum += p * ( k * binHz );
             magSum += mag[k];
             if ( havePrev ) fluxSum += std::max( 0.0f, mag[k] - prev[k] );
-            if ( pcOf[k] >= 0 ) chroma[pcOf[k]] += mag[k];
+            if ( k >= presLo && k <= presHi ) presSum += p;
             if ( k >= flatLo && k <= flatHi )
             {
                 logSum += std::log( p + 1e-12 );
@@ -446,10 +652,29 @@ void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loo
         havePrev = true;
         CorpusUnit u{};
         const bool silent = db < -70.0f || !( pSum > 0.0 );
-        double     norm = 0.0;
-        for ( float c : chroma ) norm += static_cast<double>( c ) * c;
-        norm = std::sqrt( norm );
-        for ( int k = 0; k < 12; ++k ) u.m_chroma[k] = norm > 0.0 ? static_cast<float>( chroma[k] / norm ) : 0.0f;
+        // the pitches over PitchWindow frames centred on the unit (zeros past the clip's ends)
+        const std::int64_t at = s + UnitWindow / 2 - PitchWindow / 2;
+        for ( int i = 0; i < PitchWindow; ++i )
+        {
+            const std::int64_t j = at + i;
+            px[static_cast<size_t>( i )] = j >= 0 && j < frames ? mono[j] * hann[static_cast<size_t>( i )] : 0.0f;
+        }
+        pitchFft.forward( px.data(), pre.data(), pim.data() );
+        for ( int k = 0; k < PitchWindow / 2; ++k )
+            ppw[static_cast<size_t>( k )] = pre[static_cast<size_t>( k )] * pre[static_cast<size_t>( k )] +
+                                            pim[static_cast<size_t>( k )] * pim[static_cast<size_t>( k )];
+        const PitchRead pr = silent ? PitchRead{} : readPitch( ppw, rate / PitchWindow, prior );
+        double          norm = 0.0;
+        for ( double c : pr.m_power ) norm += c;
+        for ( int k = 0; k < 12; ++k )
+            u.m_chroma[k] = norm > 0.0 ? static_cast<float>( std::sqrt( pr.m_power[k] / norm ) ) : 0.0f;
+        const double sure = std::clamp( ( pr.m_sure - SureFrom ) / SureSpan, 0.0, 1.0 );
+        u.m_tune = static_cast<float>( pr.m_tune * sure );
+        u.m_pitch = static_cast<float>( pr.m_pitch );
+        u.m_pres = pSum > 0.0
+                       ? std::clamp( static_cast<float>( 1.0 + std::log10( std::max( presSum / pSum, 1e-9 ) ) / 4.0 ),
+                                     0.0f, 1.0f )
+                       : 0.0f;
         const double centroid = pSum > 0.0 ? fSum / pSum : 100.0;
         u.m_bright = std::clamp( static_cast<float>( std::log2( std::max( centroid, 1.0 ) / 100.0 ) / std::log2( 100.0 ) ),
                                  0.0f, 1.0f );
@@ -486,7 +711,7 @@ bool addClip( CorpusData &corpus, const float *L, const float *R, std::int64_t f
     if ( frames < UnitWindow || !normalise( L, R, frames, rate, l.m_audio, mono ) ) return false;
     l.m_rate = rate;
     l.m_units.m_loudDb = rmsDb( mono.data(), frames );
-    analyseUnits( mono.data(), frames, rate, loop, l.m_units.m_units, l.m_units.m_unitDb );
+    analyseUnits( mono.data(), frames, rate, loop, midi, l.m_units.m_units, l.m_units.m_unitDb );
     levelUnits( l.m_units );
     if ( l.m_units.m_units.empty() ) return false;
     l.m_ok = true;

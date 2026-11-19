@@ -63,6 +63,9 @@ constexpr float  GroundNotch = 5.0f;       ///< and their notch: the fifth harmo
 constexpr float  GroundNotchQ = 3.0f;      ///< wide enough for a unit some 30 cents off (-20 dB there)
 constexpr float  GroundHarmMax = 0.5f;     ///< the harmonics' power at most this of the fundamental's (-3 dB)
 constexpr float  GroundBassRead = 0.7f;    ///< the amplitude FloorMatch's bass meter reads of a pure ground tone
+constexpr float  SwarmCents = 8.0f;        ///< the swarm's pitch walk at Swarm 1, cents (40 until 7.2; 12 left
+                                           ///< Choir Psalm's pitches 0.04 less sharp than no walk)
+constexpr float  SwarmOwnCents = 0.3f;     ///< the share of it a voice walks alone (the rest every voice together)
 constexpr float  GroundLevelerFall = 6.0f;   ///< seconds the ground's levelers take to follow a falling power
 constexpr float LoopDrive = 0.2f;         ///< the long loop's saturation
 constexpr float  FloorBassAim = -7.8f;     ///< the floor's bass aim, dB of the whole (Phase 7.1, by the audit set)
@@ -1199,7 +1202,11 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     for ( int k = 0; k < 4; ++k ) sw[k] = 0.7071f * ( v.m_walk[k] + m_globalWalk[k] );
     const float panOff = swarm * 0.8f * sw[0];
     const float brightOff = swarm * 0.25f * sw[1];
-    const float centsOff = swarm * 40.0f * sw[2];
+    // the pitch walk (Phase 7.2): SwarmCents, mostly the walk every voice shares -- each voice's own walk of 40 cents
+    // put two voices on one note some 13 cents apart at a usual Swarm (0.32), and pitches did not stand
+    const float centsOff =
+        swarm * SwarmCents *
+        ( SwarmOwnCents * v.m_walk[2] + std::sqrt( 1.0f - SwarmOwnCents * SwarmOwnCents ) * m_globalWalk[2] );
     const float densFactor = std::exp( swarm * 0.7f * sw[3] );
 
     const float length = ground ? p[ParamIdE::GROUND_LENGTH] : bed ? p[ParamIdE::BED_LENGTH] : p[ParamIdE::LENGTH];
@@ -1299,7 +1306,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             r.m_focus = 0.6f;
             r.m_onsetWeight = 2.0f;
             r.m_temperature = 0.01f;
-            r.m_cents = tune + 0.3f * centsOff + 3.0f * g;
+            r.m_cents = tune + centsOff + 3.0f * g;   // with the voices' walk: the intervals stay
             r.m_length = std::max( 16.0f, length * std::exp( 0.15f * m_rng.bipolar() ) * fs );
             const float gp = std::clamp( 0.2f * m_rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
             const float gt = ( gp + 1.0f ) * 0.78539816f;
@@ -1327,7 +1334,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             r.m_focus = 0.5f;
             r.m_onsetWeight = 2.0f;
             r.m_temperature = 0.02f;
-            r.m_cents = tune + 0.5f * centsOff + 5.0f * g;
+            r.m_cents = tune + centsOff + 5.0f * g;
             r.m_length = std::max( 16.0f, length * std::exp( 0.2f * m_rng.bipolar() ) * fs );
             const float bp = std::clamp( v.m_pan + 0.5f * m_rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
             const float bt = ( bp + 1.0f ) * 0.78539816f;
@@ -2370,8 +2377,8 @@ void Engine::mixDown( int n )
             // minute at a chord change). The leveler's 30 ms catch it now, before FloorMatch sees anything change.
             for ( int i = 0; i < n; ++i )
             {
-                const float ml = m_groundMeter[0].run( gL[i] ), mr = m_groundMeter[1].run( gR[i] );
-                pw += 0.5 * ( static_cast<double>( ml ) * ml + static_cast<double>( mr ) * mr );
+                const float meterL = m_groundMeter[0].run( gL[i] ), meterR = m_groundMeter[1].run( gR[i] );
+                pw += 0.5 * ( static_cast<double>( meterL ) * meterL + static_cast<double>( meterR ) * meterR );
             }
             const float  pf[2] = { static_cast<float>( pw / n ), static_cast<float>( ph / n ) };
             float *const pows[2] = { &m_groundPow, &m_groundHarmPow };

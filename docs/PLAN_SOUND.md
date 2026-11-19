@@ -183,7 +183,8 @@ what he heard as missing bass came from the presence 4.5 dB over his median (bas
 (correlation 0.57 against 0.16), a ground that is one bare sine -- and a bank played between -21 and -31 LUFS, unlevelled
 (the levels wait for 7.4), where quiet presets lose their bass first. C's width was not answered with D: the width
 rows stay at his median, and hoerprobe6 asks again. If hoerprobe6 still sounds thin with all rows met, **ASK** -- do
-not raise the bass past this row on your own.
+not raise the bass past this row on your own. The user on hoerprobe6 (19.11.2026): "Passt, weiter mit 7.2" -- the bass
+and the top as they are; nothing said on the width, so its rows stay at his median for 7.3.
 
 Kept from Phase 6, must not get worse: the outliers (`jump_max`, a 3 s window over the median of its 30 s; Rich's own
 median is 6.4 LU, so the corridor is his, the limit catches the worst: 0.6.0 had 10.4 in Far Frozen Cello); the
@@ -354,8 +355,8 @@ drops off; `calm=1`; octaves 0; the bank's `bright` minus 0.1. Note which moves 
 - **The air** -- a row added in 7.1 (section 3), since it fell unseen: darker units and the lower voices'
   transposition took it from -46.8 to -53.7 dB, 14 under his calm median, while the ear test the user chose (D) had
   it at -39.3. BalanceMatch may now raise the air by 12 dB (4 before) from -70 dB of the whole (-50) and its lower
-  edge is -40: the set's air -47.1, 1.5 dB under his first quartile -- **open: does hoerprobe6 sound dull at the
-  top?** (ASK; 15 dB of lift or a source of air are the next steps if so.)
+  edge is -40: the set's air -47.1, 1.5 dB under his first quartile -- asked with hoerprobe6 whether the top sounds
+  dull; the user (19.11.2026): "Passt, weiter mit 7.2". The air stays as it is.
 - **Step 5**: the drops 3 dB lower, their brightness falling with the register as a voice's, capped at 0.55 and held
   to (Focus 0.6) -- one drop in Far Frozen Cello still rises 13 LU over its half minute (it did 10.4 in 0.6.0;
   without drops 4.5). **Grit and ticks did not move**: none of Calm, the drops, the octaves, Brightness, Noise,
@@ -438,6 +439,47 @@ modulated cents, ensemble) carries most of the loss, fix that first and re-measu
 7. Audit, selftest, pluginval. `work/renders/hoerprobe7`. Commit after session one (steps 1-3) and after session
    two. **Stop** after each.
 
+**Session one done 19.11.2026** (steps 1-3; the set `work/audit/p72` against 7.1's `work/audit/p71`):
+- **Cause probe** (work/audit/probe72*, 120 s from a cold start; Choir Psalm / Haze Drone / Breathing Night at
+  0.14 / 0.24 / 0.12): detune 0, the modulation off, ensemble 0, blur 0, feedback and patina off, variety 0,
+  harmony 1, chord 0 each moved `pitch_sharp` -0.02 .. +0.07, all of them together +0.06 / +0.05 / +0.01. Not in the
+  list and the largest single one: **the swarm's pitch walk** (40 cents times Swarm, each voice its own walk: two
+  voices on one note some 13 cents apart at the bank's median Swarm) +0.07 / +0.07 / -0.01. The grains dry (every
+  stage after them off) +0.05 / -0.07 / -0.01; the grain's window (length 1.6 s, plateau 0.8, spray 0, coherence 1)
+  at most +0.05 each. The renders are reproducible now (a second base render equal to the first). Not probed: a palette
+  of single-note textures -- there is none; of the catalogue's 5,452 tonal clips 3,920 are single notes, 938 chords and
+  594 melodic scales (its harmony class says which). The library's tuning (120 tonal clips, the sieve in Python):
+  median 2.8 cents from 440 Hz, upper quartile 7.8, 18 % over 10 cents, 8 % over 20.
+- **Step 1** as written, and: a candidate with no fundamental of its own (no peak at it of 1 % of its series'
+  strongest) scores half -- else C3 explains C4, E4 and G4's partials and a chord reads as one note; peaks from 30 Hz
+  (a low E2's fundamental lies under 60); the clip's note is a prior for single-note clips only (`catalogHarmony()`):
+  a chord's or a scale's root is not its units' note; `m_tune` is stored times how sure the sieve is (its explained
+  share from 0.25 to 0.6), the kernel takes it off as it is; `m_pres` on four decades like `m_noise`. Cache version 7.
+  Selftest: A3 + 30 cents -> tune 30.2, pitch 1.00; C major -> three notes, pitch 0.41; noise -> pitch 0.00; 82 Hz -> E.
+- **Step 2** as written, and: the floor's ground keeps NoiseFit and pays no foreign notes -- with either, Dust Shard's
+  bass fell from -6.3 to -17 dB (Glass & Ice: its inharmonic units read as several notes, its ice and snow have no
+  lows); the presence trim starts at the library's upper tenth for the voice's brightness (`m_pres` 0.18 + 1.55 *
+  brightness; 150 clips, 16,858 units) and takes 3 dB at most -- 6 dB from the upper quartile took the loud tenth's
+  presence under the corridor and did not move the ticks. Selftest: D4 + 40 cents lands within 3 cents of D4 (0.0),
+  a single-note voice takes the single note over a chord that holds it.
+- **Step 3**: only what the probe showed -- the swarm's pitch walk 40 -> 8 cents at Swarm 1, 30 % of it each voice's
+  own, the rest the walk all voices share; ground and bed take the whole walk (their 0.3 / 0.5 of it moved them
+  against the voices). After steps 1-2 the swarm was the main smear left (Swarm 0 then: +0.14 on both). The bank's
+  detune, the modulation depths, ensemble and wow stay: after the swarm, detune 0 and ensemble 0 moved -0.03 .. +0.02.
+- **Results** (7.1 -> session one, Rich's median): `pitch_sharp` 0.188 -> 0.236 (0.28; target >= 0.25 **not yet**;
+  presets under 0.20: 10 -> 3 of 16), `pitch_top5` 0.59 -> 0.68 (0.65), grit 0.28 -> 0.26 (0.26), ticks 214 -> 212
+  (163; 11 of 24 over 216), bass -6.3 -> -6.3 (under his median 4 -> 1 of 24), low 60-250 -3.0 -> -2.5, sub -19.9 ->
+  -23.4, presence -24.2 -> -23.8, its loud tenth -17.8 -> -18.2, presence over low -20.3 -> -21.4 (0.4 dark of the
+  corridor), air -47.1 -> -47.9, outliers 6.6 -> 6.0, the set's median loudness -25.1 LUFS as before.
+- **Worse**: the loudness range of the long four 9.4 -> 7.4 LU (6.95 / 8.0 / 7.4 in this session's three runs; the
+  limit 6.5 holds) -- mostly Choir Psalm (11.9 -> 7.9), 3-4 LU quieter and without its swells. Diagnostic builds with
+  the new costs, the tuning and the trim off left it 3.0 LU quieter: the new chroma alone chooses other anchors, and
+  the swells were single clips' crescendos its followers read along. The harmony rows (the audio's own moves) fell
+  further, 2.9 -> 0.9 moves a minute, 7.8 -> 9.4 s standing -- re-measure them after session two, as section 3 says.
+- Session two: the chord mask (4), voicing (5), palettes (6), then the pitch rows and the harmony rows again; ticks
+  and grit with the mask. Listening set `work/renders/hoerprobe7` (the fifteen from `work/audit/p72`, -16.8 LUFS,
+  Rich's anchors beside them).
+
 ### 5.3 Phase 7.3 -- width, depth and the slow form (one to two sessions)
 
 Goal: rows `corr_low` to LRA. The picture to build: one or two voices that *stand somewhere* close, a field far
@@ -512,5 +554,7 @@ Cause probe (Haze Drone, Choir Psalm): `bass_mono=40`; the hall's send cut at 70
 2. The anchors: the five proposed in 5.0 ("die Vorschläge sollten passen").
 3. The first 256 presets: **all presets may change** in 7.4.
 
-Still open, each asked where it comes up: C's width (not answered with D; hoerprobe6), and the go-ahead for the
-bank measure's fourteen hours of GPU (5.4).
+4. hoerprobe6 (Phase 7.1): **"Passt, weiter mit 7.2"** (19.11.2026) -- the bass and the top as they are.
+
+Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
+his median for 7.3), and the go-ahead for the bank measure's fourteen hours of GPU (5.4).

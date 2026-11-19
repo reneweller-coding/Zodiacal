@@ -76,6 +76,55 @@ void noise( double seconds, std::vector<float> &L, std::vector<float> &R )
     }
 }
 
+/**
+ * @brief Harmonic tones together, stereo: each fundamental with eight partials at 1 / n.
+ * @param[in]  f0s      the fundamentals, Hz
+ * @param[in]  seconds  its length
+ * @param[out] L        receives left
+ * @param[out] R        receives right
+ */
+void harmonic( const std::vector<double> &f0s, double seconds, std::vector<float> &L, std::vector<float> &R )
+{
+    const size_t n = static_cast<size_t>( seconds * 44100.0 );
+    L.assign( n, 0.0f );
+    R.assign( n, 0.0f );
+    for ( double f0 : f0s )
+        for ( int k = 1; k <= 8; ++k )
+            for ( size_t i = 0; i < n; ++i )
+                L[i] += static_cast<float>(
+                    0.15 / k * std::sin( 2.0 * 3.14159265358979 * k * f0 * static_cast<double>( i ) / 44100.0 ) );
+    R = L;
+}
+
+/**
+ * @brief The pitch a signal holds near a frequency: the strongest of a one-cent scan over +-60 cents.
+ * @param[in] x     the signal
+ * @param[in] hz    where to look
+ * @param[in] rate  its rate
+ * @return the frequency found, Hz
+ */
+double pitchNear( const std::vector<float> &x, double hz, double rate )
+{
+    double best = 0.0, at = hz;
+    for ( int c = -60; c <= 60; ++c )
+    {
+        const double f = hz * std::pow( 2.0, c / 1200.0 ), w = 2.0 * 3.14159265358979 * f / rate;
+        double       re = 0.0, im = 0.0;
+        for ( size_t i = 0; i < x.size(); ++i )
+        {
+            const double win = 0.5 - 0.5 * std::cos( 2.0 * 3.14159265358979 * static_cast<double>( i ) / x.size() );
+            re += win * x[i] * std::cos( w * static_cast<double>( i ) );
+            im += win * x[i] * std::sin( w * static_cast<double>( i ) );
+        }
+        if ( re * re + im * im > best )
+        {
+            best = re * re + im * im;
+            at = f;
+        }
+    }
+    return at;
+}
+
 /** @return a corpus of three clips: A3 (220 Hz), E4 (329.6 Hz), noise */
 CorpusData testCorpus()
 {
@@ -175,6 +224,29 @@ void testAnalysis()
     check( e.m_bright > a.m_bright && n.m_bright > e.m_bright, "brightness follows the centroid" );
     check( std::fabs( 20.0f * std::log10( a.m_gain * 0.98f / std::sqrt( 2.0f ) ) - UnitLevelDb ) < 1.0f,
            "a unit's gain brings it to the corpus's level" );
+
+    // the sieve (Phase 7.2): a tone's tuning and clarity, a chord's three notes, noise, a low E
+    CorpusData         s;
+    std::vector<float> L, R;
+    harmonic( { 220.0 * std::pow( 2.0, 30.0 / 1200.0 ) }, 3.0, L, R );
+    addClip( s, L.data(), R.data(), static_cast<std::int64_t>( L.size() ), 44100.0, 57, false, "A3+30", -1, -1 );
+    harmonic( { 261.63, 329.63, 392.0 }, 3.0, L, R );
+    addClip( s, L.data(), R.data(), static_cast<std::int64_t>( L.size() ), 44100.0, -1, false, "C major", -1, -1 );
+    noise( 3.0, L, R );
+    addClip( s, L.data(), R.data(), static_cast<std::int64_t>( L.size() ), 44100.0, -1, false, "noise", -1, -1 );
+    harmonic( { 82.41 }, 3.0, L, R );
+    addClip( s, L.data(), R.data(), static_cast<std::int64_t>( L.size() ), 44100.0, -1, false, "E2", -1, -1 );
+    auto mid = [&s]( int clip ) -> const CorpusUnit &
+    { return s.m_units[static_cast<size_t>( s.m_clips[static_cast<size_t>( clip )].m_firstUnit + 30 )]; };
+    const CorpusUnit &t = mid( 0 ), &ch = mid( 1 ), &nz = mid( 2 ), &lo = mid( 3 );
+    check( std::fabs( t.m_tune - 30.0f ) < 4.0f && t.m_pitch > 0.85f && peakPc( t ) == 9,
+           "a tone at A3 + 30 cents: tune " + std::to_string( t.m_tune ) + ", pitch " + std::to_string( t.m_pitch ) );
+    int entries = 0;
+    for ( float v : ch.m_chroma ) entries += v > 0.3f ? 1 : 0;
+    check( ch.m_pitch < 0.6f && entries == 3 && ch.m_chroma[0] > 0.3f && ch.m_chroma[4] > 0.3f && ch.m_chroma[7] > 0.3f,
+           "a C major chord: three notes (" + std::to_string( entries ) + "), pitch " + std::to_string( ch.m_pitch ) );
+    check( nz.m_pitch < 0.2f, "noise holds no note (pitch " + std::to_string( nz.m_pitch ) + ")" );
+    check( peakPc( lo ) == 4, "a low tone at 82 Hz lands on E (" + std::to_string( peakPc( lo ) ) + ")" );
 }
 
 /** @brief The GPU: what it chooses and how it renders. */
@@ -243,7 +315,69 @@ void testGpu()
     }
     check( tail == 0.0, "and is silent after its length" );
 
-    // 5. a quarter of a million slots summed in one block
+    // 5. exact tuning (Phase 7.2): a tone 40 cents sharp sounds where its note is asked, beside one in tune
+    {
+        CorpusData         tc;
+        std::vector<float> L, R;
+        harmonic( { 220.0 }, 4.0, L, R );
+        addClip( tc, L.data(), R.data(), static_cast<std::int64_t>( L.size() ), 44100.0, 57, false, "A3", -1, -1 );
+        harmonic( { 293.66 * std::pow( 2.0, 40.0 / 1200.0 ) }, 4.0, L, R );
+        addClip( tc, L.data(), R.data(), static_cast<std::int64_t>( L.size() ), 44100.0, 62, false, "D4+40", -1, -1 );
+        GrainEngine tg;
+        if ( tg.open( cfg, &error ) && tg.upload( tc, 0, &error ) )
+        {
+            double found[2] = {};
+            for ( int k = 0; k < 2; ++k )
+            {
+                tg.clearGrains();
+                GrainRequest q = request( 0 );
+                q.m_template[k == 0 ? 9 : 2] = 1.0f;
+                q.m_harmony = 1.0f;
+                q.m_length = static_cast<float>( 1.5 * cfg.sampleRate );
+                q.m_flat = 0.9f;
+                std::vector<float> got;
+                for ( int b = 0; b < static_cast<int>( 1.4 * cfg.sampleRate ) / cfg.blockSize; ++b )
+                {
+                    tg.render( b == 0 ? &q : nullptr, b == 0 ? 1 : 0, 1, out.data() );
+                    got.insert( got.end(), out.begin(), out.begin() + cfg.blockSize );
+                }
+                got.erase( got.begin(), got.begin() + static_cast<std::ptrdiff_t>( 0.3 * cfg.sampleRate ) );
+                found[k] = 1200.0 * std::log2( pitchNear( got, k == 0 ? 220.0 : 293.66, cfg.sampleRate ) /
+                                               ( k == 0 ? 220.0 : 293.66 ) );
+            }
+            check( std::fabs( found[0] ) < 3.0 && std::fabs( found[1] ) < 3.0 && std::fabs( found[0] - found[1] ) < 5.0,
+                   "a tone 40 cents sharp lands in tune: " + std::to_string( found[1] ) + " cents, the tuned one " +
+                       std::to_string( found[0] ) );
+        }
+        else
+            check( false, "the tuning test's corpus goes up: " + error );
+    }
+
+    // 6. a single-note voice gets the single note, not the chord that holds it (foreign notes cost, Phase 7.2)
+    {
+        CorpusData         cc;
+        std::vector<float> L, R;
+        harmonic( { 220.0, 277.18, 329.63 }, 3.0, L, R );
+        addClip( cc, L.data(), R.data(), static_cast<std::int64_t>( L.size() ), 44100.0, -1, false, "A major", -1, -1 );
+        harmonic( { 220.0 }, 3.0, L, R );
+        addClip( cc, L.data(), R.data(), static_cast<std::int64_t>( L.size() ), 44100.0, 57, false, "A3", -1, -1 );
+        GrainEngine cg;
+        if ( cg.open( cfg, &error ) && cg.upload( cc, 0, &error ) )
+        {
+            GrainRequest q = request( 0 );
+            q.m_template[9] = 0.97f;   // its own note with a little of its fifth, as makeTemplate gives it
+            q.m_template[4] = 0.24f;
+            q.m_harmony = 0.8f;
+            q.m_shift = 0.0f;
+            cg.render( &q, 1, 1, out.data() );
+            check( cg.choices()[0].m_clip == 1, "a single-note voice takes the single note, not the chord (" +
+                                                    std::to_string( cg.choices()[0].m_clip ) + ")" );
+        }
+        else
+            check( false, "the chord test's corpus goes up: " + error );
+    }
+
+    // 7. a quarter of a million slots summed in one block
     GrainEngine big;
     GrainConfig bc = cfg;
     bc.maxGrains = 262144;
