@@ -375,9 +375,8 @@ their loudness range 8.9 -> 10.05 LU (Rich 11.3), the balance and the image as s
   phase (its chords hold the fifths, its harmony moves under once a
   minute; its many voices take the mids' coherence): Noctuary's and Empyrean's second conductor and figures, once
   theirs are finished (the user, 19.11.2026: "erst mal 7.3").
-- Listening (the user): hoerprobe9 (work/renders/hoerprobe9, Phase 7.3 session two: the fifteen as played, -16.8
-  LUFS, Choir Psalm ten minutes whole, Rich's anchors) -- does it breathe over minutes? hoerprobe7b (the chord mask)
-  not answered; hoerprobe6, 7 and 8 passed (19.11.2026).
+- Listening (the user): hoerprobe6, 7, 8 and 9 passed (19.11.2026; hoerprobe9, the slow form: "Passt");
+  hoerprobe7b (the chord mask) not answered.
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
 - Rich's measured conductor carried to Noctuary's Sleep Concert pack and Empyrean's Sleep Concert group (the user asked).
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had

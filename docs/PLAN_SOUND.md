@@ -677,6 +677,7 @@ on hoerprobe8: "Passt, Sitzung zwei"):
    bring ClusterBrain up to theirs (hearing itself and the other, the veto, Root Every), Empyrean's figures as the near
    tones, Brain 2 on the far plane, the bank towards thirds.
 7. hoerprobe8 (Phase 7.3, session one): **"Passt, Sitzung zwei"** (19.11.2026) -- the lows and the planes stand.
+8. hoerprobe9 (Phase 7.3, session two): **"Passt"** (19.11.2026) -- the slow form stands; 7.3 is closed.
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3), and the go-ahead for the bank measure's fourteen hours of GPU (5.4).
