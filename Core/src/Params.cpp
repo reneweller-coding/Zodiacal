@@ -325,6 +325,11 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::TAME, "tame", "Tame Highs", "Master", 0.f, 1.f, 1.f, 1.f, "" ),
     F( P::CHORD_MASK, "chord_mask", "Tune", "Tuning", 0.f, 1.f, 0.5f, 1.f, "" ),
     F( P::PLANE_DEPTH, "planes", "Depth", "Space", 0.f, 1.f, 0.6f, 1.f, "" ),
+    F( P::BRAIN_ROOT_EVERY, "brain_root_every", "Root Every", "Conductor", 20.f, 1200.f, 240.f, 0.5f, "s" ),
+    T( P::BRAIN2_ON, "brain2_on", "Brain 2", "Conductor", 0.f ),
+    I( P::BRAIN2_INTERVAL, "brain2_interval", "Interval", "Conductor", -24.f, 24.f, -12.f, "st" ),
+    I( P::BRAIN2_NOTES, "brain2_notes", "Notes 2", "Conductor", 1.f, 6.f, 2.f, "" ),
+    F( P::BRAIN2_RATE, "brain2_rate", "Rate 2", "Conductor", 2.f, 300.f, 60.f, 0.5f, "s" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

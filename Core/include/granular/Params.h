@@ -246,6 +246,13 @@ enum class ParamIdE : int
     CHORD_MASK,        ///< holds the far plane and the hall's send to the partials of the notes sounding (Phase 7.2)
     PLANE_DEPTH,       ///< the voices on planes: near, middle, far, this far apart (Phase 7.3)
 
+    // Phase 7.5 (19.11.2026): Noctuary's and Empyrean's conductors
+    BRAIN_ROOT_EVERY,   ///< the shortest time a root stands, seconds (it must move after three times it)
+    BRAIN2_ON,          ///< the second conductor, in the background on the far plane
+    BRAIN2_INTERVAL,    ///< its root and register against the first one's, semitones
+    BRAIN2_NOTES,       ///< its notes at once
+    BRAIN2_RATE,        ///< seconds between its events
+
     COUNT   ///< the number of parameters
 };
 

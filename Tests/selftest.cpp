@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -1177,6 +1178,188 @@ void testLeveler()
 }
 
 /**
+ * @brief An engine for the conductors' audit: no corpus, nothing rendered.
+ * @param[in] seed  the dice
+ * @return the engine, or null
+ */
+std::unique_ptr<Engine> conductorEngine( std::uint64_t seed )
+{
+    auto         e = std::make_unique<Engine>();
+    EngineConfig cfg;
+    cfg.m_realtimeGpuClass = false;
+    cfg.m_maxGrains = 4096;
+    cfg.m_corpusBytes = 1u << 20;
+    cfg.m_seed = seed;
+    if ( !e->prepare( cfg, nullptr ) ) return nullptr;
+    e->setRealtime( false );
+    return e;
+}
+
+/**
+ * @brief Whether two pitches rub: a semitone, a major seventh or a tritone apart (in cents, folded into the octave).
+ * @param[in] a  Hz
+ * @param[in] b  Hz
+ * @return true when they rub
+ */
+bool rubbing( double a, double b )
+{
+    double c = std::fmod( std::fabs( 1200.0 * std::log2( a / b ) ), 1200.0 );
+    c = std::min( c, 1200.0 - c );
+    return ( c > 25.0 && c < 150.0 ) || c > 550.0;
+}
+
+/**
+ * @brief The conductors (Phase 7.5, after Noctuary's testConductorsListen and testConductorOwnVoices).
+ *
+ * Two conductors that hear each other: the second on the fifth, both Free, three seeds of an hour without audio
+ * (auditConductor) -- the share of the time a note of one stands a semitone, a major seventh or a tritone from a note of
+ * the other, within two octaves, is small (Noctuary: 41 % before they heard each other, none with the veto). A conductor
+ * that hears its own notes: three notes at Consonance 0.95 hold no minor second or ninth among them. And the second
+ * conductor's notes stand on the far plane.
+ */
+void testConductors()
+{
+    double rub = 0.0, both = 0.0;
+    for ( std::uint64_t seed : { 1151ull, 1152ull, 1153ull } )
+    {
+        auto e = conductorEngine( seed );
+        if ( !e )
+        {
+            check( false, "an engine for the conductors" );
+            return;
+        }
+        e->setParam( ParamIdE::AUTO, 1.0f );
+        e->setParam( ParamIdE::AUTO_MODE, 0.0f );
+        e->setParam( ParamIdE::AUTO_RATE, 20.0f );
+        e->setParam( ParamIdE::AUTO_NOTES, 3.0f );
+        e->setParam( ParamIdE::BRAIN2_ON, 1.0f );
+        e->setParam( ParamIdE::BRAIN2_INTERVAL, 7.0f );
+        e->setParam( ParamIdE::BRAIN2_NOTES, 2.0f );
+        e->setParam( ParamIdE::BRAIN2_RATE, 15.0f );
+        std::map<int, double> held[3];   // per conductor: note -> Hz
+        double                last = 0.0;
+        auto                  tally = [&]( double now )
+        {
+            if ( now > 60.0 && !held[1].empty() && !held[2].empty() )
+            {
+                const double dt = now - std::max( last, 60.0 );
+                bool         r = false;
+                for ( const auto &a : held[1] )
+                    for ( const auto &b : held[2] )
+                        r = r || ( std::fabs( 1200.0 * std::log2( a.second / b.second ) ) < 2400.0 &&
+                                   rubbing( a.second, b.second ) );
+                both += dt;
+                if ( r ) rub += dt;
+            }
+            last = now;
+        };
+        e->auditConductor( 3600.0, 0.005,
+                           [&]( double at, int which, const BrainEvent &ev )
+                           {
+                               tally( at );
+                               if ( ev.m_type == BrainEvent::TypeE::NOTE_ON )
+                                   held[which][ev.m_note] = e->frequencyOf( ev.m_note );
+                               else
+                                   held[which].erase( ev.m_note );
+                           } );
+        tally( 3600.0 );
+    }
+    const double share = 100.0 * rub / std::max( both, 1.0 );
+    std::printf(
+        "  [probe] %.1f %% of %.0f s with both sounding: a semitone, a major seventh or a tritone across them\n", share,
+        both );
+    check( both > 3.0 * 3000.0, "conductors: both sound most of the three hours" );
+    check( share < 3.0, "conductors: the two hear each other and seldom rub (" + std::to_string( share ) + " %)" );
+
+    double own = 0.0, sounding = 0.0;
+    for ( std::uint64_t seed : { 1171ull, 1172ull, 1173ull } )
+    {
+        auto e = conductorEngine( seed );
+        if ( !e )
+        {
+            check( false, "an engine for the conductor" );
+            return;
+        }
+        e->setParam( ParamIdE::AUTO, 1.0f );
+        e->setParam( ParamIdE::AUTO_MODE, 0.0f );
+        e->setParam( ParamIdE::AUTO_RATE, 12.0f );
+        e->setParam( ParamIdE::AUTO_NOTES, 3.0f );
+        e->setParam( ParamIdE::CONSONANCE, 0.95f );
+        std::map<int, double> held;
+        double                last = 0.0;
+        auto                  tally = [&]( double now )
+        {
+            if ( now > 60.0 && held.size() >= 2 )
+            {
+                const double dt = now - std::max( last, 60.0 );
+                bool         r = false;
+                for ( auto a = held.begin(); a != held.end(); ++a )
+                    for ( auto b = std::next( a ); b != held.end(); ++b )
+                    {
+                        const double d = std::fabs( 1200.0 * std::log2( a->second / b->second ) );
+                        r = r || ( d > 25.0 && d < 150.0 ) || ( d > 1225.0 && d < 1350.0 );
+                    }
+                sounding += dt;
+                if ( r ) own += dt;
+            }
+            last = now;
+        };
+        e->auditConductor( 3600.0, 0.005,
+                           [&]( double at, int which, const BrainEvent &ev )
+                           {
+                               if ( which != 1 ) return;
+                               tally( at );
+                               if ( ev.m_type == BrainEvent::TypeE::NOTE_ON )
+                                   held[ev.m_note] = e->frequencyOf( ev.m_note );
+                               else
+                                   held.erase( ev.m_note );
+                           } );
+        tally( 3600.0 );
+    }
+    const double ownShare = 100.0 * own / std::max( sounding, 1.0 );
+    std::printf( "  [probe] Free, three notes at Consonance 0.95: %.1f %% of %.0f s with a minor second or ninth\n",
+                 ownShare, sounding );
+    check( sounding > 3.0 * 3000.0 && ownShare < 2.0,
+           "conductor: set consonant, it puts no minor second beside its own notes (" + std::to_string( ownShare ) +
+               " %)" );
+
+    {   // the second conductor's notes stand on the far plane
+        auto         e = std::make_unique<Engine>();
+        EngineConfig cfg;
+        cfg.m_realtimeGpuClass = false;
+        cfg.m_maxGrains = 65536;
+        cfg.m_corpusBytes = 16u << 20;
+        e->setParam( ParamIdE::AUTO, 0.0f );
+        e->setParam( ParamIdE::DROPS, 0.0f );
+        e->setParam( ParamIdE::BED, 0.0f );
+        e->setParam( ParamIdE::PLANE_DEPTH, 1.0f );
+        e->setParam( ParamIdE::DISTANCE, 0.5f );
+        e->setParam( ParamIdE::SWARM, 0.0f );
+        e->setParam( ParamIdE::BRAIN2_ON, 1.0f );
+        e->setParam( ParamIdE::BRAIN2_RATE, 3.0f );
+        if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( testCorpus() ) ) )
+        {
+            check( false, "an engine for the second conductor" );
+            return;
+        }
+        std::vector<float> L, R;
+        run( *e, 12.0, L, R );
+        std::vector<GrainDot> dots;
+        e->grainDots( dots, 0.0 );
+        float nearest = 2.0f;
+        int   count = 0;
+        for ( const GrainDot &d : dots )
+            if ( d.m_voice >= 0 && d.m_voice < MaxVoices )
+            {
+                nearest = std::min( nearest, d.m_far );
+                ++count;
+            }
+        check( count > 10 && nearest >= 0.7f, "the second conductor's notes stand far (" + std::to_string( count ) +
+                                                  " grains, the nearest at " + std::to_string( nearest ) + ")" );
+    }
+}
+
+/**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
  * @param[in] argv  the program and that part: only the tests whose name holds it run
@@ -1195,7 +1378,7 @@ int main( int argc, char **argv )
         { "Analysis", testAnalysis },     { "Gpu", testGpu },         { "Engine", testEngine },
         { "Modulation", testModulation }, { "Floor", testFloor },     { "GroundHarmonics", testGroundHarmonics },
         { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Leveler", testLeveler },
-        { "Glide", testGlide },           { "Library", testLibrary }
+        { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

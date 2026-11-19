@@ -194,7 +194,8 @@ def conductor(v, word, b):
     renders of this instrument the same way. Noctuary's researched ranges for him (events every 40 - 180 s, holds of
     minutes) left the harmony standing 13 s and moving three times a minute; three to five notes, events every 8 - 20 s
     in Free mode and 12 - 30 s in Chords, holds of 1.5 - 7 times the gap brought it to 3 - 4 s and 15 moves (texture.py).
-    The rest of the character from Noctuary's row for him (not measured); the bed under it all."""
+    The rest of the character from Noctuary's row for him (not measured); the bed under it all. Thirds 0.4 - 0.7 since
+    Phase 7.5 (0.1 - 0.4: the set held fifths 0.39 of its pairs and thirds 0.28 against Rich's 0.23 and 0.36)."""
     u = v["auto_rate"]
     lo, hi = (12.0, 30.0) if v["auto_mode"] else (8.0, 20.0)
     rate = math.exp(math.log(lo) + u * (math.log(hi) - math.log(lo)))
@@ -206,7 +207,7 @@ def conductor(v, word, b):
              brain_surprise=b.uniform(0.4, 0.55), brain_homeostat=b.uniform(0.3, 0.5), brain_dejavu=b.uniform(0.1, 0.3),
              brain_loop=b.randint(6, 10), brain_spread=b.uniform(0.5, 0.75), brain_bias=b.uniform(0.0, 0.2),
              brain_layers=b.uniform(0.6, 0.9), brain_bass_hold=b.uniform(2.0, 4.0), brain_top_soft=b.uniform(0.4, 0.7),
-             brain_thirds=b.uniform(0.1, 0.4), brain_seventh=b.uniform(0.6, 0.9), bed=b.uniform(0.4, 0.65),
+             brain_thirds=b.uniform(0.4, 0.7), brain_seventh=b.uniform(0.6, 0.9), bed=b.uniform(0.4, 0.65),
              bed_length=b.uniform(1.8, 3.5))
 
 
@@ -430,6 +431,17 @@ def preset(group, gi, arch, ai, mi=0):
     # Cyclone's presence 5-6 dB up, a hundred ticks a minute more)
     d = rng_for("depth73/" + gname + "/" + name)
     v["planes"] = d.uniform(0.1, 0.3) if (field or word == "Dust" or v["noise"] >= 0.45) else d.uniform(0.5, 0.75)
+    # Phase 7.5 (19.11.2026): the conductors as Noctuary's and Empyrean's -- the root may move after 40 - 120 s (Root
+    # Every; Noctuary's Sleep Concert after Rich 40 - 80, four minutes fixed before), and in two fifths of the tonal
+    # presets a second conductor in the background on the far plane: an octave under, a fifth or an octave over, one to
+    # three notes, its events three to six times as far apart as the first one's
+    c = rng_for("brain75/" + gname + "/" + name)
+    v["brain_root_every"] = c.uniform(40.0, 120.0)
+    if not (field or word == "Dust" or v["noise"] >= 0.45) and c.random() < 0.4:
+        v["brain2_on"] = 1
+        v["brain2_interval"] = c.choice([-12, -12, 7, 12])
+        v["brain2_notes"] = c.choice([1, 2, 2, 3])
+        v["brain2_rate"] = min(300.0, v["auto_rate"] * c.uniform(3.0, 6.0))
     # Phase 7.3, session two: the slow form -- Env 6 one swell over 90 - 240 s (Swell: 8 shape seconds a round), the
     # rows in mod_text; its octave rows, where a preset drew Env 6 for them, swell along
     v["env6_shape"] = 0

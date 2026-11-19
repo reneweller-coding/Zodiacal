@@ -55,6 +55,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <queue>
@@ -273,6 +274,22 @@ public:
     int sounding( int *notes, float *gains ) const;
     /** @return the conductor's root (MIDI) */
     int conductorRoot() const { return m_rootView.load( std::memory_order_relaxed ); }
+    /**
+     * @brief The conductors on their own clock with nothing rendered (Phase 7.5, as Noctuary's): an hour of their notes
+     *        in a second, the way the selftest measures how they choose. Reads the parameters as set, unmodulated; not
+     *        while the engine renders.
+     * @param[in] seconds  how long
+     * @param[in] dt       the step, seconds
+     * @param[in] sink     receives the time, the conductor (1 the first, 2 the second) and the event
+     */
+    void auditConductor( double seconds, double dt,
+                         const std::function<void( double, int, const BrainEvent & )> &sink );
+    /**
+     * @brief A note's pitch as the tuning in force plays it.
+     * @param[in] note  MIDI note
+     * @return Hz
+     */
+    double frequencyOf( int note ) const;
 
     /**
      * @brief Sets the modulation matrix (any thread; taken at the next block).
@@ -345,7 +362,7 @@ private:
     struct Voice
     {
         int    m_note = -1;          ///< its note, -1 free
-        int    m_source = 0;         ///< 0 played, 1 the conductor
+        int           m_source = 0;   ///< 0 played, 1 the conductor, 2 the ground, 3 the bed, 4 the second conductor
         float  m_vel = 1.0f;         ///< its velocity
         float         m_aim = 0.0f;         ///< a bed voice: the level its envelope moves to
         bool   m_releasing = false;  ///< let go
@@ -383,6 +400,7 @@ private:
     void startVoice( int note, float vel, int source );
     void stopVoice( int note, int source );
     void refreshTuning();
+    void readBrainParams();
     void requestCorpus();
     void requestRoom( float level );
     void loadRoom( int index, const std::string &library );
@@ -446,6 +464,10 @@ private:
     std::uint32_t                m_voiceClock = 0;  ///< counts voice starts
     ClusterBrain                 m_brain;           ///< the conductor
     BrainParams                  m_bp;              ///< its parameters
+    ClusterBrain                 m_brain2;          ///< the second conductor, in the background (Phase 7.5)
+    BrainParams                  m_bp2;             ///< its parameters: the first one's, its own pace and register
+    bool                         m_brain2On = false;       ///< it plays
+    int                          m_brain2Interval = -12;   ///< its root against the first one's, semitones
     FixedScale                   m_scale;           ///< the scale in force
     int                          m_scaleIndex = -1; ///< which
     int                          m_rootPc = -1;     ///< its root

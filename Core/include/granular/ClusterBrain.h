@@ -27,6 +27,8 @@
  * to keep, and the measurements beside them are what it did before and after.
  *
  * @note Copied from Noctuary `Core/include/ambient/ClusterBrain.h` at d263f54 (12.10.2026); namespace granular, macros GRANULAR_.
+ *       Brought up to Noctuary c2ca493 (19.11.2026): Root Every, the two conductors hear each other (listenTo), the
+ *       veto against a semitone, major seventh or tritone to the other's notes, a conductor hears its own notes.
  * @author Rene Weller
  */
 #pragma once
@@ -905,6 +907,13 @@ struct BrainParams
     float m_homeTime = 60.0f;    ///< minutes after which that pull is at its strongest
     float m_memory = 0.0f;       ///< minutes in which a chord already heard may not return
     float m_degreeSwap = 0.0f;   ///< chance a root change also exchanges one degree of the supply
+    /**
+     * @brief Root Every (13.11.2026): the shortest time a root stands, seconds -- R6.1's four minutes by default; the
+     *        root must move after three times it (R6.1's twelve). Robert Rich's recordings, measured, change their
+     *        harmony every four seconds or so; a sleep concert built on them wants its root to move within a minute
+     *        or two, not a quarter of an hour.
+     */
+    float m_rootEvery = 240.0f;
     /** @} */
     // ---- the review against ambient harmony (25.09.2026)
     /**
@@ -1061,6 +1070,7 @@ public:
         m_stepRequested = false;
         for ( int &r : m_recent ) r = -1;
         m_recentHead = 0;
+        m_otherCount = 0;
         for ( auto &s : m_slots )
         {
             s.m_note = -1;
@@ -1233,6 +1243,117 @@ public:
      * @return true between requestStep() and the tick that acts on it
      */
     bool stepPending() const { return m_stepRequested; }
+
+    /**
+     * @brief The other conductor's notes, as they sound now, for this one's choices to be weighed against too
+     *        (19.11.2026).
+     *
+     * Two conductors shared a root and nothing else: each chose its notes against the root and its own voices, and
+     * the second's could stand a semitone or a tritone from the first's -- each clean by itself, the two together
+     * not (Gannet Colony: 32 % of their pairs a semitone, 30 % a tritone). Each note the other sounds weighs on a
+     * candidate now as the root does in Free mode, in both modes: its consonance with the candidate to the power the
+     * conductor's Consonance asks, so one set for clusters still allows them. Called before update() every block;
+     * nullptr (or a silent other) and the conductor draws exactly what it drew alone.
+     * @param[in] other   the other conductor, or nullptr
+     * @param[in] freqOf  frequency of a MIDI note in the engine's current scale
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    void listenTo( const ClusterBrain *other, FreqFnT &&freqOf )
+    {
+        m_otherCount = 0;
+        if ( !other ) return;
+        for ( const auto &s : other->m_slots )
+            if ( s.m_note >= 0 && m_otherCount < Slots )   // one chosen and about to begin counts: it will sound
+                m_otherHz[m_otherCount++] = freqOf( s.m_note );
+    }
+
+    /**
+     * @brief Whether a candidate rubs against this conductor's own notes: a minor second or a minor ninth from one of
+     *        the voices that stay, for a conductor whose Consonance is at least a half (19.11.2026). A step from the
+     *        voice that leaves is allowed; stepRubs() cuts their overlap instead.
+     *
+     * Free mode weighs a candidate against the root alone, and Smooth makes the nearest step the likeliest: a
+     * conductor of one note walked by semitones, each new note beginning while the old one still held, a minor second
+     * standing for half a minute at every change (Leaf Depth, Consonance at 1, every overlap of the hour). Chords
+     * mode heard its voices but in a mean of harmonic entropy, where a semitone (0.10) is hardly worse than a third
+     * (0.17). Only the closest rub is vetoed, the minor second and the minor ninth: a major seventh and a tritone are
+     * colours a chord of this music is made of, and stay to the weights. Asked in Free mode's draw, in chooseNote()
+     * and against the deja vu ring; a conductor set for clusters (Consonance under a half) keeps them.
+     * @param[in] fc      the candidate, Hz
+     * @param[in] p       the knobs
+     * @param[in] freqOf  frequency of a MIDI note in the engine's current scale
+     * @return true when it is out
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    bool rubsOwn( double fc, const BrainParams &p, FreqFnT &&freqOf ) const
+    {
+        if ( p.m_consonance < 0.5f ) return false;
+        auto close = [fc]( double f )
+        {
+            const double d = std::fabs( 1200.0 * std::log2( fc / f ) );
+            return ( d > 25.0 && d < 150.0 ) || ( d > 1225.0 && d < 1350.0 );
+        };
+        for ( const auto &s : m_slots )
+            if ( s.m_note >= 0 && s.m_remaining >= 0.0 && close( freqOf( s.m_note ) ) ) return true;
+        return false;
+    }
+
+    /**
+     * @brief Whether a new note is a minor second or a minor ninth from the voice it replaces, for a conductor whose
+     *        Consonance is at least 0.3: then the step is a step of a line, not a chord, and the old voice does not
+     *        stay for the whole Overlap beside it but at most two seconds (19.11.2026). The threshold is lower than
+     *        the vetoes' half: the night's arc (Arc Harmony) lowers Consonance towards its climax, and the tension it
+     *        means is in the chords, not in a step's leftover -- Grit Passage, set at 0.58, walked by semitones under
+     *        the arc with each old note nineteen seconds beside its successor.
+     *
+     * rubsOwn() at first vetoed the step itself, and a conductor that leads its voices by step (Smooth, a single
+     * voice) all but stopped moving -- Leaf Depth from seven changes an hour to one. The step was never the rub; the
+     * thirty-five seconds the two notes sounded together were.
+     * @param[in] arriving  MIDI
+     * @param[in] leaving   MIDI
+     * @param[in] p         the knobs
+     * @param[in] freqOf    frequency of a MIDI note in the engine's current scale
+     * @return true when the overlap is to be cut
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    bool stepRubs( int arriving, int leaving, const BrainParams &p, FreqFnT &&freqOf ) const
+    {
+        if ( p.m_consonance < 0.3f || arriving < 0 || leaving < 0 ) return false;
+        const double d = std::fabs( 1200.0 * std::log2( freqOf( arriving ) / freqOf( leaving ) ) );
+        return ( d > 25.0 && d < 150.0 ) || ( d > 1225.0 && d < 1350.0 );
+    }
+
+    /**
+     * @brief Whether a candidate rubs against the other conductor: a semitone, a major seventh or a tritone from one of
+     *        its notes (listenTo()), within two octaves, for a conductor whose Consonance is at least a half.
+     *
+     * The weight alone was not enough. Harmonic entropy, which consonanceOf() reads, lies close together below the
+     * fourth -- a semitone 0.10, a whole tone 0.13, a major third 0.17 -- so even to the power 2.4 a semitone to the
+     * other was only three and a half times less likely than a third, and where the rules left one candidate (one note
+     * each, keys snapping in a just scale) it won however poorly it scored: Pedal Line held C# against the second's D
+     * for twenty minutes. A veto here, in the draw of Free mode, in chooseNote() and against the deja vu ring; when it
+     * empties the field Chords mode widens its allowance as it always did, and Free mode waits for its next decision.
+     * A conductor set for clusters (Consonance under a half) keeps the weight only.
+     * @param[in] fc  the candidate, Hz
+     * @param[in] p   the knobs
+     * @return true when it is out
+     */
+    bool againstOther( double fc, const BrainParams &p ) const
+    {
+        if ( m_otherCount == 0 || p.m_consonance < 0.5f ) return false;
+        for ( int k = 0; k < m_otherCount; ++k )
+        {
+            const double d = std::fabs( 1200.0 * std::log2( fc / m_otherHz[k] ) );
+            if ( d >= 2400.0 ) continue;
+            double c = std::fmod( d, 1200.0 );
+            c = std::min( c, 1200.0 - c );
+            if ( ( c > 25.0 && c < 150.0 ) || ( c > 550.0 && c < 650.0 ) ) return true;
+        }
+        return false;
+    }
 
     /**
      * @brief What the conductor is holding, so another one can take it over.
@@ -1516,7 +1637,10 @@ public:
                         // Admissible like any other note -- in range, rested, not a constellation
                         // heard lately, and by the rules -- except that a pivot tone may be the
                         // leading note, which is the one place R4.4 allows it.
-                        if ( fits && admissible( c, lo, hi, p, freqOf, true ) )
+                        // And it stands beside the other voices as any chosen note must (19.11.2026): Grit Passage's
+                        // pivot was a B flat under a sounding B for nineteen seconds.
+                        if ( fits && admissible( c, lo, hi, p, freqOf, true ) && !rubsOwn( freqOf( c ), p, freqOf ) &&
+                             !againstOther( freqOf( c ), p ) )
                         {
                             found = c;
                             break;
@@ -1614,7 +1738,10 @@ public:
                     lastVoiceDue = true;
                     continue;
                 }
-                if ( m_sinceOn < static_cast<double>( p.m_overlap ) ) continue;
+                const double wait = stepRubs( m_lastNote, s.m_note, p, freqOf )
+                                        ? std::min( static_cast<double>( p.m_overlap ), 2.0 )
+                                        : static_cast<double>( p.m_overlap );
+                if ( m_sinceOn < wait ) continue;
             }
             if ( p.m_releaseGap > 0.0f && m_sinceOff < static_cast<double>( p.m_releaseGap ) ) continue;
             if ( p.m_memory > 0.0f ) rememberChord( chordKey( -1, freqOf ) );   // the constellation that ends here
@@ -1797,13 +1924,18 @@ public:
                  m_now - m_pitchOffAt[static_cast<size_t>( c )] < static_cast<double>( p.m_retrigger ) )
                 continue;
             const double fc = freqOf( c );
-            bool         duplicate = false;   // with snapped keys two keys can share one pitch
+            if ( againstOther( fc, p ) ) continue;      // the other conductor's notes (listenTo())
+            if ( rubsOwn( fc, p, freqOf ) ) continue;   // its own, a minor second or ninth
+            bool duplicate = false;                     // with snapped keys two keys can share one pitch
             for ( auto &s : m_slots )
                 if ( s.m_note >= 0 && std::fabs( std::log2( freqOf( s.m_note ) / fc ) ) * 1200.0 < 1.0 )
                     duplicate = true;
             if ( duplicate ) continue;
             const double cons = p.consonanceOf( fc, rootFreq );
             float        w = static_cast<float>( std::pow( cons, p.m_consonance * 3.0f ) );
+            // the other conductor's notes, weighed as the root is (listenTo())
+            for ( int k = 0; k < m_otherCount; ++k )
+                w *= static_cast<float>( std::pow( p.consonanceOf( fc, m_otherHz[k] ), p.m_consonance * 3.0f ) );
             w *= 0.6f + 0.4f * static_cast<float>( 1.0 - std::fabs( c - mid ) / half );
             // Octave doubling is rare -- but the two rules disagree here, and the disagreement is
             // real rather than a wrinkle to be smoothed over. "A doubling is not a new colour" is a
@@ -1901,7 +2033,7 @@ public:
             // last bit of its random stream.
             const float chance = moveChanceOf( p );
             const float u = m_rng.uniform();
-            if ( anchorNote < 0 && chance > 0.0f && ( u < chance || m_rootAge > 720.0 ) )
+            if ( anchorNote < 0 && chance > 0.0f && ( u < chance || m_rootAge > 3.0 * p.m_rootEvery ) )
             {
                 const int was = m_root;
                 if ( !m_rootHold ) wanderRoot( low, high, freqOf, p );
@@ -2201,7 +2333,7 @@ private:
         {   // as in Free mode: the dice, or twelve minutes (R6.1), and the draw made either way
             const float chance = moveChanceOf( p );
             const float u = m_rng.uniform();
-            if ( m_settled && !m_rootHold && chance > 0.0f && ( u < chance || m_rootAge > 720.0 ) )
+            if ( m_settled && !m_rootHold && chance > 0.0f && ( u < chance || m_rootAge > 3.0 * p.m_rootEvery ) )
                 wanderRoot( low, high, freqOf, p );
         }
 
@@ -2283,7 +2415,9 @@ private:
                 if ( l.m_note < 0 )
                 {
                     l.m_note = leaving;
-                    l.m_in = static_cast<double>( p.m_overlap );
+                    l.m_in = stepRubs( arriving, leaving, p, freqOf )
+                                 ? std::min( static_cast<double>( p.m_overlap ), 2.0 )
+                                 : static_cast<double>( p.m_overlap );
                     parked = true;
                     break;
                 }
@@ -2919,7 +3053,9 @@ private:
             const float rule = ruleWeight( c, low, high, rootSounding, p, freqOf );
             if ( rule <= 0.0f ) continue;
             const double fc = freqOf( c );
-            bool         duplicate = false;
+            if ( againstOther( fc, p ) ) continue;      // the other conductor's notes (listenTo())
+            if ( rubsOwn( fc, p, freqOf ) ) continue;   // its own, a minor second or ninth
+            bool duplicate = false;
             for ( const auto &s : m_slots )
                 if ( s.m_note >= 0 && std::fabs( std::log2( freqOf( s.m_note ) / fc ) ) * 1200.0 < 1.0 )
                     duplicate = true;
@@ -2935,6 +3071,10 @@ private:
                 }
             fit /= n;
             double score = std::pow( fit, 1.0 + 2.5 * ( 1.0 - clampv( p.m_chordTension, 0.0f, 1.0f ) ) );
+            // the other conductor's notes, weighed as Free mode weighs the root (listenTo()): each by itself, not in the
+            // mean, where a semitone to one of them counted half against a consonance to the root
+            for ( int k = 0; k < m_otherCount; ++k )
+                score *= std::pow( p.consonanceOf( fc, m_otherHz[k] ), static_cast<double>( p.m_consonance ) * 3.0 );
             // Voice leading: the further this voice has to travel, the worse, and beyond the
             // allowance it is not considered at all.
             if ( from >= 0 )
@@ -3103,7 +3243,7 @@ private:
                     ? clampv( m_age / std::max( 60.0, static_cast<double>( p.m_homeTime ) * 60.0 ), 0.0, 1.0 )
                     : 0.0;
             const bool goingHome = p.m_home > 0.0f && m_root != m_homeRoot && ripeNow > 0.55;
-            if ( m_rootAge < 240.0 && !goingHome ) return;
+            if ( m_rootAge < p.m_rootEvery && !goingHome ) return;
         }
         const float  keyAmount = p.m_key;
         const double target = drawRootTarget( p.m_rootTargets );
@@ -3214,7 +3354,8 @@ private:
                     ? clampv( m_age / std::max( 60.0, static_cast<double>( p.m_homeTime ) * 60.0 ), 0.0, 1.0 )
                     : 0.0;
             const bool restingAtHome = p.m_home > 0.0f && m_root == m_homeRoot && ripeNow > 0.55;
-            if ( ( bestScore >= 3.5 && ( m_rootAge < 720.0 || restingAtHome ) ) || best == m_root ) return;
+            if ( ( bestScore >= 3.5 && ( m_rootAge < 3.0 * p.m_rootEvery || restingAtHome ) ) || best == m_root )
+                return;
         }
         ++m_rootMoves;
         // The changeover (R6.3). Without Pivot the root simply moves, as it always did. With it the
@@ -3552,13 +3693,17 @@ private:
         if ( m_ring[m_ringPos] >= 0 && m_rng.uniform() < p.m_dejavu )
         {
             const int old = m_ring[m_ringPos];
-            if ( old != avoid && !sounding( old ) && admissible( old, low, high, p, freqOf ) ) out = old;
+            if ( old != avoid && !sounding( old ) && admissible( old, low, high, p, freqOf ) &&
+                 !againstOther( freqOf( old ), p ) && !rubsOwn( freqOf( old ), p, freqOf ) )
+                out = old;
         }
         m_ring[m_ringPos] = out;
         return out;
     }
 
-    Slot m_slots[Slots];   ///< the cluster: one voice per slot, note -1 when empty
+    Slot   m_slots[Slots];          ///< the cluster: one voice per slot, note -1 when empty
+    double m_otherHz[Slots] = {};   ///< the other conductor's notes as they sound, Hz (listenTo())
+    int    m_otherCount = 0;        ///< how many of them (0: it hears no other)
     mutable Rng
         m_rng;   ///< the conductor's own random stream, seeded by reset(); mutable so that chooseNote() can add its little life while const
     static constexpr int Ring = 16;   ///< places in the deja-vu ring; Loop may use fewer

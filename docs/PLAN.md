@@ -367,16 +367,29 @@ their loudness range 8.9 -> 10.05 LU (Rich 11.3), the balance and the image as s
 - The floor's ceiling against the master as set, not as modulated (the swell had lowered it at every crest).
 - Open from it: the bank's levels (7.4: the swell plays the set 1-3.5 LU louder), the mids' coherence, ticks 222.
 
+## Phase 7.5, session one (20.11.2026): the conductor as Noctuary's and Empyrean's (docs/PLAN_SOUND.md 5.5)
+
+The user, 19.11.2026: "Bitte schau dir erst mal die Dirigenten von Empyrean und Noctuary an. Die sollten wir auch
+unbedingt so hier übernehmen!" -- before 7.4, whose measure waits ("Später"). What changed:
+
+- ClusterBrain.h brought up to Noctuary c2ca493 by a three-way merge: Root Every, the two conductors hear each other,
+  the veto against a semitone, major seventh or tritone to the other's notes, a conductor hears its own notes.
+- Root Every (Chords box) and Brain 2 (on, interval, notes, rate; own box): Empyrean's second conductor, Free, holds
+  twice, its register the first one's plus the interval from C3 up, on the far plane; `Engine::auditConductor`.
+- The bank: Root Every 40 - 120 s, Thirds 0.4 - 0.7, Brain 2 in 2,561 tonal presets.
+- Selftest `Conductors`: 0.0 % rubbing across the two in three hours, none inside one at Consonance 0.95.
+- The audit: balance, width and range as 7.3 left them; the harmony rows unmoved (0.5 moves a minute) -- the figures'.
+
 ## Open
 
 - **The sound plan, Phase 7 (docs/PLAN_SOUND.md, 18.11.2026):** the user on 0.6.0 -- still far too little bass, too
-  bright, hardly harmonic, no epic width and depth. 7.0-7.3 done (7.3: wide lows, planes, the slow form); next 7.4
-  (the bank as played: its levels, map and journeys; the fourteen hours of GPU need the user's go). Then a conductor
-  phase (its chords hold the fifths, its harmony moves under once a
-  minute; its many voices take the mids' coherence): Noctuary's and Empyrean's second conductor and figures, once
-  theirs are finished (the user, 19.11.2026: "erst mal 7.3").
-- Listening (the user): hoerprobe6, 7, 8 and 9 passed (19.11.2026; hoerprobe9, the slow form: "Passt");
-  hoerprobe7b (the chord mask) not answered.
+  bright, hardly harmonic, no epic width and depth. 7.0-7.3 done (7.3: wide lows, planes, the slow form); next 7.5,
+  the conductors (the user, 19.11.2026: "Die sollten wir auch unbedingt so hier übernehmen!"; Noctuary's ClusterBrain
+  rounds, Brain 2, Empyrean's figures as the near tones; docs/PLAN_SOUND.md 5.5), then 7.4 (the bank as played: its
+  levels, map and journeys; the fourteen hours of GPU need the user's go -- "Später").
+- Listening (the user): hoerprobe10 (work/renders/hoerprobe10, Phase 7.5 session one: the conductors; Brain 2 in 04, 07,
+  13 and the ten minutes of Choir Psalm as 16). hoerprobe6, 7, 8 and 9 passed (19.11.2026); hoerprobe7b (the chord
+  mask) not answered.
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
 - Rich's measured conductor carried to Noctuary's Sleep Concert pack and Empyrean's Sleep Concert group (the user asked).
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had

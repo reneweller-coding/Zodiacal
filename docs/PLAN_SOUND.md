@@ -639,6 +639,89 @@ on hoerprobe8: "Passt, Sitzung zwei"):
 - Listening set `work/renders/hoerprobe9` (the fifteen from `work/audit/p73s2` at -16.8 LUFS, Choir Psalm's ten
   minutes whole as 16, Rich's anchors beside them).
 
+### 5.5 Phase 7.5 -- the conductors (two sessions; runs BEFORE 7.4)
+
+The user, 19.11.2026, after hoerprobe9 ("Passt") and with 7.4's measure put off ("Später"): "Bitte schau dir erst mal
+die Dirigenten von Empyrean und Noctuary an. Die sollten wir auch unbedingt so hier übernehmen!" It runs before 7.4:
+the bank's levels must be measured on the conductors it will play with.
+
+**What they have that Zodiacal has not** (read 19.11.2026):
+- **ClusterBrain.** Zodiacal's copy is Noctuary's of 15.10.2026 (73cd905; the header said d263f54) plus its own Follow
+  Light and countdown. Since then Noctuary added four rounds, Empyrean took all four: Root Every (1dd4675; the root's
+  shortest stand a knob, was 240 s fixed), the two conductors hear each other (20fac56, `listenTo`), the veto against
+  a semitone, major seventh or tritone to the other's notes from Consonance 0.5 (8b33ea0, `againstOther`), a conductor
+  hears its own notes (c2ca493, `rubsOwn`, `stepRubs`: no minor second beside a sounding voice, a semitone step lets
+  the old note go within 2 s). Noctuary measured them on 200 presets an hour each: semitones across the two 3.6 ->
+  0.5 %, tritones 1.3 -> 0.06 %, minor seconds within one 3.9 -> 0.3 %, as many note changes as before.
+- **Brain 2**, a second conductor in the background. Noctuary's has eleven knobs (own register, holds, consonance,
+  golden); Empyrean's five (on, interval, density, rate, depth: Free mode, the first one's holds twice, its register the
+  first one's moved by the interval, its own dice) -- Zodiacal takes Empyrean's, its plane the far one.
+- **Figures** (Empyrean 11.11.2026, own page): up to four short motifs, each on a loop of its own length (the first's
+  times 1, 2^(1/4), 3 - golden, golden: they never meet the same way twice), begun and ended on a chord tone, steps
+  before leaps, no note that rubs against either conductor's sounding notes (in cents of the tuning, not in keys), a
+  note moved to the nearest fitting one when the chord moves under it, renewed one note at a time (Change), as loud as
+  the chord's voices together times Level. Noctuary's near layer took them as its lines (b96b23a); the near layer
+  itself (512 sample events) stays Noctuary's. In Zodiacal they are the near tones.
+
+**Measured now** (p73s2, the rows the conductors answer): harmony stands 10.1 s (Rich 3 - 6), moves 0.5 a minute (7 -
+15), thirds 0.28 of the pairs (0.30 - 0.42), fifths 0.39 (0.18 - 0.28), coh_mid 0.05 (0.12 - 0.28).
+
+**Session one: the conductor**
+1. ClusterBrain.h as Noctuary's c2ca493 (a three-way merge kept Follow Light and the countdown), Zodiacal's own
+   additions unchanged.
+2. `brain_root_every` "Root Every" (Chords box, 20 - 1200 s, default 240 = as before).
+3. Brain 2: `brain2_on`, `brain2_interval` (-24 .. 24 st, -12), `brain2_notes` (1 .. 6, 2), `brain2_rate` (2 - 300 s,
+   60); Free mode, the first one's knobs with its holds twice, its register the first one's moved by the interval but
+   kept inside 48 .. 108 (the ground holds the octave from C2), its root the first one's plus the interval, its own dice
+   from the seed (not from the grains' stream: switching it on moves nothing else). Its voices (source 4) always on the
+   far plane; each conductor hears the other. A "Brain 2" box on the Conductor page. Off in an older state.
+4. `Engine::auditConductor` (as Noctuary's: the conductors on their own clock, nothing rendered) and the selftests
+   `testConductorsListen` (the second on the fifth, three hours: under 3 % of the time rubbing across them) and
+   `testConductorOwnVoices` (Free at Consonance 0.95: under 2 % with a minor second inside one; a semitone step lets
+   the old voice go within 3 s).
+5. The bank: Root Every 40 - 120 s (Noctuary's Sleep Concert after Rich: 40 - 80), Brain 2 in about two fifths of the
+   tonal presets (not a field palette, Dust or noise from 0.45), Thirds 0.4 - 0.7 (fifths 0.39 against Rich's 0.23).
+6. Audit, selftest, pluginval, `work/renders/hoerprobe10`. Commit. **Stop.**
+
+**Session one done 20.11.2026** (the set `work/audit/p75` against 7.3's `work/audit/p73s2`):
+- **ClusterBrain.h** by a three-way merge (base Noctuary 73cd905, ours Zodiacal's, theirs Noctuary c2ca493): no
+  conflict, Follow Light and the countdown kept. The header's "d263f54" was wrong: the copy was 73cd905 (eight lines
+  apart).
+- **Root Every** (`brain_root_every`, Chords box) into `BrainParams::m_rootEvery`; **Brain 2** (`brain2_on`,
+  `brain2_interval`, `brain2_notes`, `brain2_rate`, its own box on the Conductor page) as Empyrean's: Free, the first
+  one's holds twice, its register the first one's moved by the interval inside 48 .. 108 (`Brain2Lowest`, C3: the
+  ground holds C2's octave and the bed begins at C3), its dice from the seed alone. Its voices are source 4, always on
+  the far plane; the ground follows the first conductor and the hand, not them. Each conductor hears the other
+  (`listenTo` before each `update`, in the block and in `auditConductor`). `readBrainParams` reads both in one place.
+  An older state keeps Brain 2 off and Root Every at 240 s (setState).
+- **Selftest** `Conductors`: the second on the fifth, three hours: **0.0 %** of the time rubbing across them (Noctuary
+  41 % before listening); three notes at Consonance 0.95: **0.0 %** with a minor second among them; Brain 2's grains
+  far (746, the nearest at 0.81).
+- **The bank**: Root Every 40 - 120 s in all 10,240, Thirds 0.4 - 0.7 (0.1 - 0.4), Brain 2 in 2,561 presets (two
+  fifths of the 6,240 tonal ones): interval -12 / -12 / +7 / +12, one to three notes, events 3 - 6 times the first
+  one's (at most 300 s). In the audit set five of 24 play it (Choir Psalm on the fifth, Pulse Harp, Frozen Ritual,
+  Deep Pulse Neon, Looping Lattice Reed).
+- **Results** (7.3 -> 7.5 s1): the balance as it was (bass -6.1 -> -6.1, sub -22.9 -> -22.2, presence -23.9 -> -23.6,
+  over low -21.3 -> -20.6), width and lows as they were, the long four's range 10.05 -> 9.7 LU, outliers 5.55 -> 5.15
+  (none over 9); fifths 0.39 -> 0.36 (0.18 - 0.28 not met), thirds 0.28 -> 0.29 (0.30 - 0.42 not met), ticks 222 -> 230
+  (Brain 2's voices: Choir Psalm 189 -> 250). **The harmony rows did not move** (stands 10.1 -> 9.9 s, moves 0.5 a
+  minute): `moves` counts two-second chroma frames that correlate under 0.8 with the one before, and four or five held
+  voices with the bed and the ground under them change the pitch-class picture of two seconds hardly at all when one
+  note comes or goes -- Rich's does in a third of them. That is the figures' row (session two), not the conductor's.
+- Listening set `work/renders/hoerprobe10` (Brain 2 in 04 Choir Psalm, 07 Pulse Harp, 13 Frozen Ritual and the ten
+  minutes of Choir Psalm as 16).
+
+**Session two: the figures, the near tones**
+1. Empyrean's figures (eleven knobs, a "Figures" page; `figureFit`, `drawFigureNote`, `composeFigure`, `stepFigures`)
+   against both conductors' sounding notes. Played by eight figure voices of their own (own GPU streams: a figure never
+   takes a chord voice), on the near plane by Figure Depth, their grains short and tonal (Figure Pure: no noise, the
+   harmony held, narrow), their level against the chord's voices together as in Empyrean. Their partials go into the
+   chord mask.
+2. The bank by archetype: sung single notes over drones and choirs, lines of bells where the sound is struck, seldom
+   over a field.
+3. Selftest (no figure note rubs against a conductor's, each begins on a chord tone), audit (the harmony rows, the
+   intervals, ticks), pluginval, `work/renders/hoerprobe11`. Commit. **Stop.** Then 7.4.
+
 ### 5.4 Phase 7.4 -- the bank as played (one session and a night)
 
 1. `make_presets.py` with everything 7.1-7.3 added (planes, chord mask, form rows, the lower brightness, the tonal
@@ -678,6 +761,9 @@ on hoerprobe8: "Passt, Sitzung zwei"):
    tones, Brain 2 on the far plane, the bank towards thirds.
 7. hoerprobe8 (Phase 7.3, session one): **"Passt, Sitzung zwei"** (19.11.2026) -- the lows and the planes stand.
 8. hoerprobe9 (Phase 7.3, session two): **"Passt"** (19.11.2026) -- the slow form stands; 7.3 is closed.
+
+9. The conductors (19.11.2026): **"Die sollten wir auch unbedingt so hier übernehmen!"** -- Phase 7.5 (5.5), before
+   7.4; 7.4's measure: **"Später"**.
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3), and the go-ahead for the bank measure's fourteen hours of GPU (5.4).

@@ -60,6 +60,7 @@ constexpr float  PlaneSpread = 0.04f;      ///< a grain's distance about its voi
 constexpr float  PlaneDb = 2.0f;           ///< a near voice this much over the middle, a far one under it, at Depth 1
 constexpr float  NearPanKeep = 0.85f;      ///< a near voice's grains' pan spread and clip stereo taken away at Depth 1
 constexpr float  PanOut = 0.3f;            ///< the voices' places this much further apart at Depth 1 (0.6 of the side)
+constexpr int Brain2Lowest = 48;   ///< Phase 7.5: the second conductor's lowest note (C3; the ground holds C2's octave)
 constexpr float  GroundOverlap = 4.0f;     ///< the ground's grains overlapping at once
 constexpr int    GroundLow = 36;           ///< the ground's octave begins at C2
 constexpr double GroundHold = 4.0;         ///< seconds the ground stays before it follows the lowest voice
@@ -232,6 +233,9 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_genLive[1].store( 0 );
     m_rng.seed( config.m_seed );
     m_brain.reset( m_rng.fork(), 48 + std::clamp( static_cast<int>( m_cur[ParamIdE::ROOT] ), 0, 11 ) );
+    // the second conductor's dice from the seed alone: switching it on moves nothing else (Phase 7.5)
+    m_brain2.reset( ( static_cast<std::uint64_t>( config.m_seed ) * 0x9E3779B97F4A7C15ull ) ^ 0x2B2A1Full,
+                    36 + std::clamp( static_cast<int>( m_cur[ParamIdE::ROOT] ), 0, 11 ) );
     for ( auto &v : m_voices ) v = Voice{};
     for ( float &w : m_globalWalk ) w = 0.0f;
     m_dropUntil = 0.0;
@@ -591,7 +595,7 @@ void Engine::applyEvents( std::int64_t until )
  * @brief Starts a voice: a free one, else the quietest releasing one, else the oldest.
  * @param[in] note    MIDI note
  * @param[in] vel     velocity
- * @param[in] source  0 played, 1 the conductor
+ * @param[in] source  0 played, 1 the conductor, 4 the second conductor
  */
 void Engine::startVoice( int note, float vel, int source )
 {
@@ -646,18 +650,104 @@ void Engine::startVoice( int note, float vel, int source )
             nearN += o.m_plane == 0 ? 1 : 0;
             farN += o.m_plane == 2 ? 1 : 0;
         }
-    v.m_plane = source == 0 || nearN < ( others + 1 >= 4 ? 2 : 1 ) ? 0 : farN < 2 ? 2 : 1;
+    v.m_plane = source == 4                                          ? 2   // the second conductor: the far plane (7.5)
+                : source == 0 || nearN < ( others + 1 >= 4 ? 2 : 1 ) ? 0
+                : farN < 2                                           ? 2
+                                                                     : 1;
 }
 
 /**
  * @brief Lets go of a voice.
  * @param[in] note    MIDI note
- * @param[in] source  0 played, 1 the conductor
+ * @param[in] source  0 played, 1 the conductor, 4 the second conductor
  */
 void Engine::stopVoice( int note, int source )
 {
     for ( auto &v : m_voices )
         if ( v.m_note == note && v.m_source == source && !v.m_releasing ) v.m_releasing = true;
+}
+
+/**
+ * @brief The conductors' knobs as this block reads them: the first one's, and the second's from them (Phase 7.5).
+ *
+ * The second is Empyrean's Brain 2: the first one's knobs, its holds twice as long, its own pace and density, always
+ * Free -- a slow background; its register the first one's moved by the interval, kept above the ground's octave (the
+ * ground holds the octave from C2) and an octave wide at the least.
+ */
+void Engine::readBrainParams()
+{
+    m_bp.m_on = m_cur[ParamIdE::AUTO] >= 0.5f;
+    m_bp.m_mode = m_cur[ParamIdE::AUTO_MODE] >= 0.5f ? BrainModeE::CHORDS : BrainModeE::FREE;
+    m_bp.m_density = static_cast<int>( m_cur[ParamIdE::AUTO_NOTES] );
+    m_bp.m_rateSeconds = m_cur[ParamIdE::AUTO_RATE];
+    m_bp.m_low = static_cast<int>( m_cur[ParamIdE::AUTO_LOW] );
+    m_bp.m_high = static_cast<int>( m_cur[ParamIdE::AUTO_HIGH] );
+    m_bp.m_consonance = m_cur[ParamIdE::CONSONANCE];
+    m_bp.m_wander = m_cur[ParamIdE::WANDER];
+    // the conductor's own knobs (13.11.2026, Noctuary's ClusterBrain): holds, the chords' exchange, its character
+    m_bp.m_holdMin = m_cur[ParamIdE::BRAIN_HOLD_MIN];
+    m_bp.m_holdMax = std::max( m_cur[ParamIdE::BRAIN_HOLD_MAX], m_bp.m_holdMin );
+    m_bp.m_voiceLead = m_cur[ParamIdE::AUTO_LEAD];
+    m_bp.m_chordTension = m_cur[ParamIdE::AUTO_TENSION];
+    m_bp.m_rootMove = m_cur[ParamIdE::AUTO_ROOT_MOVE];
+    m_bp.m_rootEvery = std::max( m_cur[ParamIdE::BRAIN_ROOT_EVERY], 1.0f );   // Phase 7.5 (Noctuary 1dd4675)
+    m_bp.m_smooth = m_cur[ParamIdE::BRAIN_SMOOTH];
+    m_bp.m_harmonic = m_cur[ParamIdE::BRAIN_HARMONIC];
+    m_bp.m_key = m_cur[ParamIdE::BRAIN_KEY];
+    m_bp.m_even = m_cur[ParamIdE::BRAIN_EVEN];
+    m_bp.m_spacing = m_cur[ParamIdE::BRAIN_SPACING];
+    m_bp.m_cascade = m_cur[ParamIdE::BRAIN_CASCADE];
+    m_bp.m_surprise = m_cur[ParamIdE::BRAIN_SURPRISE];
+    m_bp.m_homeostat = m_cur[ParamIdE::BRAIN_HOMEOSTAT];
+    m_bp.m_dejavu = m_cur[ParamIdE::BRAIN_DEJAVU];
+    m_bp.m_loop = std::clamp( static_cast<int>( m_cur[ParamIdE::BRAIN_LOOP] + 0.5f ), 1, 16 );
+    m_bp.m_spread = m_cur[ParamIdE::BRAIN_SPREAD];
+    m_bp.m_bias = m_cur[ParamIdE::BRAIN_BIAS];
+    m_bp.m_layers = m_cur[ParamIdE::BRAIN_LAYERS];
+    m_bp.m_bassHold = m_cur[ParamIdE::BRAIN_BASS_HOLD];
+    m_bp.m_topSoft = m_cur[ParamIdE::BRAIN_TOP_SOFT];
+    m_bp.m_thirds = m_cur[ParamIdE::BRAIN_THIRDS];
+    m_bp.m_seventh = m_cur[ParamIdE::BRAIN_SEVENTH];
+    m_bp.m_scale = &m_scale;
+    m_bp.m_scaleRootHz = scaleFrequency( m_scale, 60 + m_rootPc, 60 + m_rootPc, 440.0 );
+
+    m_brain2On = m_cur[ParamIdE::BRAIN2_ON] >= 0.5f;
+    m_brain2Interval = static_cast<int>( std::lround( m_cur[ParamIdE::BRAIN2_INTERVAL] ) );
+    m_bp2 = m_bp;
+    m_bp2.m_on = m_brain2On;
+    m_bp2.m_mode = BrainModeE::FREE;
+    m_bp2.m_density = std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::BRAIN2_NOTES] ) ), 1, 6 );
+    m_bp2.m_rateSeconds = m_cur[ParamIdE::BRAIN2_RATE];
+    m_bp2.m_holdMin = 2.0f * m_bp.m_holdMin;
+    m_bp2.m_holdMax = 2.0f * m_bp.m_holdMax;
+    const int lo = std::min( m_bp.m_low, m_bp.m_high ), hi = std::max( m_bp.m_low, m_bp.m_high );
+    m_bp2.m_low = std::clamp( lo + m_brain2Interval, Brain2Lowest, 96 );
+    m_bp2.m_high = std::clamp( hi + m_brain2Interval, m_bp2.m_low + 12, 108 );
+}
+
+double Engine::frequencyOf( int note ) const
+{
+    return scaleFrequency( m_scale, note, 60 + m_rootPc, 440.0 );
+}
+
+void Engine::auditConductor( double seconds, double dt,
+                             const std::function<void( double, int, const BrainEvent & )> &sink )
+{
+    for ( int i = 0; i < NumParams; ++i ) m_cur.m_v[i] = m_params[i].load( std::memory_order_relaxed );
+    refreshTuning();
+    readBrainParams();
+    auto       freqOf = [this]( int note ) { return frequencyOf( note ); };
+    double     t = 0.0;
+    const long steps = static_cast<long>( seconds / dt );
+    for ( long i = 0; i < steps; ++i )
+    {
+        m_brain.listenTo( m_brain2On ? &m_brain2 : nullptr, freqOf );
+        m_brain.update( dt, m_bp, -1, freqOf, [&]( const BrainEvent &e ) { sink( t, 1, e ); } );
+        m_brain2.setRoot( std::clamp( m_brain.root() + m_brain2Interval, 0, 127 ) );
+        m_brain2.listenTo( &m_brain, freqOf );
+        m_brain2.update( dt, m_bp2, -1, freqOf, [&]( const BrainEvent &e ) { sink( t, 2, e ); } );
+        t += dt;
+    }
 }
 
 /** @brief Remakes the scale when Scale or Root changed. */
@@ -1734,7 +1824,8 @@ void Engine::updateGround( double dt )
         if ( v.m_note >= 0 )
         {
             any = true;
-            if ( !v.m_releasing && ( lowest < 0 || v.m_note < lowest ) ) lowest = v.m_note;
+            // the second conductor's notes are a background: the ground follows the first and the hand (7.5)
+            if ( !v.m_releasing && v.m_source != 4 && ( lowest < 0 || v.m_note < lowest ) ) lowest = v.m_note;
         }
     int want = m_groundNote;
     if ( !any )
@@ -2843,6 +2934,9 @@ void Engine::renderBlock()
         BrainParams off = m_bp;
         off.m_on = false;
         m_brain.update( 0.0, off, -1, []( int ) { return 440.0; }, []( const BrainEvent & ) {} );
+        BrainParams off2 = m_bp2;
+        off2.m_on = false;
+        m_brain2.update( 0.0, off2, -1, []( int ) { return 440.0; }, []( const BrainEvent & ) {} );
     }
 
     // 1. The corpus: ask for the palette, move to a generation the loader filled; and the room's impulse.
@@ -2889,41 +2983,16 @@ void Engine::renderBlock()
     // 2. Notes, tuning, the conductor.
     applyEvents( now + n );
     refreshTuning();
-    m_bp.m_on = m_cur[ParamIdE::AUTO] >= 0.5f;
-    m_bp.m_mode = m_cur[ParamIdE::AUTO_MODE] >= 0.5f ? BrainModeE::CHORDS : BrainModeE::FREE;
-    m_bp.m_density = static_cast<int>( m_cur[ParamIdE::AUTO_NOTES] );
-    m_bp.m_rateSeconds = m_cur[ParamIdE::AUTO_RATE];
-    m_bp.m_low = static_cast<int>( m_cur[ParamIdE::AUTO_LOW] );
-    m_bp.m_high = static_cast<int>( m_cur[ParamIdE::AUTO_HIGH] );
-    m_bp.m_consonance = m_cur[ParamIdE::CONSONANCE];
-    m_bp.m_wander = m_cur[ParamIdE::WANDER];
-    // the conductor's own knobs (13.11.2026, Noctuary's ClusterBrain): holds, the chords' exchange, its character
-    m_bp.m_holdMin = m_cur[ParamIdE::BRAIN_HOLD_MIN];
-    m_bp.m_holdMax = std::max( m_cur[ParamIdE::BRAIN_HOLD_MAX], m_bp.m_holdMin );
-    m_bp.m_voiceLead = m_cur[ParamIdE::AUTO_LEAD];
-    m_bp.m_chordTension = m_cur[ParamIdE::AUTO_TENSION];
-    m_bp.m_rootMove = m_cur[ParamIdE::AUTO_ROOT_MOVE];
-    m_bp.m_smooth = m_cur[ParamIdE::BRAIN_SMOOTH];
-    m_bp.m_harmonic = m_cur[ParamIdE::BRAIN_HARMONIC];
-    m_bp.m_key = m_cur[ParamIdE::BRAIN_KEY];
-    m_bp.m_even = m_cur[ParamIdE::BRAIN_EVEN];
-    m_bp.m_spacing = m_cur[ParamIdE::BRAIN_SPACING];
-    m_bp.m_cascade = m_cur[ParamIdE::BRAIN_CASCADE];
-    m_bp.m_surprise = m_cur[ParamIdE::BRAIN_SURPRISE];
-    m_bp.m_homeostat = m_cur[ParamIdE::BRAIN_HOMEOSTAT];
-    m_bp.m_dejavu = m_cur[ParamIdE::BRAIN_DEJAVU];
-    m_bp.m_loop = std::clamp( static_cast<int>( m_cur[ParamIdE::BRAIN_LOOP] + 0.5f ), 1, 16 );
-    m_bp.m_spread = m_cur[ParamIdE::BRAIN_SPREAD];
-    m_bp.m_bias = m_cur[ParamIdE::BRAIN_BIAS];
-    m_bp.m_layers = m_cur[ParamIdE::BRAIN_LAYERS];
-    m_bp.m_bassHold = m_cur[ParamIdE::BRAIN_BASS_HOLD];
-    m_bp.m_topSoft = m_cur[ParamIdE::BRAIN_TOP_SOFT];
-    m_bp.m_thirds = m_cur[ParamIdE::BRAIN_THIRDS];
-    m_bp.m_seventh = m_cur[ParamIdE::BRAIN_SEVENTH];
-    m_bp.m_scale = &m_scale;
-    m_bp.m_scaleRootHz = scaleFrequency( m_scale, 60 + m_rootPc, 60 + m_rootPc, 440.0 );
-    if ( m_fillAsked.exchange( false ) && m_bp.m_on ) m_brain.requestFill();
-    auto freqOf = [this]( int note ) { return scaleFrequency( m_scale, note, 60 + m_rootPc, 440.0 ); };
+    readBrainParams();
+    if ( m_fillAsked.exchange( false ) )
+    {
+        if ( m_bp.m_on ) m_brain.requestFill();
+        if ( m_bp2.m_on ) m_brain2.requestFill();
+    }
+    auto freqOf = [this]( int note ) { return frequencyOf( note ); };
+    // Phase 7.5: the two conductors hear each other (Noctuary 20fac56) -- each weighs its choices against the other's
+    // notes and, from Consonance 0.5, refuses a semitone, a major seventh or a tritone to them
+    m_brain.listenTo( m_brain2On ? &m_brain2 : nullptr, freqOf );
     m_brain.update( dt, m_bp, -1, freqOf,
                     [this]( const BrainEvent &e )
                     {
@@ -2932,6 +3001,16 @@ void Engine::renderBlock()
                         else
                             stopVoice( e.m_note, 1 );
                     } );
+    m_brain2.setRoot( std::clamp( m_brain.root() + m_brain2Interval, 0, 127 ) );
+    m_brain2.listenTo( &m_brain, freqOf );
+    m_brain2.update( dt, m_bp2, -1, freqOf,
+                     [this]( const BrainEvent &e )
+                     {
+                         if ( e.m_type == BrainEvent::TypeE::NOTE_ON )
+                             startVoice( e.m_note, std::max( e.m_velocity, 0.3f ), 4 );
+                         else
+                             stopVoice( e.m_note, 4 );
+                     } );
     m_rootView.store( m_brain.root(), std::memory_order_relaxed );
 
     // 3. The voices and the drops: this block's births.

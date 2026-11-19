@@ -185,13 +185,19 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
             auto tree = juce::ValueTree::fromXml( *xml );
             m_program = std::clamp( static_cast<int>( tree.getProperty( "program", 0 ) ), 0, getNumPrograms() - 1 );
             m_state.replaceState( tree );
-            // a state saved before Depth (Phase 7.3) or the chord mask (7.2) keeps the sound it was saved with: JUCE
-            // would leave a key the state lacks at its present value, not at the parameter's neutral 0
-            for ( const ParamIdE id : { ParamIdE::PLANE_DEPTH, ParamIdE::CHORD_MASK } )
+            // a state saved before Depth (Phase 7.3), the chord mask (7.2) or the second conductor and Root Every (7.5)
+            // keeps the sound it was saved with: JUCE would leave a key the state lacks at its present value, not at the
+            // parameter's neutral (0 for the first two, the default -- off, the old 240 s -- for the rest)
+            for ( const ParamIdE id :
+                  { ParamIdE::PLANE_DEPTH, ParamIdE::CHORD_MASK, ParamIdE::BRAIN_ROOT_EVERY, ParamIdE::BRAIN2_ON,
+                    ParamIdE::BRAIN2_INTERVAL, ParamIdE::BRAIN2_NOTES, ParamIdE::BRAIN2_RATE } )
             {
-                const juce::String key = granular::paramDesc( id ).m_key;
+                const auto        &d = granular::paramDesc( id );
+                const juce::String key = d.m_key;
+                const bool         zero = id == ParamIdE::PLANE_DEPTH || id == ParamIdE::CHORD_MASK;
                 if ( !tree.getChildWithProperty( "id", key ).isValid() )
-                    if ( auto *p = m_state.getParameter( key ) ) p->setValueNotifyingHost( p->convertTo0to1( 0.0f ) );
+                    if ( auto *p = m_state.getParameter( key ) )
+                        p->setValueNotifyingHost( p->convertTo0to1( zero ? 0.0f : d.m_def ) );
             }
             // Every value told to the host again, on its parameter's grid: a switch the host had set to 0.9 (on) keeps
             // that 0.9 as its value, stays on through the state, so JUCE sees no change, and the host would keep its 0.9
