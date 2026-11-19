@@ -243,6 +243,7 @@ enum class ParamIdE : int
     BED_LENGTH,        ///< its grains' length
     LEVELER,           ///< rides the grains' level toward its own long average (the recordings' swings)
     TAME,              ///< takes presence and air down to Robert Rich's, as far as they stand over it
+    CHORD_MASK,        ///< holds the far plane and the hall's send to the partials of the notes sounding (Phase 7.2)
 
     COUNT   ///< the number of parameters
 };

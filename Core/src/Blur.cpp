@@ -285,4 +285,141 @@ void Nebula::process( const float *inL, const float *inR, float *wetL, float *we
     }
 }
 
+// ---------------------------------------------------------------- ChordMask
+
+void ChordMask::prepare( double sampleRate )
+{
+    m_window.resize( N );
+    for ( int i = 0; i < N; ++i ) m_window[static_cast<size_t>( i )] = 0.5f - 0.5f * std::cos( TwoPi * i / N );
+    for ( auto &c : m_ch )
+    {
+        c.m_in.assign( N, 0.0f );
+        c.m_out.assign( 2 * N, 0.0f );
+        c.m_re.assign( N, 0.0f );
+        c.m_im.assign( N, 0.0f );
+    }
+    m_gain.assign( N / 2 + 1, 1.0f );
+    m_aim.assign( N / 2 + 1, 1.0f );
+    m_shape.assign( N / 2 + 1, 0.0f );
+    m_hz.assign( MaxPartials, 0.0f );
+    m_next.assign( MaxPartials, 0.0f );
+    m_count = m_nextCount = 0;
+    m_inPos = m_outPos = m_hopCounter = 0;
+    m_binHz = static_cast<float>( sampleRate / N );
+    m_floor = 1.0f;
+    m_aimFloor = -1.0f;
+    const double frames = sampleRate / Hop;   // frames a second
+    m_up = static_cast<float>( 1.0 - std::exp( -1.0 / ( Rise * frames ) ) );
+    m_down = static_cast<float>( 1.0 - std::exp( -1.0 / ( Fall * frames ) ) );
+    m_dirty = true;
+}
+
+void ChordMask::set( float amount )
+{
+    m_floor = std::pow( 10.0f, FloorDb * clampv( amount, 0.0f, 1.0f ) / 20.0f );
+}
+
+void ChordMask::setPartials( const float *hz, int count )
+{
+    // sorted into a scratch, compared with what the aims were made for: a chord that holds costs nothing
+    int k = 0;
+    for ( int i = 0; i < count && k < MaxPartials; ++i )
+        if ( hz[i] > 0.0f && hz[i] < Top ) m_next[static_cast<size_t>( k++ )] = hz[i];
+    std::sort( m_next.begin(), m_next.begin() + k );
+    m_nextCount = k;
+    if ( k != m_count || !std::equal( m_next.begin(), m_next.begin() + k, m_hz.begin() ) ) m_dirty = true;
+}
+
+void ChordMask::aim()
+{
+    m_count = m_nextCount;
+    std::copy( m_next.begin(), m_next.begin() + m_count, m_hz.begin() );
+    m_aimFloor = m_floor;
+    m_dirty = false;
+    const int bins = N / 2 + 1;
+    std::fill( m_shape.begin(), m_shape.end(), 0.0f );
+    const float wide = std::pow( 2.0f, Cents / 1200.0f ) - 1.0f;
+    auto        sigma = [this, wide]( float f ) { return std::max( f * wide, m_binHz ); };
+    for ( int p = 0; p < m_count; ++p )
+    {
+        const float f = m_hz[static_cast<size_t>( p )], s = sigma( f );
+        const int   lo = std::max( 0, static_cast<int>( ( f - 4.0f * s ) / m_binHz ) );
+        const int   hi = std::min( bins - 1, static_cast<int>( ( f + 4.0f * s ) / m_binHz ) + 1 );
+        for ( int k = lo; k <= hi; ++k )
+        {
+            const float d = ( static_cast<float>( k ) * m_binHz - f ) / s;
+            m_shape[static_cast<size_t>( k )] =
+                std::max( m_shape[static_cast<size_t>( k )], std::exp( -0.5f * d * d ) );
+        }
+    }
+    // two partials closer than the mask is wide: the stretch between them open, not a notch narrower than a partial
+    for ( int p = 0; p + 1 < m_count; ++p )
+    {
+        const float a = m_hz[static_cast<size_t>( p )], b = m_hz[static_cast<size_t>( p + 1 )];
+        if ( b - a >= 1.5f * ( sigma( a ) + sigma( b ) ) ) continue;
+        for ( int k = static_cast<int>( a / m_binHz ); k <= std::min( bins - 1, static_cast<int>( b / m_binHz ) + 1 );
+              ++k )
+            m_shape[static_cast<size_t>( k )] = 1.0f;
+    }
+    // no note sounding: nothing to hold to, the mask stands open
+    for ( int k = 0; k < bins; ++k )
+        m_aim[static_cast<size_t>( k )] = m_count == 0 || static_cast<float>( k ) * m_binHz >= Top
+                                              ? 1.0f
+                                              : m_floor + ( 1.0f - m_floor ) * m_shape[static_cast<size_t>( k )];
+}
+
+float ChordMask::gainAt( float hz ) const
+{
+    const int k = std::clamp( static_cast<int>( std::lround( hz / m_binHz ) ), 0, N / 2 );
+    return m_gain[static_cast<size_t>( k )];
+}
+
+void ChordMask::frame( Channel &c )
+{
+    const int inMask = N - 1, outMask = 2 * N - 1;
+    for ( int i = 0; i < N; ++i )
+        c.m_re[static_cast<size_t>( i )] =
+            c.m_in[static_cast<size_t>( ( m_inPos - N + i ) & inMask )] * m_window[static_cast<size_t>( i )];
+    m_fft.forward( c.m_re.data(), c.m_re.data(), c.m_im.data() );
+    for ( int k = 0; k <= N / 2; ++k )
+    {
+        c.m_re[static_cast<size_t>( k )] *= m_gain[static_cast<size_t>( k )];
+        c.m_im[static_cast<size_t>( k )] *= m_gain[static_cast<size_t>( k )];
+    }
+    m_fft.inverse( c.m_re.data(), c.m_im.data(), c.m_re.data() );
+    // Hann in and out at a quarter of the frame: the squared windows overlap to 1.5
+    constexpr float Norm = 1.0f / 1.5f;
+    for ( int i = 0; i < N; ++i )
+        c.m_out[static_cast<size_t>( ( m_outPos + i ) & outMask )] +=
+            c.m_re[static_cast<size_t>( i )] * m_window[static_cast<size_t>( i )] * Norm;
+}
+
+void ChordMask::process( float *L, float *R, int n )
+{
+    const int inMask = N - 1, outMask = 2 * N - 1;
+    float    *io[2] = { L, R };
+    for ( int i = 0; i < n; ++i )
+    {
+        for ( int c = 0; c < 2; ++c )
+        {
+            Channel &ch = m_ch[c];
+            ch.m_in[static_cast<size_t>( m_inPos & inMask )] = io[c][i];
+            const size_t o = static_cast<size_t>( m_outPos & outMask );
+            io[c][i] = ch.m_out[o];
+            ch.m_out[o] = 0.0f;
+        }
+        m_inPos = ( m_inPos + 1 ) & outMask;   // both rings' positions kept within 2 N (no overflow after hours)
+        m_outPos = ( m_outPos + 1 ) & outMask;
+        if ( ++m_hopCounter >= Hop )
+        {
+            m_hopCounter = 0;
+            if ( m_dirty || m_aimFloor != m_floor ) aim();
+            for ( size_t k = 0; k < m_gain.size(); ++k )
+                m_gain[k] += ( m_aim[k] > m_gain[k] ? m_up : m_down ) * ( m_aim[k] - m_gain[k] );
+            frame( m_ch[0] );
+            frame( m_ch[1] );
+        }
+    }
+}
+
 }   // namespace granular

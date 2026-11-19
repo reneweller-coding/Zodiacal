@@ -412,6 +412,14 @@ def preset(group, gi, arch, ai, mi=0):
     s = rng_for("bright71/" + gname + "/" + name)
     v["bright"] = max(0.0, v["bright"] - s.uniform(0.05, 0.09))
     v["focus"] = max(0.5, v["focus"])
+    # Phase 7.2 (19.11.2026): the chord mask holds the far plane to the chord -- the tonal presets firmly, the noise ones
+    # (a field palette or Dust, as the audit counts them) only tinted, so their weather stays weather; the voices play
+    # their own note (the chord's share scaled into 0 .. 0.35, so the archetypes keep their order), the octaves double
+    # less (0.4 at most)
+    t = rng_for("mask72/" + gname + "/" + name)
+    v["chord_mask"] = t.uniform(0.15, 0.35) if (field or word == "Dust") else t.uniform(0.5, 0.8)
+    v["chord"] = 0.35 * v["chord"]
+    v["octaves"] = min(v["octaves"], 0.4)
     # the holds follow a conductor an archetype or a mood slowed (Lull, Slow, Night): a hold shorter than the gap
     # between events thins the cluster to a voice (Pulse Harp, 12.11.2026)
     v["brain_hold_min"] = min(600.0, max(v["brain_hold_min"], 1.5 * v["auto_rate"]))

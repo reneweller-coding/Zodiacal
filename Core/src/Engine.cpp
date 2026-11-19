@@ -32,7 +32,7 @@ constexpr float  BurstTau = 0.2f;          ///< seconds a burst's excitation las
 constexpr int    MaxBirthsPerVoice = 1024; ///< births one voice may have in a block
 constexpr int    DotsKept = 8192;          ///< grains the panel can be shown
 constexpr int    DotsPerBlock = 256;       ///< grains of one block the panel is told about at most
-constexpr float  BedLow = 55.0f;           ///< the bed's octave starts at G3
+constexpr float  BedLow = 48.0f;           ///< the bed's octave starts at C3 (G3 until Phase 7.2)
 constexpr float  BedFull = 2.5f;           ///< voices' envelopes summed to this leave no room for the bed
 constexpr float  BedOverlap = 5.0f;        ///< the bed's grains overlapping
 constexpr float  BedLevel = 0.8f;          ///< its level against a voice's
@@ -50,6 +50,8 @@ constexpr double TameFall = 8.0;         ///< and to fall
 constexpr float  TameDown = 4.0f;        ///< dB a second a shelf cuts deeper
 constexpr float  TameBack = 1.0f;        ///< and gives back
 constexpr float  FarDry = 0.12f;           ///< how much of the far grains is heard dry, beside the hall
+constexpr int    MaskHarmonics = 12;       ///< a note's partials the chord mask holds open (Phase 7.2): all of them
+                                           ///< under 5 kHz left a five-note chord's mask open nearly everywhere
 constexpr float  GroundLevel = 1.0f;       ///< the ground voice at full envelope (one voice against a chord's)
 constexpr float  GroundOverlap = 4.0f;     ///< the ground's grains overlapping at once
 constexpr int    GroundLow = 36;           ///< the ground's octave begins at C2
@@ -269,6 +271,11 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         const double sr = config.m_sampleRate;
         m_blur.prepare( sr, 0x5EED5EEDull );
         m_blurMix = 0.0f;
+        m_farMask.prepare( sr );
+        m_sendMask.prepare( sr );
+        m_maskHz.assign( ChordMask::MaxPartials, 0.0f );
+        m_dropNote = -1;
+        m_dropLeft = 0.0;
         m_ensemble.prepare( sr );
         m_echo2.prepare( sr );
         for ( float &p : m_prevEcho ) p = 0.0f;
@@ -1447,6 +1454,8 @@ void Engine::scheduleDrops( int n )
     r.m_flags = REQ_OCTAVE;
     r.m_gen = birthGen();
     pushRequest( r, r.m_gen, DropStream, pan, r.m_centre, len, gain );
+    m_dropNote = note;   // the chord masks hold its partials open while it sounds
+    m_dropLeft = static_cast<double>( onset ) + static_cast<double>( len * fs );
 }
 
 void Engine::beginGlide( double seconds )
@@ -1729,13 +1738,29 @@ void Engine::updateBed( double dt )
         if ( v.m_note >= 0 ) presence += v.m_env;
     const float bed = m_cur[ParamIdE::BED];
     const float fill = bed * std::clamp( 1.0f - presence / BedFull, 0.0f, 1.0f );
-    // the chord's strongest pitch classes, up to three
+    // Phase 7.2: up to three of the chord's pitch classes, its other notes first -- the third, then the fifth, then the
+    // seventh, the root last (the ground and the lowest voice hold it): the bed from C3 had stacked the root's octaves
+    const int rootPc = m_groundNote >= 0 ? ( ( m_groundNote % 12 ) + 12 ) % 12 : -1;
+    auto      rank = [rootPc]( int pc )
+    {
+        if ( rootPc < 0 ) return 1.0f;
+        switch ( ( pc - rootPc + 12 ) % 12 )
+        {
+        case 0: return 0.0f;
+        case 3:
+        case 4: return 4.0f;
+        case 7: return 3.0f;
+        case 10:
+        case 11: return 2.0f;
+        default: return 1.0f;
+        }
+    };
     int   want[3], count = 0;
     float weight[3] = {};
     for ( int pc = 0; pc < 12; ++pc )
     {
-        const float w = m_chord[pc];
-        if ( w <= 0.3f ) continue;
+        if ( m_chord[pc] <= 0.3f ) continue;
+        const float w = 10.0f * rank( pc ) + m_chord[pc];   // its rank first, its weight among equals
         int at = count < 3 ? count++ : -1;
         if ( at < 0 )
         {   // the weakest of the three, if this one is stronger
@@ -1836,6 +1861,43 @@ void Engine::renderSub( int n )
         R[i] = y;
     }
     m_subLevel = env;
+}
+
+/**
+ * @brief Tells the chord masks the partials of the notes sounding (Phase 7.2): the voices', the bed's, the ground's and
+ *        a drop's while it sounds -- their first MaskHarmonics under ChordMask::Top, in the conductor's own tuning and
+ *        the swarm's shared walk.
+ * @param[in] n  samples in the block (a drop's time runs down by it)
+ */
+void Engine::maskPartials( int n )
+{
+    const float shared =
+        m_cur[ParamIdE::SWARM] * SwarmCents * std::sqrt( 1.0f - SwarmOwnCents * SwarmOwnCents ) * m_globalWalk[2];
+    int  count = 0;
+    auto add = [this, shared, &count]( int note )
+    {
+        const float cents = 100.0f * static_cast<float>( note - 69 ) + centsOf( note ) + shared;
+        const float f0 = 440.0f * std::exp2( cents / 1200.0f );
+        for ( int h = 1; h <= MaskHarmonics && count < ChordMask::MaxPartials; ++h )
+        {
+            const float f = f0 * static_cast<float>( h );
+            if ( f >= ChordMask::Top ) break;
+            m_maskHz[static_cast<size_t>( count++ )] = f;
+        }
+    };
+    for ( const auto &v : m_voices )
+        if ( v.m_note >= 0 ) add( v.m_note );
+    for ( const auto &b : m_bed )
+        if ( b.m_note >= 0 ) add( b.m_note );
+    for ( const auto &g : m_ground )
+        if ( g.m_note >= 0 ) add( g.m_note );
+    if ( m_dropLeft > 0.0 && m_dropNote >= 0 )
+    {
+        add( m_dropNote );
+        m_dropLeft -= n;
+    }
+    m_farMask.setPartials( m_maskHz.data(), count );
+    m_sendMask.setPartials( m_maskHz.data(), count );
 }
 
 /**
@@ -2028,6 +2090,15 @@ void Engine::mixDown( int n )
         std::fill_n( lowR, n, 0.0f );
     }
 
+    // The chord mask (Phase 7.2): the far plane held to the partials of the notes sounding -- the room, the hall and the
+    // far grains' dry share hear it. Its frame is a pre-delay there, taken off the room's and the hall's own. The
+    // plane's lows beside it stay undelayed: late, they would comb against the same grains' near share.
+    maskPartials( n );
+    const float maskAmount = cur( ParamIdE::CHORD_MASK );
+    const float maskMs = 1000.0f * static_cast<float>( ChordMask::N ) / fs;
+    m_farMask.set( maskAmount );
+    m_farMask.process( fl, fr, n );
+
     // The room (Noctuary's convolution on his impulses): it hears the far plane through a pre-delay and answers ahead
     // of the hall, partly into it -- the horizon sounds like the same place going on, not a second, foreign one. It
     // runs on for one impulse after its level reached zero, so the tail can finish.
@@ -2035,8 +2106,8 @@ void Engine::mixDown( int n )
     const bool  roomOn = roomLevel > 0.0005f || m_roomLevelCur > 0.0005f || m_roomTailLeft > 0;
     if ( roomOn )
     {
-        const int pre =
-            std::max( 0, static_cast<int>( cur( ParamIdE::ROOM_PREDELAY ) * 0.001f * fs ) - m_room.latency() );
+        const int pre = std::max( 0, static_cast<int>( cur( ParamIdE::ROOM_PREDELAY ) * 0.001f * fs ) -
+                                         m_room.latency() - ChordMask::N );
         for ( int i = 0; i < n; ++i )
         {
             m_roomDelay[0][static_cast<size_t>( m_roomDelayW )] = fl[i];
@@ -2081,11 +2152,19 @@ void Engine::mixDown( int n )
     }
 
     // the hall's send: the far plane and some of the near grains; the swell of the diffusion; the air
+    // (Phase 7.2: the near grains' share masked as the far plane is, in the blur's buffers, free by now)
     const float send = cur( ParamIdE::HALL_SEND ), diffuse = cur( ParamIdE::DIFFUSE );
     for ( int i = 0; i < n; ++i )
     {
-        hallL[i] = fl[i] + send * dl[i];
-        hallR[i] = fr[i] + send * dr[i];
+        bl[i] = send * dl[i];
+        br[i] = send * dr[i];
+    }
+    m_sendMask.set( maskAmount );
+    m_sendMask.process( bl, br, n );
+    for ( int i = 0; i < n; ++i )
+    {
+        hallL[i] = fl[i] + bl[i];
+        hallR[i] = fr[i] + br[i];
     }
     m_diffuser.set( diffuse );
     m_diffuser.process( hallL, hallR, n );
@@ -2115,7 +2194,7 @@ void Engine::mixDown( int n )
     m_hall.setMode( std::clamp( static_cast<int>( cur( ParamIdE::HALL_MODE ) + 0.5f ), 0, NumHallModes - 1 ) );
     m_hall.setSpace( 0.4f, cur( ParamIdE::HALL_TAIL_CUT ), 60.0f );
     m_hall.set( cur( ParamIdE::HALL_SIZE ), cur( ParamIdE::HALL_DECAY ), cur( ParamIdE::HALL_DAMP ),
-                cur( ParamIdE::HALL_PREDELAY ), false, 1.0f );
+                std::max( 0.0f, cur( ParamIdE::HALL_PREDELAY ) - maskMs ), false, 1.0f );
     m_hall.process( hallL, hallR, n );
     const float rotate = cur( ParamIdE::FAR_ROTATE );
     const float rot = m_rotDrift.update( static_cast<float>( n ) / fs, 0.05f, m_auxRng );
@@ -2657,6 +2736,10 @@ void Engine::renderBlock()
         m_echo2.clear();
         m_blur.prepare( m_cfg.m_sampleRate, 0x5EED5EEDull );
         m_blurMix = 0.0f;
+        m_farMask.prepare( m_cfg.m_sampleRate );
+        m_sendMask.prepare( m_cfg.m_sampleRate );
+        m_dropNote = -1;
+        m_dropLeft = 0.0;
         m_room.reset();
         for ( auto &r : m_roomDelay ) std::fill( r.begin(), r.end(), 0.0f );
         m_roomLevelCur = 0.0f;

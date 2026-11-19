@@ -388,6 +388,7 @@ private:
     void updateBed( double dt );
     void renderSub( int n );
     void mixDown( int n );
+    void maskPartials( int n );
     void scheduleDrops( int n );
     void modulate( float dt );
     void resonate( float *const *bus, int n );
@@ -611,6 +612,11 @@ private:
     // the rest of Noctuary's chain (13.11.2026)
     Nebula             m_blur;                  ///< the near plane's spectral smear
     float              m_blurMix = 0.0f;        ///< its mix at the last block's end
+    ChordMask          m_farMask;               ///< the far plane held to the chord's partials (Phase 7.2)
+    ChordMask          m_sendMask;              ///< the near grains' send to the hall, likewise
+    std::vector<float> m_maskHz;                ///< the partials the masks are told, ChordMask::MaxPartials
+    int                m_dropNote = -1;         ///< the last drop's note (the masks hear it while it sounds)
+    double             m_dropLeft = 0.0;        ///< samples it still sounds
     Ensemble           m_ensemble;              ///< the near plane's chorus
     StereoDelay        m_echo2;                 ///< the second delay, in series
     float              m_prevEcho[4] = {};      ///< the delays' mix and to-far at the last block's end

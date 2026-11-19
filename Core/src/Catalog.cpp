@@ -8,6 +8,7 @@
 #include "granular/Dsp.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -74,6 +75,34 @@ int categoryByName( const char *name )
     for ( int i = 0; i < NumCatalogCategories; ++i )
         if ( std::strcmp( CatalogCategories[i], name ) == 0 ) return i;
     return -1;
+}
+
+constexpr float TonalHarm = 0.5f;    ///< a tonal texture's harmonicity at least (Phase 7.2)
+constexpr float TonalShare = 0.6f;   ///< a tonal palette's clips that are tonal textures at least
+
+/**
+ * @brief Whether a palette is one of the field palettes (make_presets.py's FIELD_PALETTES): its presets are weather and
+ *        places, and the tonal share does not hold for it.
+ * @param[in] palette  0 .. NumPalettes - 1
+ * @return true for a field palette
+ */
+bool fieldPalette( int palette )
+{
+    static const char *const Field[] = { "Water",           "Weather",        "Night Country", "Industrial",
+                                         "Grain & Crackle", "Cities & Ports", "Earth",         "Field Mix" };
+    for ( const char *f : Field )
+        if ( std::strcmp( Palettes[palette].m_name, f ) == 0 ) return true;
+    return false;
+}
+
+/**
+ * @brief Whether a clip is a tonal texture: a texture, not a field recording, of harmonicity TonalHarm or more.
+ * @param[in] i  its index in the catalogue
+ * @return true when it is
+ */
+bool tonalClip( int i )
+{
+    return CatalogClips[i].m_kind == 0 && CatalogClips[i].m_harm >= TonalHarm;
 }
 
 /**
@@ -182,6 +211,39 @@ std::vector<int> paletteClips( int palette, int count, std::uint32_t seed )
                 any = true;
             }
         if ( !any ) break;
+    }
+    // Phase 7.2: a tonal palette's clips at least 60 % tonal textures -- Deep Space and Ritual drew half of theirs from
+    // field recordings, which the tonal voices then fitted to their notes by their noise. The tonal clips not drawn yet
+    // come in the categories' order and take the places of the last other clips; the rest stays for the texture voices
+    // and the drops.
+    if ( !fieldPalette( std::clamp( palette, 0, NumPalettes - 1 ) ) )
+    {
+        const int need = static_cast<int>( std::ceil( TonalShare * static_cast<float>( out.size() ) ) );
+        int       have = 0;
+        for ( int i : out ) have += tonalClip( i ) ? 1 : 0;
+        if ( have < need )
+        {
+            std::vector<std::vector<int>> spare( byCat.size() );
+            for ( size_t k = 0; k < byCat.size(); ++k )
+                for ( int i : byCat[k] )
+                    if ( tonalClip( i ) && std::find( out.begin(), out.end(), i ) == out.end() )
+                        spare[k].push_back( i );
+            std::vector<int> extra;
+            for ( size_t round = 0; have + static_cast<int>( extra.size() ) < need; ++round )
+            {
+                bool any = false;
+                for ( int k : order )
+                    if ( round < spare[k].size() && have + static_cast<int>( extra.size() ) < need )
+                    {
+                        extra.push_back( spare[k][round] );
+                        any = true;
+                    }
+                if ( !any ) break;
+            }
+            size_t next = 0;
+            for ( size_t i = out.size(); i-- > 0 && next < extra.size(); )
+                if ( !tonalClip( out[i] ) ) out[i] = extra[next++];
+        }
     }
     return out;
 }

@@ -45,7 +45,7 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
               F::MOTION,
               { P::AUTO, P::AUTO_MODE, P::AUTO_NOTES, P::AUTO_RATE, P::AUTO_LOW, P::AUTO_HIGH, P::CONSONANCE,
                 P::WANDER } },
-            { "Tuning", F::FILTER, { P::SCALE, P::ROOT } },
+            { "Tuning", F::FILTER, { P::SCALE, P::ROOT, P::CHORD_MASK } },
             { "Floor", F::ENVELOPE, { P::FLOOR, P::GROUND, P::GROUND_LENGTH, P::SUB, P::SUB_TONE, P::SUB_CEILING } },
             { "Bed", F::ENVELOPE, { P::BED, P::BED_LENGTH } } } },
         { "Conductor",

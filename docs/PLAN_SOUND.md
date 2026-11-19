@@ -480,6 +480,48 @@ modulated cents, ensemble) carries most of the loss, fix that first and re-measu
   and grit with the mask. Listening set `work/renders/hoerprobe7` (the fifteen from `work/audit/p72`, -16.8 LUFS,
   Rich's anchors beside them).
 
+**Session two done 19.11.2026** (steps 4-6; the set `work/audit/p72s2` against session one's `work/audit/p72`; the
+user on hoerprobe7: "Ja, weiter mit Sitzung zwei"):
+- **Step 4** as written (`ChordMask` in Blur.h/.cpp; `chord_mask` "Tune" in the Tuning box, default 0.5; the bank
+  0.5-0.8, 0.15-0.35 for a field palette or Dust), and: a note's first **twelve** partials under 5 kHz, not all of
+  them -- simulated on a five-note chord with its bed (C2 G2 E3 C4, E3 G3 B3), all partials left the mask 94-100 %
+  open over 1.4 kHz and 84 % at 450-1400 Hz (their gaps narrower than the mask), twelve 36 % and 69 %; a partial's
+  Gaussian at least a bin wide (11.7 Hz: under 670 Hz 30 cents are less than a bin, and a partial's window spreads it
+  over the bins beside it); two partials closer than 1.5 times their widths open between them; with no note sounding
+  the mask stands open. The far plane is masked after Far Low Cut -- its lows stay undelayed beside it (late, they
+  would comb against the same grains' near share) -- and the near grains' send to the hall on its own; the frame
+  (85 ms at 48 kHz) is taken off the room's and the hall's pre-delays (a pre-delay under it gives 85 ms). The notes:
+  voices, bed, ground and a drop while it sounds, in the conductor's tuning and the swarm's shared walk. Selftest:
+  open, the round trip is the input N samples late (-136 dB); at 1 on C major, noise between G4 and C5 stands 17 dB
+  under noise on C4, measured after the gains settled (over the first seconds they still glide down, 1.5 s); with no
+  note the mask stands open.
+- **Step 5**: the bed from C3 (`BedLow` 48) takes the chord's third, then fifth, then seventh, the root last -- the
+  root being the ground's pitch class; the bank's `chord` scaled into 0 .. 0.35 (times 0.35, so the archetypes keep
+  their order; there are no near voices before 7.3, so the cap holds for all voices until then), `octaves` at most
+  0.4 (697 presets). The floor's selftest runs without the bed: the bed's C3 lies under 141 Hz.
+- **Step 6**: a tonal palette (any but the eight field palettes) draws at least 60 % tonal textures (harmonicity
+  >= 0.5): the tonal clips not drawn yet take the places of the last other clips. It moves Deep Space (about 0.43
+  before), Ritual (0.57) and Everything (0.57); the rest were at 0.73-1.00. Selftest: Deep Space 0.60, Ritual 0.60,
+  Water 0.23 (untouched).
+- **Results** (session one -> two, Rich's median): `pitch_sharp` 0.236 -> 0.247 (0.28; target >= 0.25 **not quite**;
+  presets under 0.20: 3 -> 1 of 16, Haze Turbine 0.197), `pitch_top5` 0.68 -> 0.70, grit 0.26 -> 0.25 (passes),
+  ticks 212 -> 205 (8 of 24 over 216, 11 before), the long four's loudness range 7.4 -> 8.25 LU (**in the corridor**
+  again), bass -6.3 -> -6.3, sub -23.4 -> -22.4, presence -23.8 -> -24.1, its loud tenth -18.2 -> -17.8, presence
+  over low -21.4 as before (3 presets beyond the limit, 0 before), air -47.9 -> -48.0, the set's median loudness
+  -25.1 -> -25.45 LUFS (the mask takes 0.3-0.9 LU).
+- **Probe** (work/audit/probe72s2, 120 s; Cloud Bowl, Scan Bow, Haze Turbine): the mask off against the bank's
+  -0.01 / -0.04 / -0.03 `pitch_sharp`, at 1 +0.00 / +0.02 / +0.00 more, everything far (`distance=1`) +0.01 / -0.00 /
+  +0.06. The mask's range is used; what Rich's 0.28 still lacks is not in the far plane.
+- **The intervals** (5.2 step 5's check; new audit rows from rich_measure.py, Rich's from his conductor rows: thirds
+  0.36, fifths 0.22, minor sevenths 0.20): thirds 0.28 -> 0.29 (0.30-0.42 **no**), fifths 0.39 -> 0.40 (0.18-0.28
+  **no**), sevenths 0.16 -> 0.17 (yes). The voicing did not move them because **the conductor's chords are where the
+  fifths come from**: its voices alone (zodi_render --trace-every 1, 30-180 s, the sixteen tonal presets, envelopes
+  over 0.3) hold thirds 0.25, fifths 0.40, sevenths 0.04 -- the grains and the bed add thirds and sevenths to that.
+  The harmony rows, re-measured as section 3 asked: 10.3 s standing (3-6), 0.9 moves a minute (7-15). Both are the
+  conductor's; this plan keeps its rules in 7.2 -- **ASK** the user whether a conductor step comes before 7.3.
+- Listening set `work/renders/hoerprobe7b` (the fifteen from `work/audit/p72s2`, -16.8 LUFS, Rich's anchors beside
+  them).
+
 ### 5.3 Phase 7.3 -- width, depth and the slow form (one to two sessions)
 
 Goal: rows `corr_low` to LRA. The picture to build: one or two voices that *stand somewhere* close, a field far
@@ -555,6 +597,7 @@ Cause probe (Haze Drone, Choir Psalm): `bass_mono=40`; the hall's send cut at 70
 3. The first 256 presets: **all presets may change** in 7.4.
 
 4. hoerprobe6 (Phase 7.1): **"Passt, weiter mit 7.2"** (19.11.2026) -- the bass and the top as they are.
+5. hoerprobe7 (Phase 7.2, session one): **"Ja, weiter mit Sitzung zwei"** (19.11.2026) -- the pitches stand.
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3), and the go-ahead for the bank measure's fourteen hours of GPU (5.4).

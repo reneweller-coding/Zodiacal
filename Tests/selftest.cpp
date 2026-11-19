@@ -4,6 +4,7 @@
  *        instrument on a corpus made in memory (and on the library, where it is installed).
  * @author Rene Weller
  */
+#include "granular/Blur.h"
 #include "granular/Catalog.h"
 #include "granular/Corpus.h"
 #include "granular/Engine.h"
@@ -15,6 +16,7 @@
 #include "granular/PresetMap.h"
 #include "granular/Route.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -201,6 +203,121 @@ void testCatalog()
     std::set<int> seen;
     for ( int i : paletteClips( 0, static_cast<int>( cats.size() ), 1 ) ) seen.insert( catalogClip( i ).m_category );
     check( seen.size() == cats.size(), "a small corpus still holds every category of its palette" );
+
+    // Phase 7.2: a tonal palette's draw is 60 % tonal textures at least; a field palette's stays as it was drawn
+    auto tonalShare = []( const std::vector<int> &clips )
+    {
+        int t = 0;
+        for ( int i : clips ) t += catalogClip( i ).m_kind == 0 && catalogClip( i ).m_harm >= 0.5f ? 1 : 0;
+        return static_cast<double>( t ) / static_cast<double>( std::max<size_t>( clips.size(), 1 ) );
+    };
+    auto paletteOf = []( const char *name )
+    {
+        for ( int p = 0; p < NumPalettes; ++p )
+            if ( std::strcmp( PaletteNames[p], name ) == 0 ) return p;
+        return 0;
+    };
+    const double deep = tonalShare( paletteClips( paletteOf( "Deep Space" ), 48, 3 ) );
+    const double ritual = tonalShare( paletteClips( paletteOf( "Ritual" ), 40, 9 ) );
+    const double water = tonalShare( paletteClips( paletteOf( "Water" ), 48, 3 ) );
+    check( deep >= 0.6 && ritual >= 0.6, "a tonal palette draws 60 % tonal textures: Deep Space " +
+                                             std::to_string( deep ) + ", Ritual " + std::to_string( ritual ) );
+    check( water < 0.5, "a field palette stays a field palette: Water " + std::to_string( water ) );
+}
+
+/**
+ * @brief The chord mask (Phase 7.2): open it gives back what went in, N samples late; at 1 on a chord, noise between two
+ *        partials stands 12 dB under noise on one; with no note sounding it stands open.
+ *
+ * Between G4 and C5, 131 Hz apart; measured over the last four of twelve seconds, when the gains have settled.
+ */
+void testChordMask()
+{
+    const double       rate = 48000.0;
+    const float        chord[3] = { 261.63f, 329.63f, 392.0f };   // C4 E4 G4
+    std::vector<float> parts;
+    for ( float f0 : chord )
+        for ( int h = 1; h <= 12 && f0 * static_cast<float>( h ) < ChordMask::Top; ++h )
+            parts.push_back( f0 * static_cast<float>( h ) );
+    const int          n = 512, blocks = static_cast<int>( 12.0 * rate ) / n;   // the gains settle (1.5 s down)
+    std::vector<float> noiseIn( static_cast<size_t>( blocks * n ) );
+    Rng                rng;
+    rng.seed( 11 );
+    for ( float &x : noiseIn ) x = 0.3f * rng.bipolar();
+    // runs the noise through a mask; returns what came out of the left channel
+    auto run = [&]( ChordMask &m )
+    {
+        std::vector<float> out, L( static_cast<size_t>( n ) ), R( static_cast<size_t>( n ) );
+        for ( int b = 0; b < blocks; ++b )
+        {
+            std::copy( noiseIn.begin() + b * n, noiseIn.begin() + ( b + 1 ) * n, L.begin() );
+            R = L;
+            m.process( L.data(), R.data(), n );
+            out.insert( out.end(), L.begin(), L.end() );
+        }
+        return out;
+    };
+    ChordMask open;
+    open.prepare( rate );
+    open.set( 0.0f );
+    open.setPartials( parts.data(), static_cast<int>( parts.size() ) );
+    const std::vector<float> o = run( open );
+    double                   err = 0.0, pw = 0.0;
+    for ( size_t i = 2 * ChordMask::N; i < o.size(); ++i )
+    {
+        const double d = o[i] - noiseIn[i - ChordMask::N];
+        err += d * d;
+        pw += static_cast<double>( noiseIn[i - ChordMask::N] ) * noiseIn[i - ChordMask::N];
+    }
+    check( 10.0 * std::log10( err / pw + 1e-30 ) < -60.0,
+           "open, the chord mask gives back what went in, N samples late (" +
+               std::to_string( 10.0 * std::log10( err / pw + 1e-30 ) ) + " dB)" );
+
+    ChordMask shut;
+    shut.prepare( rate );
+    shut.set( 1.0f );
+    shut.setPartials( parts.data(), static_cast<int>( parts.size() ) );
+    const std::vector<float> s = run( shut );
+    // Welch: Hann segments of 8192 over the last four seconds, their power averaged
+    constexpr int       W = 8192;
+    RealFft             fft( W );
+    std::vector<float>  re( W ), im( W ), x( W );
+    std::vector<double> power( W / 2 + 1, 0.0 );
+    for ( size_t at = s.size() - static_cast<size_t>( 4.0 * rate ); at + W <= s.size(); at += W / 2 )
+    {
+        for ( int i = 0; i < W; ++i )
+            x[static_cast<size_t>( i )] = s[at + static_cast<size_t>( i )] *
+                                          ( 0.5f - 0.5f * std::cos( 6.2831853f * static_cast<float>( i ) / W ) );
+        fft.forward( x.data(), re.data(), im.data() );
+        for ( int k = 0; k <= W / 2; ++k )
+            power[static_cast<size_t>( k )] +=
+                static_cast<double>( re[static_cast<size_t>( k )] ) * re[static_cast<size_t>( k )] +
+                static_cast<double>( im[static_cast<size_t>( k )] ) * im[static_cast<size_t>( k )];
+    }
+    auto around = [&]( double hz )
+    {   // the bins within 3 Hz
+        double sum = 0.0;
+        int    count = 0;
+        for ( int k = 0; k <= W / 2; ++k )
+            if ( std::fabs( k * rate / W - hz ) <= 3.0 )
+            {
+                sum += power[static_cast<size_t>( k )];
+                ++count;
+            }
+        return sum / std::max( count, 1 );
+    };
+    const double between = 0.5 * ( chord[2] + 2.0 * chord[0] );   // G4 .. C5
+    const double drop = 10.0 * std::log10( around( chord[0] ) / around( between ) );
+    check( drop >= 12.0 && shut.gainAt( chord[0] ) > 0.9f && shut.gainAt( static_cast<float>( between ) ) < 0.25f,
+           "at 1 on C major, noise between G4 and C5 stands " + std::to_string( drop ) +
+               " dB under noise on C4 (bins " + std::to_string( shut.gainAt( chord[0] ) ) + " / " +
+               std::to_string( shut.gainAt( static_cast<float>( between ) ) ) + ")" );
+    ChordMask none;
+    none.prepare( rate );
+    none.set( 1.0f );
+    none.setPartials( nullptr, 0 );
+    run( none );
+    check( none.gainAt( static_cast<float>( between ) ) > 0.99f, "with no note sounding the mask stands open" );
 }
 
 /** @brief The units' analysis. */
@@ -640,6 +757,7 @@ void testFloor()
         e->setParam( ParamIdE::FLOOR, pass == 0 ? 0.0f : 1.0f );
         e->setParam( ParamIdE::GROUND, 0.0f );
         e->setParam( ParamIdE::SUB, 0.0f );
+        e->setParam( ParamIdE::BED, 0.0f );   // the floor alone: the bed from C3 (Phase 7.2) holds C3 under 141 Hz
         if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( testCorpus() ) ) )
         {
             check( false, "an engine for the floor" );
@@ -913,6 +1031,7 @@ int main()
 {
     testParams();
     testCatalog();
+    testChordMask();
     testAnalysis();
     testGpu();
     testEngine();

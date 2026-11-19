@@ -323,6 +323,7 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::BED_LENGTH, "bed_length", "Bed Grains", "Bed", 0.5f, 6.f, 2.5f, 0.5f, "s" ),
     F( P::LEVELER, "leveler", "Leveler", "Master", 0.f, 1.f, 0.6f, 1.f, "" ),
     F( P::TAME, "tame", "Tame Highs", "Master", 0.f, 1.f, 1.f, 1.f, "" ),
+    F( P::CHORD_MASK, "chord_mask", "Tune", "Tuning", 0.f, 1.f, 0.5f, 1.f, "" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

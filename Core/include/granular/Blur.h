@@ -189,4 +189,94 @@ private:
     float              m_alpha = 1.0f;     ///< the magnitude smoother's coefficient, (1 - smear)^2 floored at 2e-4
 };
 
+/**
+ * @brief The chord mask (Phase 7.2, 19.11.2026): the far plane and the hall's send held to the partials of the notes
+ *        sounding, so a chord stays a chord however the grains were drawn.
+ *
+ * Every Hop samples a Hann frame of N is transformed; every bin's real and imaginary part are scaled by one gain (the
+ * phases are kept), and the frame goes back and is overlap-added through the same window. The gain is 1 within about
+ * 30 cents of a partial (a Gaussian, at least a bin wide: a partial's window spreads it over the bins beside it), the
+ * floor between partials -- FloorDb times the amount -- and 1 over Top (the tamer's business). Partials closer together
+ * than the mask is wide leave the stretch between them open rather than a comb of notches. The gains glide per bin, up
+ * in Rise and down in Fall, so a chord change is a cross-fade. N samples late; at amount 0 the round trip gives back
+ * what went in.
+ */
+class ChordMask
+{
+public:
+    static constexpr int N = 4096,          ///< the frame length and the latency in samples
+        Hop = 1024,                         ///< samples between frames: a quarter of the frame
+        MaxPartials = 512;                  ///< partials it holds at most
+    static constexpr float Top = 5000.0f,   ///< Hz over which it stands open
+        Cents = 30.0f,                      ///< a partial's Gaussian, cents
+        FloorDb = -18.0f,                   ///< the floor at amount 1
+        Rise = 0.3f,                        ///< seconds a bin's gain takes to open
+        Fall = 1.5f;                        ///< and to close
+    /**
+     * @brief Allocates the two channels' rings and the gains, builds the window; the mask stands open.
+     * @param[in] sampleRate  the engine's rate (the bins' width)
+     */
+    void prepare( double sampleRate );
+    /**
+     * @brief How deep, once a block.
+     * @param[in] amount  0 = open, 1 = FloorDb between the partials
+     */
+    void set( float amount );
+    /**
+     * @brief The partials of the notes sounding, once a block; the gains aim at them from the next frame on.
+     * @param[in] hz     their frequencies, Hz, in any order (those over Top count for nothing)
+     * @param[in] count  how many (MaxPartials at most are taken)
+     */
+    void setPartials( const float *hz, int count );
+    /**
+     * @brief Masks a block in place (latency N samples).
+     * @param[in,out] L  left, n samples
+     * @param[in,out] R  right
+     * @param[in]     n  samples in the block
+     */
+    void process( float *L, float *R, int n );
+    /**
+     * @brief A bin's current gain, for the selftest.
+     * @param[in] hz  the frequency
+     * @return the gain of the bin nearest to it
+     */
+    float gainAt( float hz ) const;
+
+private:
+    /** @brief One channel's rings and spectrum. */
+    struct Channel
+    {
+        std::vector<float> m_in,   ///< the input ring, N samples
+            m_out,                 ///< the overlap-add output ring, 2 N samples
+            m_re,                  ///< the frame and then its spectrum's real parts, N
+            m_im;                  ///< the spectrum's imaginary parts, N
+    };
+    /** @brief The gains aimed at: the partials' Gaussians over the floor, the close ones joined. */
+    void aim();
+    /**
+     * @brief One frame of one channel: window, transform, the gains, back, window, overlap-add.
+     * @param[in,out] c  the channel
+     */
+    void frame( Channel &c );
+    Channel            m_ch[2];              ///< left and right
+    RealFft            m_fft{ N };           ///< the real transform of N
+    std::vector<float> m_window;             ///< the Hann window, N samples, used on the way in and out
+    std::vector<float> m_gain;               ///< the bins' gains, glided, N / 2 + 1
+    std::vector<float> m_aim;                ///< what they glide to
+    std::vector<float> m_shape;              ///< the partials' Gaussians, 0 .. 1, N / 2 + 1
+    std::vector<float> m_hz;                 ///< the partials, sorted, MaxPartials
+    std::vector<float> m_next;               ///< the partials as last told, sorted, MaxPartials
+    int                m_count = 0;          ///< partials in m_hz
+    int                m_nextCount = 0;      ///< partials in m_next
+    int                m_inPos = 0;          ///< samples written into the input rings so far
+    int                m_outPos = 0;         ///< samples read out of the output rings so far
+    int                m_hopCounter = 0;     ///< samples since the last frame; a frame runs when it reaches Hop
+    float              m_binHz = 10.0f;      ///< a bin's width
+    float              m_floor = 1.0f;       ///< the gain between partials
+    float              m_aimFloor = -1.0f;   ///< the floor the aims were made for
+    float              m_up = 1.0f;          ///< a gain's glide per frame, opening
+    float              m_down = 1.0f;        ///< and closing
+    bool               m_dirty = true;       ///< the partials changed since the aims were made
+};
+
 }   // namespace granular

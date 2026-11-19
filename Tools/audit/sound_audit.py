@@ -109,7 +109,13 @@ TARGETS = [
     ('jump_max', 'outlier over its 30 s, LU', None, 7.0, ('over', 9.0), False, 'set'),
     ('persist', 'harmony stands, s', 3.0, 6.0, None, False, 'set'),
     ('moves', 'harmony moves a minute', 7.0, 15.0, None, False, 'set'),
+    # Phase 7.2 (5.2 step 5): the intervals among the notes sounding together (rich_measure.py), shares of their pairs
+    ('iv_thirds', 'thirds of the pairs', 0.30, 0.42, None, True, 'set'),
+    ('iv_fifths', 'fifths of the pairs', 0.18, 0.28, None, True, 'set'),
+    ('iv_sevenths', 'minor sevenths of the pairs', 0.12, 0.25, None, True, 'set'),
 ]
+#: the interval rows' keys in rich_measure.py's results
+INTERVALS = {'iv_thirds': 'thirds', 'iv_fifths': 'fifths', 'iv_sevenths': 'sevenths'}
 
 
 def low_priority():
@@ -336,7 +342,17 @@ def build_refs(jobs):
 def refs_rows():
     if not os.path.exists(REFS):
         return []
-    return json.load(open(REFS, encoding='utf-8'))['rows']
+    rows = json.load(open(REFS, encoding='utf-8'))['rows']
+    # the intervals from his conductor rows (measured before the interval rows were in the audit)
+    for r in rows:
+        if 'iv_thirds' in r:
+            continue
+        cpath = os.path.join(CONDUCTOR_ROWS, '%s__%s.json' % (r.get('album'), r.get('track')))
+        if os.path.exists(cpath):
+            c = json.load(open(cpath, encoding='utf-8'))
+            for key, src in INTERVALS.items():
+                r[key] = c.get(src)
+    return rows
 
 
 # --------------------------------------------------------------------------------------------- the engine's tables
@@ -392,6 +408,8 @@ def measure_render(item):
             c = rm.measure_file(path)
             if c:
                 r['persist'], r['moves'] = c.get('persist'), c.get('moves')
+                for key, src in INTERVALS.items():
+                    r[key] = c.get(src)
         return path, r
     except Exception as e:
         return path, {'error': str(e)[:200]}

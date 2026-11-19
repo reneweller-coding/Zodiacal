@@ -317,13 +317,33 @@ presence grit 0.26 (0.28); bass and presence as in 7.1. What changed:
   quieter without its swells (the new chroma's anchors; the long four's loudness range 9.4 -> 7.4 LU), the harmony
   rows (0.9 moves a minute).
 
+## Phase 7.2, session two (19.11.2026): the chord mask, the bed's voicing, tonal palettes (docs/PLAN_SOUND.md 5.2)
+
+The user on hoerprobe7: "Ja, weiter mit Sitzung zwei". As played from a cold start the audit set's pitches stand a
+little sharper again (`pitch_sharp` 0.247, session one 0.236, Rich 0.28; the target 0.25 not quite), fewer ticks (205,
+212), and the long renders swell again (loudness range 8.25 LU, 7.4). What changed:
+
+- The chord mask (Blur.h/.cpp, `ChordMask`): STFT of 4096, hop 1024, the magnitudes scaled per bin, the phases kept; 1
+  within about 30 cents of the first twelve partials of every note sounding (voices, bed, ground, a drop), the floor
+  -18 dB times `chord_mask` ("Tune", Tuning box, default 0.5) between them, open over 5 kHz and with no note; the
+  gains up in 0.3 s, down in 1.5 s. On the far plane after Far Low Cut and on the near grains' send to the hall; its
+  85 ms come off the room's and the hall's pre-delays. The bank: 0.5-0.8, a field palette or Dust 0.15-0.35.
+- The bed from C3, the chord's third, fifth and seventh before the root; the bank's chord share times 0.35 (0.35 at
+  most), its octaves 0.4 at most (Presets.inc regenerated: every preset changed).
+- Palettes: a tonal palette draws 60 % tonal textures at least (Deep Space, Ritual, Everything moved).
+- The audit: the interval rows (thirds, fifths, minor sevenths of the pairs sounding; Rich's from his conductor rows).
+  Selftest: the mask (open round trip, 17 dB between partials, open with no note), the palettes' share.
+- Open from it: the intervals and the harmony rows are the conductor's -- its chords hold fifths 0.40 and thirds 0.25
+  themselves (Rich's audio 0.22 / 0.36), 0.9 moves a minute (his 11); `pitch_sharp` 0.247; ticks 205 (165); presence
+  over low 3 presets beyond its limit.
+
 ## Open
 
 - **The sound plan, Phase 7 (docs/PLAN_SOUND.md, 18.11.2026):** the user on 0.6.0 -- still far too little bass, too
-  bright, hardly harmonic, no epic width and depth. 7.0, 7.1 and 7.2's first session done; next 7.2's second (the
-  chord mask, voicing, palettes).
-- Listening (the user): hoerprobe7 (work/renders/hoerprobe7, Phase 7.2 session one: the fifteen as played, -16.8
-  LUFS, Rich's anchors beside them) -- do the pitches stand now? hoerprobe6 passed ("Passt", 19.11.2026).
+  bright, hardly harmonic, no epic width and depth. 7.0, 7.1 and 7.2 done; next 7.3 (width, depth, the slow form) --
+  or first a conductor step (its chords hold the fifths, its harmony moves under one a minute): ask the user.
+- Listening (the user): hoerprobe7b (work/renders/hoerprobe7b, Phase 7.2 session two: the fifteen as played, -16.8
+  LUFS, Rich's anchors beside them) -- chords clearer with the mask? hoerprobe6 and hoerprobe7 passed (19.11.2026).
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
 - Rich's measured conductor carried to Noctuary's Sleep Concert pack and Empyrean's Sleep Concert group (the user asked).
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had
