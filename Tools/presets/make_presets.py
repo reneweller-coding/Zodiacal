@@ -406,6 +406,12 @@ def preset(group, gi, arch, ai, mi=0):
     if mi:
         mood(v, mi, rng_for("mood/" + gname + "/" + name))
         mood_space(v, mi, rng_for("moodspace/" + gname + "/" + name))
+    # Phase 7.1 (18.11.2026): the presence at the source -- every preset asks for darker units (Brightness 0.05-0.09
+    # lower, its own dice) and holds to it (Focus at least 0.5); in the cause probe 0.1 of Brightness took the presence
+    # 1-3 dB down, more than the tamer, Calm, the drops or the octaves did (0.08-0.12 left the set 1 dB under Rich)
+    s = rng_for("bright71/" + gname + "/" + name)
+    v["bright"] = max(0.0, v["bright"] - s.uniform(0.05, 0.09))
+    v["focus"] = max(0.5, v["focus"])
     # the holds follow a conductor an archetype or a mood slowed (Lull, Slow, Night): a hold shorter than the gap
     # between events thins the cluster to a voice (Pulse Harp, 12.11.2026)
     v["brain_hold_min"] = min(600.0, max(v["brain_hold_min"], 1.5 * v["auto_rate"]))

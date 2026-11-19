@@ -10,7 +10,8 @@
  *     zodi_render --measure-bank work/levels.json [--from 0 --to 255] [--warmup 20 --seconds 45]
  *         every preset as played, the ceiling off (a limited peak would read quieter than the level scales):
  *         name -> [loudest 3 s LUFS, centroid log2 Hz, moving, share under 141 Hz, under 56 Hz] (resumable)
- *     zodi_render --preset 0 --trace         the voices sounding and the level every 3 s
+ *     zodi_render --preset 0 --trace         the voices sounding, the level and the floor's levels every 3 s
+ *     zodi_render --preset 0 --trace-every 0.5   the same every half second
  *     zodi_render --list | --library
  * @author Rene Weller
  */
@@ -233,6 +234,7 @@ struct Options
     int                                              m_to = 1 << 30;      ///< and its last
     bool                                             m_ceiling = true;    ///< the limiter on (--no-ceiling)
     bool                                             m_trace = false;     ///< --trace: voices and level every 3 s
+    double                                           m_traceEvery = 3.0;   ///< --trace-every s: its step
 };
 
 /**
@@ -289,13 +291,15 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
         {   // every 3 s: the voices sounding (note:gain) and the level of those 3 s
             for ( int i = 0; i < n; ++i ) traceSum += 0.5 * ( l[i] * l[i] + r[i] * r[i] );
             traceN += static_cast<size_t>( n );
-            if ( traceN >= static_cast<size_t>( 3.0 * cfg.m_sampleRate ) )
+            if ( traceN >= static_cast<size_t>( o.m_traceEvery * cfg.m_sampleRate ) )
             {
                 int       notes[64];
                 float     gains[64];
                 const int k = engine->sounding( notes, gains );
-                std::printf( "%6.1f s %6.1f dB  %d voices:", static_cast<double>( done + n ) / cfg.m_sampleRate,
-                             10.0 * std::log10( traceSum / traceN + 1e-20 ), k );
+                std::printf( "%6.1f s %6.1f dB  floor %+5.1f %+5.1f dB  ground %+5.1f %+5.1f dB  %d voices:",
+                             static_cast<double>( done + n ) / cfg.m_sampleRate,
+                             10.0 * std::log10( traceSum / traceN + 1e-20 ), engine->floorDb( 0 ), engine->floorDb( 1 ),
+                             engine->groundGainDb( false ), engine->groundGainDb( true ), k );
                 for ( int v = 0; v < k && v < 64; ++v ) std::printf( " %d:%.2f", notes[v], gains[v] );
                 std::putchar( '\n' );
                 traceSum = 0.0;
@@ -367,6 +371,11 @@ int main( int argc, char **argv )
         else if ( a == "--measure" ) o.m_measure = true;
         else if ( a == "--trace" )
             o.m_trace = true;
+        else if ( a == "--trace-every" )
+        {
+            o.m_trace = true;
+            o.m_traceEvery = std::max( 0.1, std::atof( next().c_str() ) );
+        }
         else if ( a == "--no-ceiling" )
             o.m_ceiling = false;
         else if ( a == "--measure-bank" ) o.m_bank = next();

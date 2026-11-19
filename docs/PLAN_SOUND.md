@@ -155,6 +155,7 @@ sample of 24); "0.6.0" is the baseline set (work/audit/base_0.6.0), Rich's quart
 | `pres_med`           | -19.0  | -27.5 / -23.6 / -19.4 | -25 .. -22          | over -19         |
 | `pres_p90`           | -14.8  | -21.3 / -16.8 / -12.6 | -18.5 .. -15.5      | over -13.5       |
 | `pres_over_low_med`  | -13.6  | -23.3 / -18.2 / -12.5 | -21 .. -17.5        | over -15.5       |
+| `air_med` (7.1)      | -46.8  | -45.6 / -39.9 / -34.6 | -45.5 .. -38.5      | under -52        |
 | `pitch_sharp`        |  0.19  | 0.23 / 0.28 / 0.36    | >= 0.25             | under 0.20 *     |
 | `pitch_top5`         |  0.59  | 0.54 / 0.65 / 0.74    | >= 0.60             | under 0.48 *     |
 | `grit_pres`          |  0.27  | 0.22 / 0.26 / 0.32    | <= 0.26             | over 0.32        |
@@ -319,6 +320,55 @@ drops off; `calm=1`; octaves 0; the bank's `bright` minus 0.1. Note which moves 
    above -30 dB; the tamer's existing test at the new aims. Audit the set, compare with the baseline.
 7. Listening set `work/renders/hoerprobe6` (the fifteen, levelled to -16.8 LUFS, the anchors beside them). Commit.
    **Stop.**
+
+**Done 19.11.2026** (what differs from the steps above or was found; the set `work/audit/p71`, against
+`work/audit/base_0.6.0`):
+- **Cause probe** (`Tools/audit/probe.py`: presets rendered with single stages changed, measured like the audit;
+  work/audit/probe71*): only Brightness moved the presence at the source (0.1 lower: -0.9 / -2.7 dB); the tamer at its
+  old aims took 1.2-1.5 dB; Calm, the drops and the octaves moved neither presence nor grit. The floor's aims +3 dB
+  had no knob to probe and were set in step 2. Single renders diverge chaotically from run to run: ticks scatter by
+  +-20 a minute, an outlier by +-4 LU in one preset -- read the set, not one preset.
+- **Step 1** as written, but the sub's upper edge -14 instead of his upper quartile (field recordings' rumble stood
+  5-10 dB over his calm median) and the air's lower edge -40 instead of -43 (see below).
+- **Step 2 differs** -- four things the plan did not foresee:
+  - *One low pass at 4.5 f0* made a ground of units that hold little fundamental (Choir Psalm's voices) all harmonics:
+    low middle, no bass, and FloorMatch, which can only fill the bass band with it, kept it silent (-40 .. -60 dB;
+    Choir Psalm's first minute: bass -15.7). The ground now goes two ways: its fundamental as before (low pass at
+    1.6 f0, its own leveler) and its harmonics in a band 1.6-4.5 f0, the fifth harmonic notched (Q 3), at the
+    fundamental's gain but never over -3 dB of it. Selftest: 2 f0 -5.9, 3 f0 -10.0, 5 f0 -48.7 dB.
+  - *FloorMatch's closed form* held the bass down by the sub: a ground at 65-123 Hz reads 7-12 % of its power in the
+    sub meter, over a sub aim of -24 dB by itself. The bass is solved first, the sub then (Gauss-Seidel, two rounds;
+    Balance.h).
+  - *The sub* plays an octave under the ground (32.7-61.7 Hz), never two -- not in unison with the ground: the units
+    are not tuned before 7.2, and a sine beside a grain some cents off beats. SubShare 0.45 -> 0.3; the floor's aims
+    bass -7.8, sub -24 (by the set).
+  - *Jumps at chord changes*: over a ten-second decay the ground's leveler lifted it 20 dB and FloorMatch 12 dB more;
+    the next full grain came in 10-14 dB over its half minute (Scan Bow, Breathing Night). The leveler reads the
+    fundamental's bass band (FloorMatch's meter) instead of its power and lifts over 6 s (1.5); FloorMatch averages
+    the voices over 20 s (4). Scan Bow's outlier 9.0 -> 4.1 LU.
+  - The hollow: third octaves at 198, 250, 397 and 500 Hz stand -0.6, -2.5, -3.1 and -2.5 dB from his median -- at the
+    edge; 79 and 157 Hz stand +4.8 and +6.3 over it (the ground's fundamental and octave; the band rows pass).
+- **Step 3** as written; the bank's Brightness 0.05-0.09 lower (0.08-0.12 left the set 1 dB darker than his median).
+- **Step 4**: aims his median + 2 dB, not + 1: the tamer measures before the floor, which adds about a dB; + 1 left
+  the presence at -25. And the air shelf gives back what the presence shelf took from the air, under its aim.
+- **The air** -- a row added in 7.1 (section 3), since it fell unseen: darker units and the lower voices'
+  transposition took it from -46.8 to -53.7 dB, 14 under his calm median, while the ear test the user chose (D) had
+  it at -39.3. BalanceMatch may now raise the air by 12 dB (4 before) from -70 dB of the whole (-50) and its lower
+  edge is -40: the set's air -47.1, 1.5 dB under his first quartile -- **open: does hoerprobe6 sound dull at the
+  top?** (ASK; 15 dB of lift or a source of air are the next steps if so.)
+- **Step 5**: the drops 3 dB lower, their brightness falling with the register as a voice's, capped at 0.55 and held
+  to (Focus 0.6) -- one drop in Far Frozen Cello still rises 13 LU over its half minute (it did 10.4 in 0.6.0;
+  without drops 4.5). **Grit and ticks did not move**: none of Calm, the drops, the octaves, Brightness, Noise,
+  Patina, Blur and Ensemble, or Detune changed them consistently (probe71f); the densest overlap (Slow Cloud Keys,
+  78 grains) ticks most. They are the texture's envelope statistics, not single clicks: handed to 7.2 (tuned units,
+  no NoiseFit for tonal requests, the chord mask), measured again there.
+- **Results** (0.6.0 -> 7.1, Rich's median): bass -8.1 -> -6.3 (-8.6; target -7 .. -5.4), low 60-250 -4.7 -> -3.0,
+  sub -15.1 -> -19.9 (-21.2), presence -19.0 -> -24.2 (-23.6), its loud tenth -14.8 -> -17.8, presence over low
+  -13.6 -> -20.3 (-18.2), air -46.8 -> -47.1 (-39.9), grit 0.27 -> 0.28, ticks 203 -> 214, LRA 7.8 -> 9.4 (10.4),
+  outliers 4.3 -> 6.6 (6.4; 5 of 24 over 9). Worse, for 7.3: the lows' correlation 0.57 -> 0.72 and their width
+  -5.6 -> -7.9 dB -- the louder ground is near and narrow and Bass Mono folds it. Unchanged, for 7.2: pitch and harmony.
+- Listening set `work/renders/hoerprobe6` (`Tools/audit/listen_set.py`: the fifteen from the set's renders, cold
+  start, the first three minutes, each at -16.8 LUFS; Rich's five anchors beside them).
 
 ### 5.2 Phase 7.2 -- harmony (two sessions: units and kernel; then mask, voicing, bank)
 

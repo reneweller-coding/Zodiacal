@@ -25,9 +25,13 @@ const ToneBand EqBands[BalanceMatch::Bands] = { { ToneBandE::LOW_SHELF, 63.0f, 0
                                                 { ToneBandE::BELL, 252.0f, 0.83f },       { ToneBandE::BELL, 800.0f, 0.83f },
                                                 { ToneBandE::BELL, 2850.0f, 0.67f },
                                                 { ToneBandE::HIGH_SHELF, 5000.0f, 0.7071f } };
-constexpr float UpDb = 4.0f;       ///< the most a band is raised
+/** @brief The most a band is raised, dB. The air up to 12 (Zodiacal's Phase 7.1, 19.11.2026): darker units and the
+ *         lower voices' transposition left the set's air at -53 dB of the whole, 13 under Robert Rich's calm median; the
+ *         ear test the user chose had it at his median by an equaliser of up to 12 dB. */
+constexpr float UpDb[BalanceMatch::Bands] = { 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 12.0f };
 constexpr float DownDb = -4.0f;    ///< the most it is lowered
-constexpr float FloorDb = -50.0f;  ///< a band holding less of the whole is not raised (there is nothing to raise)
+/** @brief A band holding less of the whole is not raised (there is nothing to raise); the air from -70 dB. */
+constexpr float FloorDb[BalanceMatch::Bands] = { -50.0f, -50.0f, -50.0f, -50.0f, -50.0f, -70.0f };
 constexpr float GateDb = 8.0f;     ///< blocks within this of the loudest count
 constexpr int   Rounds = 8;        ///< the aims' rounds (the shares depend on each other)
 }   // namespace
@@ -189,9 +193,9 @@ void BalanceMatch::aims( float *aim ) const
             float        d = 0.0f;
             if ( s > m_hi[i] )
                 d = m_hi[i] - s;
-            else if ( s < m_lo[i] && in[b] > FloorDb )
+            else if ( s < m_lo[i] && in[b] > FloorDb[b] )
                 d = m_lo[i] - s;
-            t[b] = std::clamp( t[b] + d, DownDb, UpDb );
+            t[b] = std::clamp( t[b] + d, DownDb, UpDb[b] );
         }
         if ( m_neutral )
         {   // a common offset that brings the whole's power back to where it was
@@ -204,11 +208,11 @@ void BalanceMatch::aims( float *aim ) const
             if ( before > 1e-30 && after > 1e-30 )
             {
                 const float offset = static_cast<float>( -10.0 * std::log10( after / before ) );
-                for ( int b = 0; b < Bands; ++b ) t[b] = std::clamp( t[b] + offset, DownDb, UpDb );
+                for ( int b = 0; b < Bands; ++b ) t[b] = std::clamp( t[b] + offset, DownDb, UpDb[b] );
             }
         }
     }
-    for ( int b = 0; b < Bands; ++b ) aim[b] = std::clamp( t[b] * m_amount, DownDb, UpDb );
+    for ( int b = 0; b < Bands; ++b ) aim[b] = std::clamp( t[b] * m_amount, DownDb, UpDb[b] );
 }
 
 void BalanceMatch::block()
@@ -301,6 +305,10 @@ void FloorMatch::prepare( double sampleRate )
     }
     m_blockLength = std::max( 1, static_cast<int>( 0.1 * sampleRate ) );
     m_avgCoef = static_cast<float>( 1.0 - std::exp( -0.1 / 4.0 ) );
+    // the voices' own averages slower (Zodiacal's Phase 7.1, 19.11.2026): their levelers hold them; over 4 s a
+    // ground's decay of ten seconds was read as a voice that had gone quiet, the level rose 12 dB, and the next
+    // full grain came in that much too loud
+    m_voiceCoef = static_cast<float>( 1.0 - std::exp( -0.1 / 20.0 ) );
     m_fastCoef = static_cast<float>( 1.0 - std::exp( -0.1 / 0.5 ) );
     reset();
 }
@@ -337,51 +345,19 @@ void FloorMatch::solve( double &x, double &y ) const
     const double R = m_avgRest[2];
     if ( R <= 1e-14 ) return;   // nothing to stand under: keep the levels
     const double d = m_subAim, b = m_bassAim;
-    const double r1 = d * R - m_avgRest[0], r2 = b * R - m_avgRest[1];
-    // The whole's sub share at d and its bass share at b, with x and y the voices' power gains:
-    //   x (As - d At) + y (Bs - d Bt) = d R - Rs,   x (Ab - b At) + y (Bb - b Bt) = b R - Rb.
+    // The whole's bass share at b and its sub share at d, with x and y the voices' power gains:
+    //   x (Ab - b At) + y (Bb - b Bt) = b R - Rb,   x (As - d At) + y (Bs - d Bt) = d R - Rs.
+    // The bass first, the sub then (Phase 7.1): each equation solved for its own voice with the other's level as it
+    // stands, twice round, none under silence. Where both can be met this is the pair's solution; where the ground's
+    // own sub reading passes the sub's aim, the sub stays silent and the bass is still met.
     const double *A = m_avgVoice[0], *B = m_avgVoice[1];
-    const bool    haveA = A[2] > 1e-14, haveB = B[2] > 1e-14;
-    // A voice alone serves the band it mostly fills; none at all where the rest holds that band already.
-    auto alone = [&]( const double *V ) {
-        if ( V[2] <= 1e-14 ) return 0.0;
-        const bool   sub = V[0] > V[1];
-        const double c = sub ? V[0] - d * V[2] : V[1] - b * V[2];
-        const double r = sub ? r1 : r2;
-        return c > 1e-30 ? std::max( r / c, 0.0 ) : 0.0;
-    };
-    if ( haveA && haveB )
+    const double  cA = A[1] - b * A[2], cB = B[0] - d * B[2];
+    x = y = 0.0;
+    for ( int round = 0; round < 2; ++round )
     {
-        const double a11 = A[0] - d * A[2], a12 = B[0] - d * B[2], a21 = A[1] - b * A[2], a22 = B[1] - b * B[2];
-        const double det = a11 * a22 - a12 * a21;
-        // Two voices on one octave fill the bands alike: no answer of their own (the first then carries it).
-        if ( std::fabs( det ) > 1e-3 * ( std::fabs( a11 * a22 ) + std::fabs( a12 * a21 ) ) )
-        {
-            x = ( r1 * a22 - a12 * r2 ) / det;
-            y = ( a11 * r2 - a21 * r1 ) / det;
-            if ( x >= 0.0 && y >= 0.0 ) return;
-        }
-        if ( x < 0.0 && y >= 0.0 )
-        {
-            x = 0.0;
-            y = alone( B );
-            return;
-        }
-        // The first voice alone where it reaches the sub or the bass at all; else the second.
-        if ( A[0] + A[1] > 0.1 * A[2] )
-        {
-            x = alone( A );
-            y = 0.0;
-        }
-        else
-        {
-            x = 0.0;
-            y = alone( B );
-        }
-        return;
+        x = A[2] > 1e-14 && cA > 1e-30 ? std::max( ( b * R - m_avgRest[1] - y * ( B[1] - b * B[2] ) ) / cA, 0.0 ) : 0.0;
+        y = B[2] > 1e-14 && cB > 1e-30 ? std::max( ( d * R - m_avgRest[0] - x * ( A[0] - d * A[2] ) ) / cB, 0.0 ) : 0.0;
     }
-    x = haveA ? alone( A ) : 0.0;
-    y = haveB ? alone( B ) : 0.0;
 }
 
 void FloorMatch::block()
@@ -397,8 +373,8 @@ void FloorMatch::block()
             const size_t i = static_cast<size_t>( k );
             m_avgRest[i] = m_heard ? m_avgRest[i] + ( m_blockRest[i] - m_avgRest[i] ) * m_avgCoef : m_blockRest[i];
             for ( int v = 0; v < Voices; ++v )
-                m_avgVoice[v][k] =
-                    m_heard ? m_avgVoice[v][k] + ( m_blockVoice[v][k] - m_avgVoice[v][k] ) * m_avgCoef : m_blockVoice[v][k];
+                m_avgVoice[v][k] = m_heard ? m_avgVoice[v][k] + ( m_blockVoice[v][k] - m_avgVoice[v][k] ) * m_voiceCoef
+                                           : m_blockVoice[v][k];
         }
         m_heard = true;
     }

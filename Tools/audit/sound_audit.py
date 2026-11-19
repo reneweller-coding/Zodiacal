@@ -95,6 +95,7 @@ TARGETS = [
     ('pres_med', 'presence 1.4-5.7 kHz, dB', -25.0, -22.0, ('over', -19.0), False, 'set'),
     ('pres_p90', 'presence, loud tenth, dB', -18.5, -15.5, ('over', -13.5), False, 'set'),
     ('pres_over_low_med', 'presence over low, dB', -21.0, -17.5, ('over', -15.5), False, 'set'),
+    ('air_med', 'air over 5.7 kHz, dB', -45.5, -38.5, ('under', -52.0), False, 'set'),  # Phase 7.1: it fell unseen
     ('pitch_sharp', 'pitch sharpness', 0.25, None, ('under', 0.20), True, 'set'),
     ('pitch_top5', 'energy in 5 pitch classes', 0.60, None, ('under', 0.48), True, 'set'),
     ('grit_pres', 'presence grit', None, 0.26, ('over', 0.32), False, 'set'),

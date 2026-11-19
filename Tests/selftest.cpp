@@ -535,6 +535,81 @@ void testFloor()
 }
 
 /**
+ * @brief A signal's power within some cents of a frequency, as a share of all of it (Goertzel bins summed).
+ * @param[in] x      the signal
+ * @param[in] hz     the frequency
+ * @param[in] cents  how far either side
+ * @param[in] rate   the sample rate
+ * @return the share, 0 .. 1
+ */
+double powerNear( const std::vector<float> &x, double hz, double cents, double rate )
+{
+    const double step = rate / static_cast<double>( x.size() ), r = std::pow( 2.0, cents / 1200.0 );
+    double       sum = 0.0;
+    for ( double f = hz / r; f <= hz * r; f += step ) sum += powerAt( x, f, rate );
+    return sum;
+}
+
+/**
+ * @brief The ground's harmonics (Phase 7.1, 18.11.2026): from a harmonic clip, a ground on D2 keeps its octave and
+ *        the fifth above it within 12 dB of its fundamental, and its fifth harmonic -- a major third, F#4 -- 30 dB
+ *        under it.
+ */
+void testGroundHarmonics()
+{
+    CorpusData         c;
+    std::vector<float> L, R;
+    {   // A2 with twelve harmonics, each at 1/n
+        const size_t n = static_cast<size_t>( 4.0 * 44100.0 );
+        L.assign( n, 0.0f );
+        for ( size_t i = 0; i < n; ++i )
+            for ( int h = 1; h <= 12; ++h )
+                L[i] += 0.25f / static_cast<float>( h ) *
+                        static_cast<float>(
+                            std::sin( 2.0 * 3.14159265358979 * 110.0 * h * static_cast<double>( i ) / 44100.0 ) );
+        R = L;
+        addClip( c, L.data(), R.data(), static_cast<std::int64_t>( n ), 44100.0, 45, false, "A2 harmonic", -1, -1 );
+    }
+    c.m_key = "harmonic test";
+    auto         e = std::make_unique<Engine>();
+    EngineConfig cfg;
+    cfg.m_realtimeGpuClass = false;
+    cfg.m_maxGrains = 65536;
+    cfg.m_corpusBytes = 16u << 20;
+    e->setParam( ParamIdE::AUTO, 0.0f );
+    e->setParam( ParamIdE::DROPS, 0.0f );
+    e->setParam( ParamIdE::ATTACK, 0.2f );
+    e->setParam( ParamIdE::SCALE, 0.0f );
+    e->setParam( ParamIdE::BALANCE, 0.0f );
+    e->setParam( ParamIdE::TAME, 0.0f );
+    e->setParam( ParamIdE::LEVELER, 0.0f );
+    e->setParam( ParamIdE::BED, 0.0f );
+    e->setParam( ParamIdE::OCTAVES, 0.0f );
+    e->setParam( ParamIdE::REGISTER, 1.0f );   // the voice's grains on D5, away from the ground's partials
+    e->setParam( ParamIdE::FLOOR, 0.0f );
+    e->setParam( ParamIdE::GROUND, 1.0f );
+    e->setParam( ParamIdE::SUB, 0.0f );
+    if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( std::move( c ) ) ) )
+    {
+        check( false, "an engine for the ground's harmonics" );
+        return;
+    }
+    e->noteOn( 74, 0.8f, 0 );   // D5: the ground on D2 (73.4 Hz)
+    run( *e, 12.0, L, R );
+    L.erase( L.begin(), L.begin() + 6 * 48000 );
+    const double f0 = 73.416, p1 = powerNear( L, f0, 25.0, DefaultSampleRate );
+    const double p2 = powerNear( L, 2.0 * f0, 25.0, DefaultSampleRate ),
+                 p3 = powerNear( L, 3.0 * f0, 25.0, DefaultSampleRate );
+    const double p5 = powerNear( L, 5.0 * f0, 25.0, DefaultSampleRate );
+    auto         db = []( double a, double b )
+    { return std::to_string( 10.0 * std::log10( std::max( a, 1e-30 ) / std::max( b, 1e-30 ) ) ); };
+    check( p1 > 0.01 && p2 > p1 / 16.0 && p3 > p1 / 16.0,
+           "the ground keeps its octave and fifth (147 Hz " + db( p2, p1 ) + " dB, 220 Hz " + db( p3, p1 ) +
+               " dB against 73.4 Hz, " + std::to_string( p1 ) + " of the power)" );
+    check( p5 < p1 / 1000.0, "and not its major third (367 Hz " + db( p5, p1 ) + " dB)" );
+}
+
+/**
  * @brief The share of a signal's power over a frequency (two 12 dB high passes in a row).
  * @param[in] x     the signal
  * @param[in] hz    the corner
@@ -709,6 +784,7 @@ int main()
     testEngine();
     testModulation();
     testFloor();
+    testGroundHarmonics();
     testBedAndTame();
     testGlide();
     testLibrary();

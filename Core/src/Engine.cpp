@@ -26,7 +26,8 @@ namespace granular
 namespace
 {
 constexpr float  VoiceLevel = 0.5f;        ///< a voice's grains at full envelope, before the density's levelling
-constexpr float  DropGain = 0.6f;          ///< a drop at Drop Level 1 against a voice
+constexpr float  DropGain = 0.42f;         ///< a drop at Drop Level 1 against a voice (0.6 until Phase 7.1)
+constexpr float  DropBrightMax = 0.55f;    ///< the brightest a drop asks for (Phase 7.1)
 constexpr float  BurstTau = 0.2f;          ///< seconds a burst's excitation lasts
 constexpr int    MaxBirthsPerVoice = 1024; ///< births one voice may have in a block
 constexpr int    DotsKept = 8192;          ///< grains the panel can be shown
@@ -40,20 +41,34 @@ constexpr float  BedFall = 10.0f;          ///< and to go
 constexpr float  LevShortTau = 2.0f;       ///< the leveler's short follower, seconds
 constexpr float  LevLongTau = 90.0f;     ///< its long one (30 s let swings of half a minute through: 10 LU over 8 min)
 constexpr float  LevMaxDb = 10.0f;       ///< the most it rides up or down
-constexpr float  TamePresAim = -16.5f;   ///< presence over this is taken down: Robert Rich's median (-18.7) + 2.2 dB
-constexpr float  TameAirAim = -33.5f;    ///< air likewise: his median (-36.0) + 2.5 dB
-constexpr float  TameMaxDb = 8.0f;       ///< the most a shelf takes away
+constexpr float  TamePresAim = -21.6f;   ///< presence over this is taken down: Rich's calm median (-23.6) + 2 dB
+constexpr float  TameAirAim = -37.9f;    ///< air likewise: his calm median (-39.9) + 2 dB (measured before the floor,
+                                         ///< which then adds about a dB: + 1 dB left the set's presence at -25)
+constexpr float  TameMaxDb = 10.0f;      ///< the most a shelf takes away
+constexpr double TameRise = 1.5;         ///< seconds its power follower takes to rise
+constexpr double TameFall = 8.0;         ///< and to fall
+constexpr float  TameDown = 4.0f;        ///< dB a second a shelf cuts deeper
+constexpr float  TameBack = 1.0f;        ///< and gives back
 constexpr float  FarDry = 0.12f;           ///< how much of the far grains is heard dry, beside the hall
 constexpr float  GroundLevel = 1.0f;       ///< the ground voice at full envelope (one voice against a chord's)
 constexpr float  GroundOverlap = 4.0f;     ///< the ground's grains overlapping at once
 constexpr int    GroundLow = 36;           ///< the ground's octave begins at C2
 constexpr double GroundHold = 4.0;         ///< seconds the ground stays before it follows the lowest voice
-constexpr float  SubShare = 0.45f;         ///< the sub's level at one (Noctuary's Foundation)
-constexpr double SubHighest = 50.0;        ///< the sub stays under this (the floor's sub band ends at 56 Hz)
+constexpr float  SubShare = 0.3f;          ///< the sub's level at one (Noctuary's Foundation: 0.45 until 7.1)
 constexpr float  GroundRms = 0.15f;        ///< the ground's level at one, after its leveler
 constexpr float GroundMaxGain = 100.0f;   ///< and the most the leveler lifts it (40 dB: a bright clip two octaves down)
-constexpr float GroundCorner = 1.6f;      ///< the ground's low pass, times its fundamental
+constexpr float  GroundCorner = 1.6f;      ///< the ground's fundamental: a low pass at this times f0
+constexpr float  GroundHarmTop = 4.5f;     ///< its harmonics (Phase 7.1): a band from GroundCorner to this times f0
+constexpr float  GroundNotch = 5.0f;       ///< and their notch: the fifth harmonic, a major third over a minor chord
+constexpr float  GroundNotchQ = 3.0f;      ///< wide enough for a unit some 30 cents off (-20 dB there)
+constexpr float  GroundHarmMax = 0.5f;     ///< the harmonics' power at most this of the fundamental's (-3 dB)
+constexpr float  GroundBassRead = 0.7f;    ///< the amplitude FloorMatch's bass meter reads of a pure ground tone
+constexpr float  GroundLevelerFall = 6.0f;   ///< seconds the ground's levelers take to follow a falling power
 constexpr float LoopDrive = 0.2f;         ///< the long loop's saturation
+constexpr float  FloorBassAim = -7.8f;     ///< the floor's bass aim, dB of the whole (Phase 7.1, by the audit set)
+constexpr float  FloorSubAim = -24.0f;     ///< its sub aim
+constexpr float  BrightPerOctave = 0.08f;   ///< the brightness asked for falls this much an octave over C4
+constexpr int    OctaveUpBelow = 72;        ///< a voice's grains may be moved an octave up only under C5
 constexpr double CorpusFade = 1.5;        ///< seconds a new corpus fades in at least (a glide's rest when longer)
 
 /**
@@ -308,15 +323,23 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         static const float ImageHi[ImageMatch::Bands] = { -0.4f, 0.1f, 0.1f, 0.3f, 0.7f };
         m_image.prepare( config.m_sampleRate );
         m_image.setRanges( ImageLo, ImageHi );
-        static const float BalanceLo[BalanceMatch::Bands] = { -25.7f, -10.6f, -4.9f, -9.3f, -23.7f, -42.9f };
-        static const float BalanceHi[BalanceMatch::Bands] = { -8.1f, -5.7f, -2.4f, -5.1f, -15.2f, -30.3f };
+        // Phase 7.1 (18.11.2026): a corridor around the target curve from his 159 calm recordings (sound_audit.py
+        // --tables) instead of his quartiles band by band, which let the bass sit at its lower edge and the presence at
+        // its upper one at once: the bass his upper quartile -1 .. +0.5 dB (the user chose it in the ear test), the low
+        // middle his median -1 .. +1.5, presence and air his first quartile .. his median -- nothing brighter than his
+        // median passes untrimmed; the middle his quartiles, the sub his first quartile .. -14 dB (his upper quartile,
+        // -8.8, let field recordings' rumble stand 5-10 dB over his calm median in the audit set). The air's lower edge
+        // -40 instead of his first quartile (-43): this long-term measure reads the air 2.5 dB over the audit's 3 s
+        // blocks, and at -43 the set's air stood at -47.9, under his first quartile there (-45.6).
+        static const float BalanceLo[BalanceMatch::Bands] = { -26.0f, -6.6f, -4.3f, -10.8f, -25.1f, -40.0f };
+        static const float BalanceHi[BalanceMatch::Bands] = { -14.0f, -5.1f, -1.8f, -4.9f, -20.9f, -38.0f };
         m_balance.prepare( config.m_sampleRate );
         m_balance.setRanges( BalanceLo, BalanceHi );
-        // The floor's aims: FloorMatch's meters read a tonal floor at about half its power, so a floor aimed at the
-        // first quartile ends near the median (Noctuary's way). Rich's bass band: q1 -10.6, median -7.5; his sub
-        // spreads from -25.7 to -8.1 with its median at -13.1 -- aimed at -16, so it lands round the median too.
+        // The floor's aims: FloorMatch's meters read a tonal floor at about half its power, so the floor ends over
+        // its aims. Phase 7.1 (18.11.2026), by the audit set (sound_audit.py): the bass at Rich's calm upper quartile
+        // (-6.2, the user's choice), the sub under his median (-21.2) -- what it held at 25-40 Hz no ear counts as bass.
         m_floorMatch.prepare( config.m_sampleRate );
-        m_floorMatch.setAims( -10.6f, -16.0f );
+        m_floorMatch.setAims( FloorBassAim, FloorSubAim );
     }
     for ( auto &b : m_floorBuf ) b.assign( static_cast<size_t>( n ), 0.0f );
     for ( auto &gv : m_ground ) gv = Voice{};
@@ -333,6 +356,10 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_subPhase = m_subHz = 0.0;
     m_subLevel = m_groundPow = m_groundGain = m_groundLpHz = 0.0f;
     for ( auto &f : m_groundLp ) f.reset();
+    for ( auto &f : m_groundHarm ) f.reset();
+    for ( auto &f : m_groundNotch ) f.reset();
+    for ( auto &m : m_groundMeter ) m.prepare( 56.0f, 141.0f, config.m_sampleRate );
+    m_groundHarmPow = m_groundHarmGain = 0.0f;
     m_limiter.prepare( config.m_sampleRate );
     m_limiter.set( -1.0f, 120.0f );
     m_master = dbToGain( m_cur[ParamIdE::MASTER] );
@@ -1210,14 +1237,18 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         ++births;
         GrainRequest r{};
         std::memcpy( r.m_template, tmpl, sizeof( tmpl ) );
+        // Phase 7.1 (18.11.2026): the octave up only for voices under C5, and the brightness asked for falls with the
+        // register, 0.08 an octave over C4 -- a high voice reads darker units, not a bright one moved further up
         const float octaveDraw = m_rng.uniform();
-        const float oct = octaveDraw < p[ParamIdE::OCTAVES] * 0.35f   ? 12.0f
+        const float oct = octaveDraw < p[ParamIdE::OCTAVES] * 0.35f  ? ( v.m_note < OctaveUpBelow ? 12.0f : 0.0f )
                           : octaveDraw < p[ParamIdE::OCTAVES] * 0.5f ? -12.0f
                                                                      : 0.0f;
         r.m_centre = static_cast<float>( v.m_note ) + oct;
         r.m_harmony = p[ParamIdE::HARMONY];
         r.m_shift = p[ParamIdE::SHIFT];
-        r.m_bright = std::clamp( p[ParamIdE::BRIGHT] + brightOff + 0.05f * m_rng.bipolar(), 0.0f, 1.0f );
+        const float overC4 = std::max( 0.0f, ( r.m_centre - 60.0f ) / 12.0f );
+        r.m_bright = std::clamp( p[ParamIdE::BRIGHT] + brightOff + 0.05f * m_rng.bipolar() - BrightPerOctave * overC4,
+                                 0.0f, 1.0f );
         r.m_noise = p[ParamIdE::NOISE];
         r.m_onset = 0.0f;   // Calm (12.11.2026): a strike's first moment is chosen less the calmer the voice
         r.m_onsetWeight = 2.0f * p[ParamIdE::CALM];
@@ -1380,11 +1411,15 @@ void Engine::scheduleDrops( int n )
     r.m_centre = static_cast<float>( note );
     r.m_harmony = 0.9f;
     r.m_shift = std::max( 3.0f, p[ParamIdE::SHIFT] );
-    r.m_bright = std::clamp( p[ParamIdE::BRIGHT] + 0.15f, 0.0f, 1.0f );
+    // Phase 7.1 (19.11.2026): a drop two octaves over the root asked for 0.15 more brightness than the voices and
+    // hardly held to it -- Far Frozen Cello's presence rose 30 dB in a drop, 13 LU over its half minute. Now it falls
+    // with the register as a voice's does, is capped, held to (Focus 0.6), and 3 dB lower.
+    const float overC4 = std::max( 0.0f, ( static_cast<float>( note ) - 60.0f ) / 12.0f );
+    r.m_bright = std::clamp( p[ParamIdE::BRIGHT] + 0.15f - BrightPerOctave * overC4, 0.0f, DropBrightMax );
     r.m_noise = std::min( p[ParamIdE::NOISE], 0.3f );
     r.m_onset = 1.0f;
     r.m_onsetWeight = 1.5f;
-    r.m_focus = 0.3f;
+    r.m_focus = 0.6f;
     r.m_temperature = 0.03f;
     r.m_cents = centsOf( note );
     const float len = p[ParamIdE::DROP_LENGTH] * std::exp( 0.3f * m_rng.bipolar() );
@@ -1772,10 +1807,10 @@ void Engine::renderSub( int n )
     const double fs = m_cfg.m_sampleRate;
     if ( m_groundNote >= 0 )
     {
-        // an octave under the ground, two where that stands over 50 Hz: the floor's meters part sub and bass at
-        // 56 Hz, and a sub on the edge counted half as bass (the test chord's floor came out 70 % instead of 38 %)
-        double want = 0.5 * scaleFrequency( m_scale, m_groundNote, 60 + m_rootPc, 440.0 );
-        if ( want > SubHighest ) want *= 0.5;
+        // an octave under the ground (32.7-61.7 Hz). Until Phase 7.1 two octaves where that stood over 50 Hz: 26-31
+        // Hz, power no ear counts as bass. Not the ground's own pitch either: the units are not tuned yet (Phase
+        // 7.2), and a sine in unison with a grain some cents off beats.
+        const double want = 0.5 * scaleFrequency( m_scale, m_groundNote, 60 + m_rootPc, 440.0 );
         if ( m_subHz <= 0.0 ) m_subHz = want;
         m_subHz *= std::pow( want / m_subHz, 1.0 - std::exp( -static_cast<double>( n ) / fs ) );
     }
@@ -2204,10 +2239,11 @@ void Engine::mixDown( int n )
     m_midSide.process( nl, nr, n );
     m_image.set( cur( ParamIdE::IMAGE ) );
     m_image.process( nl, nr, n );
-    {   // The highs tamed (13.11.2026): presence and air measured on the mix (their share of its power over some six
-        // seconds), and as far as they stand over Robert Rich's (his medians and two dB) two first-order high shelves,
-        // at 2 and 6 kHz, take the excess away -- up to 8 dB each, gliding a dB a second. Feed-forward: it measures
-        // before it cuts. (BalanceMatch moves a band by 4 dB at most; Cloud Bowl's air stood 7 dB over his range.)
+    {   // The highs tamed (13.11.2026): presence and air measured on the mix (their share of its power), and as far
+        // as they stand over Robert Rich's two first-order high shelves, at 2 and 6 kHz, take the excess away.
+        // Feed-forward: it measures before it cuts. (BalanceMatch moves a band by 4 dB at most; Cloud Bowl's air stood
+        // 7 dB over his range.) Phase 7.1 (18.11.2026): a dynamic shelf -- aims at his calm medians + 1 dB, up to 10 dB,
+        // the follower quick to rise and slow to fall, the cut quick to deepen and slow to give back.
         const float tame = cur( ParamIdE::TAME );
         // both ears' power: the air of a wide mix stands largely in its side (Cloud Bowl's quiet stretch: -27 dB of the
         // whole on both channels, -34 in their middle), and a measure of the middle alone let it through
@@ -2227,10 +2263,13 @@ void Engine::mixDown( int n )
             over1 += static_cast<double>( h1l ) * h1l + static_cast<double>( h1r ) * h1r;
             over2 += static_cast<double>( h2l ) * h2l + static_cast<double>( h2r ) * h2r;
         }
-        const double a = 1.0 - std::exp( -static_cast<double>( n ) / ( 6.0 * fs ) );
-        m_tamePow[0] += a * ( all / n - m_tamePow[0] );
-        m_tamePow[1] += a * ( over1 / n - m_tamePow[1] );
-        m_tamePow[2] += a * ( over2 / n - m_tamePow[2] );
+        // Phase 7.1: the follower rises in a second and a half and falls in eight (it was six seconds both ways), so
+        // a bright swell is caught while it lasts and a quiet stretch does not reopen the shelves at once
+        const double rise = 1.0 - std::exp( -static_cast<double>( n ) / ( TameRise * fs ) );
+        const double fall = 1.0 - std::exp( -static_cast<double>( n ) / ( TameFall * fs ) );
+        const double got[3] = { all / n, over1 / n, over2 / n };
+        for ( int k = 0; k < 3; ++k )
+            m_tamePow[k] += ( got[k] > m_tamePow[k] ? rise : fall ) * ( got[k] - m_tamePow[k] );
         float cut[2] = { 0.0f, 0.0f };
         if ( tame > 0.0f && m_tamePow[0] > 1e-12 )
         {
@@ -2238,16 +2277,18 @@ void Engine::mixDown( int n )
                 10.0 * std::log10( std::max( m_tamePow[1] - m_tamePow[2], 1e-30 ) / m_tamePow[0] ) );
             const float air = static_cast<float>( 10.0 * std::log10( std::max( m_tamePow[2], 1e-30 ) / m_tamePow[0] ) );
             cut[0] = std::clamp( std::min( 0.0f, TamePresAim - pres ) * tame, -TameMaxDb, 0.0f );
-            // the presence shelf takes the air down with it: the air's own shelf takes only what is left
-            cut[1] = std::clamp( std::min( 0.0f, TameAirAim - ( air + m_tameCut[0] ) ) * tame, -TameMaxDb, 0.0f );
+            // the presence shelf takes the air down with it: the air's own shelf takes what is left over its aim -- and
+            // gives back what the presence shelf took, as far as the air stays under its aim (Phase 7.1: cut only, the
+            // set's air fell to -53.7 dB, 14 under Rich's calm median, the presence cut a high shelf from 2 kHz up)
+            cut[1] = std::clamp( ( TameAirAim - ( air + m_tameCut[0] ) ) * tame, -TameMaxDb, -m_tameCut[0] );
         }
-        const float        glide = static_cast<float>( n ) / fs;   // a dB a second
+        const float        second = static_cast<float>( n ) / fs;   // deeper at 4 dB a second, back at 1
         static const float Corner[2] = { 2000.0f, 6000.0f };
         for ( int s = 0; s < 2; ++s )
         {
             const float from = m_tameCut[s];
-            m_tameCut[s] += std::clamp( cut[s] - m_tameCut[s], -glide, glide );
-            if ( from > -0.01f && m_tameCut[s] > -0.01f )
+            m_tameCut[s] += std::clamp( cut[s] - m_tameCut[s], -TameDown * second, TameBack * second );
+            if ( std::fabs( from ) < 0.01f && std::fabs( m_tameCut[s] ) < 0.01f )
             {   // off: the shelf's state follows, so it comes in without a step
                 const float c = 1.0f - std::exp( -TwoPi * Corner[s] / fs );
                 for ( int i = 0; i < n; ++i )
@@ -2275,44 +2316,90 @@ void Engine::mixDown( int n )
               *sR = m_floorBuf[3].data(), *oL = m_floorBuf[4].data(), *oR = m_floorBuf[5].data();
         // The ground's leveler: its grains differ by the place they read (a strike, a decay two octaves down), and
         // FloorMatch, which follows over seconds, would carry a quiet stretch's lift into the next loud grain (Cloud
-        // Bowl rose 12 dB for seconds at a time). Up within 30 ms, down over 1.5 s, to GroundRms times the envelope.
+        // Bowl rose 12 dB for seconds at a time). Down within 30 ms, up over six seconds (1.5 until Phase 7.1: it
+        // lifted a decaying grain by 20 dB in ten seconds, and the next full one came in that loud), to GroundRms
+        // times the envelope.
         {
             // and its low pass (24 dB an octave at 1.6 times its fundamental): a struck bowl two octaves down keeps
             // its upper partials, and they filled the low mids instead of the bass (Cloud Bowl: low mids over the
-            // references' range, bass under it)
+            // references' range, bass under it). Phase 7.1 (18.11.2026): a bare sine is a bass no ear finds on a
+            // small speaker, so the harmonics two to four come back beside it, in their own band (1.6-4.5 f0, the
+            // fifth harmonic -- a major third, wrong over a minor chord -- notched out) and their own leveler: at the
+            // fundamental's gain, but never over -3 dB of it. A ground of units that hold little fundamental (Choir
+            // Psalm's voices) was all harmonics with one low pass at 4.5 f0 -- low middle, no bass, and FloorMatch,
+            // which can only fill the bass band with it, kept it silent. The harmonics go through oL and oR, which
+            // FloorMatch writes only afterwards.
             if ( m_groundNote >= 0 )
             {
-                const float want =
-                    GroundCorner * static_cast<float>( scaleFrequency( m_scale, m_groundNote, 60 + m_rootPc, 440.0 ) );
+                const float f0 = static_cast<float>( scaleFrequency( m_scale, m_groundNote, 60 + m_rootPc, 440.0 ) );
+                const float want = GroundCorner * f0;
                 m_groundLpHz = m_groundLpHz <= 0.0f ? want : m_groundLpHz + 0.05f * ( want - m_groundLpHz );
                 m_groundLp[0].setQ( m_groundLpHz, 0.5412f, fs );
                 m_groundLp[2].setQ( m_groundLpHz, 1.3066f, fs );
                 m_groundLp[1].copyCoefficients( m_groundLp[0] );
                 m_groundLp[3].copyCoefficients( m_groundLp[2] );
+                const float top = m_groundLpHz * ( GroundHarmTop / GroundCorner );
+                m_groundHarm[0].setQ( m_groundLpHz, 0.5412f, fs );   // high passes at the fundamental's corner
+                m_groundHarm[1].setQ( m_groundLpHz, 1.3066f, fs );
+                m_groundHarm[2].setQ( top, 0.5412f, fs );   // low passes at the top
+                m_groundHarm[3].setQ( top, 1.3066f, fs );
+                for ( int s = 0; s < 4; ++s ) m_groundHarm[4 + s].copyCoefficients( m_groundHarm[s] );
+                m_groundNotch[0].setQ( m_groundLpHz * ( GroundNotch / GroundCorner ), GroundNotchQ, fs );
+                m_groundNotch[1].copyCoefficients( m_groundNotch[0] );
             }
-            double pw = 0.0;
+            double pw = 0.0, ph = 0.0;
             for ( int i = 0; i < n; ++i )
             {
-                gL[i] = m_groundLp[2].lp( m_groundLp[0].lp( gpu[4 * n + i] ) );
-                gR[i] = m_groundLp[3].lp( m_groundLp[1].lp( gpu[5 * n + i] ) );
-                pw += 0.5 * ( static_cast<double>( gL[i] ) * gL[i] + static_cast<double>( gR[i] ) * gR[i] );
+                const float xl = gpu[4 * n + i], xr = gpu[5 * n + i];
+                gL[i] = m_groundLp[2].lp( m_groundLp[0].lp( xl ) );
+                gR[i] = m_groundLp[3].lp( m_groundLp[1].lp( xr ) );
+                float lp, bp, h1, h2;
+                m_groundHarm[0].tick( xl, lp, bp, h1 );
+                m_groundHarm[1].tick( h1, lp, bp, h2 );
+                m_groundNotch[0].tick( m_groundHarm[3].lp( m_groundHarm[2].lp( h2 ) ), lp, bp, h1 );
+                oL[i] = lp + h1;
+                m_groundHarm[4].tick( xr, lp, bp, h1 );
+                m_groundHarm[5].tick( h1, lp, bp, h2 );
+                m_groundNotch[1].tick( m_groundHarm[7].lp( m_groundHarm[6].lp( h2 ) ), lp, bp, h1 );
+                oR[i] = lp + h1;
+                ph += 0.5 * ( static_cast<double>( oL[i] ) * oL[i] + static_cast<double>( oR[i] ) * oR[i] );
             }
-            const float p = static_cast<float>( pw / n );
-            const float tau = p > m_groundPow ? 0.03f : 1.5f;
-            m_groundPow += ( 1.0f - std::exp( -static_cast<float>( n ) / ( tau * fs ) ) ) * ( p - m_groundPow );
+            // the fundamental's leveler reads its bass band (56-141 Hz, FloorMatch's meter), not its power: a ground
+            // of hollow units read as little bass, FloorMatch raised it over seconds, and the next unit with a full
+            // fundamental came in that much too loud (Scan Bow, Breathing Night: the bass 10-14 dB over its half
+            // minute at a chord change). The leveler's 30 ms catch it now, before FloorMatch sees anything change.
+            for ( int i = 0; i < n; ++i )
+            {
+                const float ml = m_groundMeter[0].run( gL[i] ), mr = m_groundMeter[1].run( gR[i] );
+                pw += 0.5 * ( static_cast<double>( ml ) * ml + static_cast<double>( mr ) * mr );
+            }
+            const float  pf[2] = { static_cast<float>( pw / n ), static_cast<float>( ph / n ) };
+            float *const pows[2] = { &m_groundPow, &m_groundHarmPow };
+            for ( int w = 0; w < 2; ++w )
+            {
+                const float tau = pf[w] > *pows[w] ? 0.03f : GroundLevelerFall;
+                *pows[w] += ( 1.0f - std::exp( -static_cast<float>( n ) / ( tau * fs ) ) ) * ( pf[w] - *pows[w] );
+            }
             float env = 0.0f;
             for ( const auto &gv : m_ground )
                 if ( gv.m_note >= 0 ) env = std::max( env, gv.m_env );
+            const float aim = GroundRms * std::sqrt( env );
+            // a pure tone at 65-123 Hz reads about half its power in the meter: aimed at that, so the level stays
             const float g1 = m_groundPow > 1e-12f
-                                 ? std::min( GroundMaxGain, GroundRms * std::sqrt( env ) / std::sqrt( m_groundPow ) )
+                                 ? std::min( GroundMaxGain, GroundBassRead * aim / std::sqrt( m_groundPow ) )
+                                 : 0.0f;
+            const float hg = m_groundHarmPow > 1e-12f
+                                 ? std::min( g1, std::sqrt( GroundHarmMax ) * aim / std::sqrt( m_groundHarmPow ) )
                                  : 0.0f;
             const float a = m_groundGain, da = ( g1 - a ) / static_cast<float>( n );
+            const float b = m_groundHarmGain, db = ( hg - b ) / static_cast<float>( n );
             m_groundGain = g1;
+            m_groundHarmGain = hg;
             for ( int i = 0; i < n; ++i )
             {
-                const float k = a + da * static_cast<float>( i + 1 );
-                gL[i] *= k;
-                gR[i] *= k;
+                const float k = a + da * static_cast<float>( i + 1 ), kh = b + db * static_cast<float>( i + 1 );
+                gL[i] = k * gL[i] + kh * oL[i];
+                gR[i] = k * gR[i] + kh * oR[i];
             }
         }
         renderSub( n );
@@ -2581,6 +2668,10 @@ void Engine::renderBlock()
         m_groundNote = -1;
         m_subLevel = m_groundPow = m_groundGain = 0.0f;
         for ( auto &f : m_groundLp ) f.reset();
+        for ( auto &f : m_groundHarm ) f.reset();
+        for ( auto &f : m_groundNotch ) f.reset();
+        for ( auto &m : m_groundMeter ) m.clear();
+        m_groundHarmPow = m_groundHarmGain = 0.0f;
         std::fill( std::begin( m_dc ), std::end( m_dc ), 0.0f );
         for ( auto &voice : m_res )
             for ( auto &r : voice ) r = Resonator{};

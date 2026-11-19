@@ -19,7 +19,8 @@
  *
  * **Aim:** a band above its range is brought down to the range's top, one below it up to its bottom -- if it holds more
  * than -50 dB of the whole (an equaliser cannot raise what is not there: that is the Foundation's work), and at most
- * 4 dB either way. Inside the range nothing moves. As the shares depend on each other (lowering the loudest band
+ * 4 dB either way -- the air from -70 dB and up to 12 dB (Zodiacal's Phase 7.1: darker sources left it 13 dB under
+ * Robert Rich's calm median). Inside the range nothing moves. As the shares depend on each other (lowering the loudest band
  * raises every other's share), the aims are found by a few rounds of moving each band to its range's nearest edge
  * through the equaliser's exact response at the band's centre. The trims glide at half a dB a second, times Amount.
  *
@@ -230,8 +231,11 @@ private:
  * high one); and both are set by what the rest of the music holds.
  *
  * Feed-forward: what is measured is the rest (everything but the floor) and each voice's own power per band at a level
- * of one; the levels that bring the whole's two shares to their aims follow in closed form -- two equations, two
- * unknowns, no voice below silence. Gated and averaged as BalanceMatch (100 ms blocks, the blocks within 8 dB of the
+ * of one; the levels that bring the whole's two shares to their aims follow from two equations in two unknowns, no
+ * voice below silence -- the bass first (Zodiacal's Phase 7.1, 18.11.2026): the first voice fills the bass band, the
+ * second then only what the sub band still lacks, twice round. Solved together, the sub's aim held the bass down: a
+ * ground at 65-123 Hz reads 7-12 % of its power in the sub meter, over an aim of -24 dB (0.4 %) by itself, and the
+ * closed form kept it near silence (Choir Psalm's ground at -40..-60 dB, its bass 4 dB under Rich's). Gated and averaged as BalanceMatch (100 ms blocks, the blocks within 8 dB of the
  * loudest of the last minute, about four seconds). The levels glide at 2.5 dB a second, decided at a block's end and
  * ramped over the next, so they change at the same samples whatever the host's block size. And the floor follows the
  * music's presence: its levels times the rest's amplitude over the last half second against its gated average, so
@@ -307,6 +311,7 @@ private:
     int                          m_count = 0;            ///< samples in this block so far
     int                          m_blockLength = 4800;   ///< samples a block (100 ms)
     float                        m_avgCoef = 0.0f;       ///< the averages' step per gated block (about 4 s)
+    float m_voiceCoef = 0.0f;   ///< the voices' (about 20 s, Phase 7.1: at 4 s it chased a ground's decay)
     float                        m_fastCoef = 0.0f;      ///< the presence's step per block (half a second)
     bool                         m_heard = false;        ///< a gated block has been averaged
 };

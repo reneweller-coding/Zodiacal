@@ -320,6 +320,16 @@ public:
      */
     float floorDb( int voice ) const { return m_floorMatch.levelDb( voice ); }
 
+    /**
+     * @brief The ground's own levelers (Phase 7.1; for the render's trace, read without a lock).
+     * @param[in] harmonics  false its fundamental's gain, true its harmonics'
+     * @return the gain in dB
+     */
+    float groundGainDb( bool harmonics ) const
+    {
+        return 20.0f * std::log10( std::max( harmonics ? m_groundHarmGain : m_groundGain, 1e-6f ) );
+    }
+
 private:
     /** @brief A note event from the audio thread. */
     struct Event
@@ -451,6 +461,11 @@ private:
     float                m_groundPow = 0.0f;    ///< the ground bus's power, followed (its leveler)
     float                m_groundGain = 0.0f;   ///< the leveler's gain at the last block's end
     Svf                  m_groundLp[4];         ///< the ground's low pass: two stages, left and right
+    Svf                  m_groundHarm[8];       ///< its harmonics' band: two high, two low passes; left, right
+    Svf                  m_groundNotch[2];      ///< and their notch on the fifth harmonic, left and right
+    BandMeter            m_groundMeter[2];      ///< its fundamental's bass band (56-141 Hz), left and right
+    float                m_groundHarmPow = 0.0f;    ///< the harmonics' power, followed (their own leveler)
+    float                m_groundHarmGain = 0.0f;   ///< and its gain at the last block's end
     float                m_groundLpHz = 0.0f;   ///< its corner, glided
     FloorMatch           m_floorMatch;          ///< sets the floor's two levels by what the rest holds
     std::vector<float>   m_floorBuf[6];         ///< ground L R, sub L R, the floor out L R

@@ -276,12 +276,34 @@ by Opus 5.5, one phase per session). Phase 7.0 changes no engine code:
 - The user's verdict (18.11.2026): **D**. The bass row now aims at his upper quartile (-7.0 .. -5.4), the low row and
   presence over low moved with it; C's width was not answered, the width rows stay at his median.
 
+## Phase 7.1 (19.11.2026): bass and highs (docs/PLAN_SOUND.md 5.1)
+
+The user chose D in the ear test: the bass at Rich's upper quartile. As played from a cold start the audit set now
+holds its bass at -6.3 dB of the whole (0.6.0: -8.1, his median -8.6), the presence at -24.2 (-19.0; his -23.6), the
+sub at -19.9 (-15.1; his -21.2); the loudness range 9.4 LU (7.8). What changed:
+
+- The ground in two ways (Engine.cpp, the floor): its fundamental as before, its harmonics two to four beside it in
+  their own band with the fifth harmonic notched, at most -3 dB under the fundamental; its leveler reads the bass band
+  and lifts slowly (6 s). The sub an octave under the ground, never two; SubShare 0.3; the floor's aims -7.8 / -24.
+- FloorMatch (Balance.cpp): the bass first, the sub then; the voices averaged over 20 s. BalanceMatch: a corridor
+  around his calm curve (the bass his upper quartile, presence and air his first quartile .. median, the sub under
+  -14), and the air may be raised 12 dB from -70.
+- The tamer a dynamic shelf: aims his calm medians + 2 dB, 10 dB at most, quick to rise and cut, slow to give back; the
+  air shelf gives back what the presence shelf took.
+- Presence at the source: a voice's brightness falls 0.08 an octave over C4, no octave up over C5, brighter-than-asked
+  weighs 5 times (3), the bank's Brightness 0.05-0.09 lower and Focus at least 0.5 (Presets.inc regenerated: every
+  preset changed, as the user allowed for Phase 7). The drops 3 dB lower and capped in brightness.
+- Tools: Tools/audit/probe.py (the cause probes), Tools/audit/listen_set.py (hoerprobe6), sound_audit.py's air row,
+  zodi_render --trace-every with the floor's and the ground's levels. Selftest: the ground's harmonics.
+- Open from it: the air (-47.1, under his first quartile -- ask whether hoerprobe6 is dull at the top), grit and ticks
+  (no lever in 7.1, to 7.2), the lows mono and narrower (0.72, to 7.3), Far Frozen Cello's drop (13 LU).
+
 ## Open
 
 - **The sound plan, Phase 7 (docs/PLAN_SOUND.md, 18.11.2026):** the user on 0.6.0 -- still far too little bass, too
-  bright, hardly harmonic, no epic width and depth. Measured against Rich's arhythmic recordings (Tools/audit/): six dB
-  brighter in bass over presence, pitches a third less sharp, the lows mono, no foreground, half his loudness range.
-  Phases 7.0 - 7.4 there; 7.0 (the yardstick and an ear test) comes first.
+  bright, hardly harmonic, no epic width and depth. 7.0 and 7.1 done; next 7.2 (harmony).
+- Listening (the user): hoerprobe6 (work/renders/hoerprobe6, Phase 7.1: the fifteen as played, -16.8 LUFS, Rich's
+  anchors beside them) -- enough bass now, the top dull or right?
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
 - Rich's measured conductor carried to Noctuary's Sleep Concert pack and Empyrean's Sleep Concert group (the user asked).
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had
