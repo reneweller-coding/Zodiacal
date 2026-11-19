@@ -615,6 +615,30 @@ user: "erst mal 7.3", the conductor phase after Noctuary's and Empyrean's conduc
   render whole as 16, Rich's anchors beside them).
 - Session two: step 3, the slow form.
 
+**Session two done 19.11.2026** (step 3; the set `work/audit/p73s2` against session one's `work/audit/p73`; the user
+on hoerprobe8: "Passt, Sitzung zwei"):
+- **The leveler** (now `GrainLeveler`, Leveler.h): its long window 90 -> 300 s and a **knee of 3 dB** -- within it
+  nothing moves, beyond it the excess is pressed as before. Not the plan's lower default: without a knee 0.35 would
+  still have taken a 4 dB swell of two minutes to 1.7 dB (ratio 2.4 on all of it), and the strikes the leveler is
+  there for would have come through 1.5 dB further; with the knee it stays at 0.6. Selftest (`GrainLeveler` alone):
+  the swell of 4 dB over 120 s keeps 4.0 dB, a strike 15 dB over the level is taken down 7.8 dB.
+- **The form rows**: Env 6 a Swell over 90 - 240 s in every preset (Speed 8 / period; its octave rows, where 829
+  presets drew Env 6 for them, swell along), and `env6>master` +3 .. +6 dB, `env6>hall_send` +0.05 .. 0.10,
+  `env6>bright` +0.015 .. 0.03 -- **not the density**: a probe on Choir Psalm (work/audit/probe73h, 300 s, each row
+  taken out in turn) showed the density's swell tipping the balance at every crest (presence +1.4 dB, sub -3.2) and
+  adding no range, the master's carrying the range (+1.0 LU) with every share as it was, the hall's send nothing
+  measurable; the brightness halved (0.03 - 0.06 took the presence up 0.4 - 0.9 dB). The first set with all four rows
+  (work/audit/p73s2a): range 9.05 LU, presence -22.6.
+- **The floor's ceiling** reads the master as set, not as the matrix moves it (`m_base`): with the swell it sank 3 - 6
+  dB at every crest and held the sub down just where the music grew (Cloud Bowl; Choir Psalm never reached it).
+- **Results** (session one -> two, Rich's median): the long four's loudness range 8.9 -> **10.05** LU (11.3; Cloud Bowl
+  12.6, Choir Psalm 10.6, Scan Bow 9.5, Haze Drone 8.7), outliers 4.85 -> 5.55 LU (2 of 24 over 9, 1 before),
+  presence -24.1 -> -23.9, its loud tenth -18.1 -> -17.7, bass -6.0 -> -6.1, sub -22.8 -> -22.9, the width rows as in
+  session one (lows 0.16 / -1.4 dB, presence -1.49 dB), grit 0.26 (8 of 24 over 0.32), ticks 222. The set plays 1-3.5
+  LU louder as played (the swell's mean) -- the bank's levels are 7.4's.
+- Listening set `work/renders/hoerprobe9` (the fifteen from `work/audit/p73s2` at -16.8 LUFS, Choir Psalm's ten
+  minutes whole as 16, Rich's anchors beside them).
+
 ### 5.4 Phase 7.4 -- the bank as played (one session and a night)
 
 1. `make_presets.py` with everything 7.1-7.3 added (planes, chord mask, form rows, the lower brightness, the tonal
@@ -652,6 +676,7 @@ user: "erst mal 7.3", the conductor phase after Noctuary's and Empyrean's conduc
    conductors are being built still -- **"erst mal 7.3"** (19.11.2026). A conductor phase follows when they settle:
    bring ClusterBrain up to theirs (hearing itself and the other, the veto, Root Every), Empyrean's figures as the near
    tones, Brain 2 on the far plane, the bank towards thirds.
+7. hoerprobe8 (Phase 7.3, session one): **"Passt, Sitzung zwei"** (19.11.2026) -- the lows and the planes stand.
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3), and the go-ahead for the bank measure's fourteen hours of GPU (5.4).

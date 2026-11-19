@@ -1141,6 +1141,42 @@ void testLibrary()
 }   // namespace
 
 /**
+ * @brief The leveler (Phase 7.3): the form passes, an outlier is caught -- a swell of 4 dB over 120 s keeps more than 3,
+ *        a strike 15 dB over the long level is taken down by 5 dB at least.
+ */
+void testLeveler()
+{
+    const float block = 1024.0f / 48000.0f;
+    {
+        GrainLeveler lev;
+        float        lo = 1e9f, hi = -1e9f;
+        for ( int b = 0; b * block < 600.0f; ++b )
+        {
+            const float t = b * block, in = -30.0f + 2.0f * std::sin( 6.2831853f * t / 120.0f );
+            const float out = in + lev.process( in, block, 0.6f );
+            if ( t > 360.0f )
+            {
+                lo = std::min( lo, out );
+                hi = std::max( hi, out );
+            }
+        }
+        check( hi - lo > 3.0f, "the leveler lets a swell of 4 dB over two minutes through (" +
+                                   std::to_string( hi - lo ) + " dB left)" );
+    }
+    {
+        GrainLeveler lev;
+        float        cut = 0.0f;
+        for ( int b = 0; b * block < 200.0f; ++b )
+        {
+            const float t = b * block, in = t > 180.0f ? -15.0f : -30.0f;
+            const float g = lev.process( in, block, 0.6f );
+            if ( t > 185.0f ) cut = std::min( cut, g );
+        }
+        check( cut < -5.0f, "and catches a strike 15 dB over its level (" + std::to_string( cut ) + " dB)" );
+    }
+}
+
+/**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
  * @param[in] argv  the program and that part: only the tests whose name holds it run
@@ -1158,8 +1194,8 @@ int main( int argc, char **argv )
         { "Params", testParams },         { "Catalog", testCatalog }, { "ChordMask", testChordMask },
         { "Analysis", testAnalysis },     { "Gpu", testGpu },         { "Engine", testEngine },
         { "Modulation", testModulation }, { "Floor", testFloor },     { "GroundHarmonics", testGroundHarmonics },
-        { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Glide", testGlide },
-        { "Library", testLibrary }
+        { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Leveler", testLeveler },
+        { "Glide", testGlide },           { "Library", testLibrary }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

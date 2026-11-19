@@ -42,6 +42,7 @@
 #include "granular/Effects.h"
 #include "granular/Grains.h"
 #include "granular/Image.h"
+#include "granular/Leveler.h"
 #include "granular/Limiter.h"
 #include "granular/Modulation.h"
 #include "granular/Morph.h"
@@ -476,11 +477,8 @@ private:
 
     // the bed, the leveler, the tamed highs (13.11.2026)
     std::array<Voice, BedVoices> m_bed;                  ///< the bed's voices
-    float                        m_levShort = 0.0f;      ///< the grains' level over a second and a half, dB
-    float                        m_levLong = 0.0f;       ///< and over half a minute
+    GrainLeveler                 m_leveler;              ///< the grains' level toward its long average (Leveler.h)
     float                        m_levGain = 1.0f;       ///< the leveler's gain at the last block's end
-    bool                         m_levStarted = false;   ///< it has heard something
-    float  m_levHeard = 0.0f;      ///< seconds it has heard since the start (its window grows to that)
     Svf    m_tameSplit[4];         ///< the tamer's measures: high passes at 1425 and 5700 Hz, L and R
     double m_tamePow[3] = {};      ///< the mix's power, over 1425 and over 5700 Hz, followed
     float  m_tameCut[2] = {};      ///< the two shelves' cuts, dB, gliding

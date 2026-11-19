@@ -430,6 +430,10 @@ def preset(group, gi, arch, ai, mi=0):
     # Cyclone's presence 5-6 dB up, a hundred ticks a minute more)
     d = rng_for("depth73/" + gname + "/" + name)
     v["planes"] = d.uniform(0.1, 0.3) if (field or word == "Dust" or v["noise"] >= 0.45) else d.uniform(0.5, 0.75)
+    # Phase 7.3, session two: the slow form -- Env 6 one swell over 90 - 240 s (Swell: 8 shape seconds a round), the
+    # rows in mod_text; its octave rows, where a preset drew Env 6 for them, swell along
+    v["env6_shape"] = 0
+    v["env6_rate"] = 8.0 / rng_for("form73/" + gname + "/" + name).uniform(90.0, 240.0)
     # the holds follow a conductor an archetype or a mood slowed (Lull, Slow, Night): a hold shorter than the gap
     # between events thins the cluster to a voice (Pulse Harp, 12.11.2026)
     v["brain_hold_min"] = min(600.0, max(v["brain_hold_min"], 1.5 * v["auto_rate"]))
@@ -503,6 +507,13 @@ def mod_text(name, gname, word, field, v):
         rows = rows[:max(len(FIRST), len(rows) - len(DENSE_ROWS))]
         for src, t, (lo, hi) in DENSE_ROWS:
             rows.append("%s>%s:%.3g" % (src, t, r.uniform(lo, hi) * (1 if t == "master" else r.choice([-1, 1]))))
+    # Phase 7.3, session two: the form -- one swell on Env 6 (preset() sets its period), together: the level +3 .. +6
+    # dB, the hall's send and lightly the brightness (today's lfo1>master rows stay as the small breath). Not the
+    # density: more grains tipped the balance at every crest (Choir Psalm's presence +1.4 dB, its sub -3.2) and added
+    # no range; the brightness halved (0.03 - 0.06 took the presence up 0.4 - 0.9 dB)
+    f = rng_for("formrows73/" + gname + "/" + name)
+    rows += ["env6>master:%.3g" % (f.uniform(3.0, 6.0) / 36.0), "env6>hall_send:%.3g" % f.uniform(0.05, 0.10),
+             "env6>bright:%.3g" % f.uniform(0.015, 0.03)]
     rows.append("chord>drops:%.3g" % r.uniform(0.2, 0.45))
     rows += HANDS
     return ";".join(rows[:32])

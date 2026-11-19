@@ -355,16 +355,29 @@ the top as 7.2 left it (presence -24.1), `pitch_sharp` 0.26. What changed:
 - Open from it: the mids' coherence (0.05, Rich 0.17) is a structure -- level pans in a diffuse field against his
   time differences; the conductor's many voices take most of it. Ticks 222 (205; the near grains unblurred).
 
+## Phase 7.3, session two (19.11.2026): the slow form (docs/PLAN_SOUND.md 5.3)
+
+The user on hoerprobe8: "Passt, Sitzung zwei". The long renders now breathe -- one swell every 90 to 240 seconds,
+their loudness range 8.9 -> 10.05 LU (Rich 11.3), the balance and the image as session one left them. What changed:
+
+- The leveler as a class of its own (Leveler.h, `GrainLeveler`): five minutes' window, a knee of 3 dB -- the form
+  passes, strikes are still caught (selftest: a 4 dB swell keeps 4.0 dB, a strike of 15 dB loses 7.8).
+- The bank: Env 6 a Swell over 90 - 240 s in every preset, rows on the master (+3 .. +6 dB), the hall's send and lightly
+  the brightness; not the density (it tipped the balance at the crests and added no range).
+- The floor's ceiling against the master as set, not as modulated (the swell had lowered it at every crest).
+- Open from it: the bank's levels (7.4: the swell plays the set 1-3.5 LU louder), the mids' coherence, ticks 222.
+
 ## Open
 
 - **The sound plan, Phase 7 (docs/PLAN_SOUND.md, 18.11.2026):** the user on 0.6.0 -- still far too little bass, too
-  bright, hardly harmonic, no epic width and depth. 7.0-7.2 and 7.3's first session (wide lows, planes) done; next
-  7.3's second (the slow form). Then a conductor phase (its chords hold the fifths, its harmony moves under once a
+  bright, hardly harmonic, no epic width and depth. 7.0-7.3 done (7.3: wide lows, planes, the slow form); next 7.4
+  (the bank as played: its levels, map and journeys; the fourteen hours of GPU need the user's go). Then a conductor
+  phase (its chords hold the fifths, its harmony moves under once a
   minute; its many voices take the mids' coherence): Noctuary's and Empyrean's second conductor and figures, once
   theirs are finished (the user, 19.11.2026: "erst mal 7.3").
-- Listening (the user): hoerprobe8 (work/renders/hoerprobe8, Phase 7.3 session one: the fifteen as played, -16.8
-  LUFS, Choir Psalm ten minutes whole, Rich's anchors) -- lows around you, a voice in front, a field behind? hoerprobe7b
-  (the chord mask) not answered yet; hoerprobe6 and hoerprobe7 passed (19.11.2026).
+- Listening (the user): hoerprobe9 (work/renders/hoerprobe9, Phase 7.3 session two: the fifteen as played, -16.8
+  LUFS, Choir Psalm ten minutes whole, Rich's anchors) -- does it breathe over minutes? hoerprobe7b (the chord mask)
+  not answered; hoerprobe6, 7 and 8 passed (19.11.2026).
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
 - Rich's measured conductor carried to Noctuary's Sleep Concert pack and Empyrean's Sleep Concert group (the user asked).
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had

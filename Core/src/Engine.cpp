@@ -38,9 +38,6 @@ constexpr float  BedOverlap = 5.0f;        ///< the bed's grains overlapping
 constexpr float  BedLevel = 0.8f;          ///< its level against a voice's
 constexpr float  BedRise = 6.0f;           ///< seconds it takes to come in
 constexpr float  BedFall = 10.0f;          ///< and to go
-constexpr float  LevShortTau = 2.0f;       ///< the leveler's short follower, seconds
-constexpr float  LevLongTau = 90.0f;     ///< its long one (30 s let swings of half a minute through: 10 LU over 8 min)
-constexpr float  LevMaxDb = 10.0f;       ///< the most it rides up or down
 constexpr float  TamePresAim = -21.6f;   ///< presence over this is taken down: Rich's calm median (-23.6) + 2 dB
 constexpr float  TameAirAim = -37.9f;    ///< air likewise: his calm median (-39.9) + 2 dB (measured before the floor,
                                          ///< which then adds about a dB: + 1 dB left the set's presence at -25)
@@ -367,9 +364,8 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     for ( auto &gv : m_ground ) gv = Voice{};
     for ( auto &gv : m_groundR ) gv = Voice{};
     for ( auto &bv : m_bed ) bv = Voice{};
-    m_levShort = m_levLong = m_levHeard = 0.0f;
+    m_leveler.reset();
     m_levGain = 1.0f;
-    m_levStarted = false;
     for ( auto &s : m_tameSplit ) s = Svf{};
     for ( double &v : m_tamePow ) v = 0.0;
     m_tameCut[0] = m_tameCut[1] = 0.0f;
@@ -2574,9 +2570,11 @@ void Engine::mixDown( int n )
             std::fill_n( oR, n, 0.0f );
         }
         // The floor's own ceiling (Noctuary's): a sub's peaks swing, and summed straight into the master it was the
-        // sub that drove the clipper. Instant to hold a peak, 5 ms to act, half a second to let go.
+        // sub that drove the clipper. Instant to hold a peak, 5 ms to act, half a second to let go. Against the
+        // master as set, not as the matrix moves it (Phase 7.3: with the form's swell of +3 .. +6 dB the ceiling sank
+        // as much at every crest, and the floor lost 1-4 dB of sub just where the music swelled)
         const float ceiling =
-            dbToGain( cur( ParamIdE::SUB_CEILING ) ) / std::max( dbToGain( cur( ParamIdE::MASTER ) ), 1.0e-3f );
+            dbToGain( cur( ParamIdE::SUB_CEILING ) ) / std::max( dbToGain( m_base[ParamIdE::MASTER] ), 1.0e-3f );
         const float hold = std::exp( -1.0f / ( 0.5f * fs ) );
         const float att = 1.0f - std::exp( -1.0f / ( 0.005f * fs ) ), rel = 1.0f - std::exp( -1.0f / ( 0.5f * fs ) );
         for ( int i = 0; i < n; ++i )
@@ -2828,8 +2826,7 @@ void Engine::renderBlock()
         for ( auto &g : m_ground ) g = Voice{};
         for ( auto &g : m_groundR ) g = Voice{};
         for ( auto &b : m_bed ) b = Voice{};
-        m_levStarted = false;
-        m_levHeard = 0.0f;
+        m_leveler.reset();
         m_levGain = 1.0f;
         m_groundNote = -1;
         m_subLevel = m_groundPow = m_groundGain = 0.0f;
@@ -3048,33 +3045,14 @@ void Engine::renderBlock()
 
     {   // The leveler (13.11.2026): the grains' level (near and far, not the floor) ridden toward its own long average --
         // a recording read from its strike into its decay swung the voices by 20 dB with every envelope full (Cloud
-        // Bowl: -38 .. -16 dB in two minutes, 16 LU against Robert Rich's 4.5 .. 7.4). The deviation over two seconds
-        // from the minute and a half's level is pressed by 1 + 4 x Leveler to one, at most 10 dB; silence is not lifted.
-        const float amount = m_cur[ParamIdE::LEVELER];
+        // Bowl: -38 .. -16 dB in two minutes, 16 LU against Robert Rich's 4.5 .. 7.4). Phase 7.3: beyond a knee of
+        // 3 dB and against five minutes, so the form's swells pass (Leveler.h).
         float      *g = m_gpuOut.data();
         double      pw = 0.0;
         for ( int i = 0; i < 4 * n; ++i ) pw += static_cast<double>( g[i] ) * g[i];
         for ( int i = 6 * n; i < 8 * n; ++i ) pw += static_cast<double>( g[i] ) * g[i];   // the near voices'
         const float db = static_cast<float>( 10.0 * std::log10( pw / ( 2.0 * n ) + 1e-20 ) );
-        const float blockS = static_cast<float>( n / fs );
-        if ( db > -90.0f )
-        {
-            if ( !m_levStarted ) m_levShort = m_levLong = db;
-            m_levStarted = true;
-            m_levHeard += blockS;
-            m_levShort += ( 1.0f - std::exp( -blockS / LevShortTau ) ) * ( db - m_levShort );
-            // the long reference's window grows with what has been heard, to LevLongTau: begun at a fade-in's first
-            // quiet blocks, a minute and a half's average ducked the music that followed for three minutes
-            const float tau = std::clamp( m_levHeard, LevShortTau, LevLongTau );
-            m_levLong += ( 1.0f - std::exp( -blockS / tau ) ) * ( db - m_levLong );
-        }
-        float want = 0.0f;
-        if ( m_levStarted && amount > 0.0f )
-        {
-            const float dev = m_levShort - m_levLong, ratio = 1.0f + 4.0f * amount;
-            want = std::clamp( -dev * ( 1.0f - 1.0f / ratio ), -LevMaxDb, LevMaxDb );
-            if ( m_levShort < m_levLong - 30.0f ) want = std::min( want, 0.0f );
-        }
+        const float want = m_leveler.process( db, static_cast<float>( n / fs ), m_cur[ParamIdE::LEVELER] );
         const float to = dbToGain( want ), from = m_levGain, step = ( to - from ) / static_cast<float>( n );
         for ( int c : { 0, 1, 2, 3, 6, 7 } )
             for ( int i = 0; i < n; ++i ) g[c * n + i] *= from + step * static_cast<float>( i + 1 );
