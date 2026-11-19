@@ -518,7 +518,9 @@ user on hoerprobe7: "Ja, weiter mit Sitzung zwei"):
   fifths come from**: its voices alone (zodi_render --trace-every 1, 30-180 s, the sixteen tonal presets, envelopes
   over 0.3) hold thirds 0.25, fifths 0.40, sevenths 0.04 -- the grains and the bed add thirds and sevenths to that.
   The harmony rows, re-measured as section 3 asked: 10.3 s standing (3-6), 0.9 moves a minute (7-15). Both are the
-  conductor's; this plan keeps its rules in 7.2 -- **ASK** the user whether a conductor step comes before 7.3.
+  conductor's; this plan keeps its rules in 7.2 -- asked whether a conductor step comes before 7.3: Noctuary's and
+  Empyrean's (a second conductor, figures as near tones, the conductors hearing each other) are being built still, so
+  **7.3 first** (the user, 19.11.2026); the conductor phase after them.
 - Listening set `work/renders/hoerprobe7b` (the fifteen from `work/audit/p72s2`, -16.8 LUFS, Rich's anchors beside
   them).
 
@@ -565,6 +567,54 @@ Cause probe (Haze Drone, Choir Psalm): `bass_mono=40`; the hall's send cut at 70
    leveler passes a 4 dB swell of 120 s with less than 1 dB of loss), pluginval. `work/renders/hoerprobe8`, with
    one ten-minute piece. Commit. **Stop.**
 
+**Session one done 19.11.2026** (steps 1 and 2; the set `work/audit/p73` against 7.2's `work/audit/p72s2`; the
+user: "erst mal 7.3", the conductor phase after Noctuary's and Empyrean's conductors settle):
+- **Cause probe** (work/audit/probe73a/b; Haze Drone, Choir Psalm, 300 s, the 7.2 build): `bass_mono=40` took the
+  lows' correlation -0.30 / -0.12 and widened them +3.4 / +2.5 dB -- the lever; the hall's send cut at 70 Hz -0.04 /
+  -0.02 and +0.5 dB; `width=0.2` nothing. Ten minutes, `leveler=0`: the loudness range +0.8 / -0.2 LU (session two).
+- **Step 1** as written: Bass Mono 50 Hz (the bank 40-60), Envelop's bell from its own 125 Hz, the hall's send cut
+  150 -> 70 Hz; the ground in two halves (`m_groundR`, its own grains and walk, the same note, each at half the
+  power) and the sub a quadrature pair (70 degrees). The halves at +-0.7 failed the selftest (0.60): an equal-power
+  pan at 0.7 leaks cos(0.35 pi) = 0.45 into the other side by itself, so **+-0.9**, the jitter +-0.1 (0.27-0.38).
+  The boom check: third octaves 80-160 Hz as in 7.2 (79 Hz -2.7 -> -2.8, 99 Hz -5.9 -> -6.8, 157 Hz +0.4 -> +0.7 of
+  the whole) -- the peaks over Rich's upper quartile at 79 and 157 Hz were there before (the ground's notes), so the
+  hall's own low cut stays.
+- **Step 2**: a voice's plane when its note begins (`Voice::m_plane`; by hand near; the conductor's first near, two
+  from four voices on, then two far, then the middle); `planes` "Depth" (Distance box), default 0.6: near
+  Distance - 0.35 x Depth and 2 dB x Depth louder, far the reverse, a grain's distance about its voice's 0.15 -> 0.04.
+  A near voice is a point (its grains' pan spread and its clips' own stereo times 1 - 0.85 x Depth) and its grains go,
+  with Depth's chance, to a third GPU bus (`m_bus` 2, out channels 6/7) past the blur and the ensemble -- the early
+  reflections and the near reverb place it, the hall's send leaves it out. The voices stand further apart (0.6 + 0.3 x
+  Depth of the side). Far Width 1.05-1.3 in the bank where no mood set it, the hall's pre-delay 40-90 ms. ImageLo/Hi
+  as a corridor around Rich's calm medians (+-1.5 dB). The side's 3 kHz bell +2 dB (width_pres asked for it).
+- **What the planes did wrong first** (and how it was found): with every near grain clear, a noise preset's near voice
+  stood dry in front -- Rain River's presence +5.0 dB and 109 ticks a minute more, Night Burst Cyclone's +6.1 dB
+  (probe73f, Depth 0 against the bank's); so the bank gives Depth 0.5-0.75 to tonal presets (6240) and 0.1-0.3 to a
+  field palette, Dust or noise from 0.45 (4000), and a near grain goes clear with Depth's chance. Middle voices as
+  points too (tried) narrowed the presence 1.5-2.2 dB for 0.02 of coherence: only the near ones. The resonators
+  skipped the new bus (a near voice lost its Resonance): they run on all six now.
+- **Coherence** (`coh_mid` 0.06 -> 0.05, the row **not met**): not the reverbs. Rich's mids are coherent per band
+  (0.17) but hardly correlated and wide (-0.5 dB over 500 Hz) -- time differences between his channels, as from
+  spaced microphones; ours are amplitude-panned points in a diffuse field. Chord renders (coh_hunt, 40 s, three
+  notes): as set 0.12; all space off and the grains without scatter or clip stereo 0.39; the master stages off as well
+  (ImageMatch's moving side EQ, Balance, Tame, Leveler, Width) 0.61; no conductor and no hall 0.91 -- every stage
+  takes a little, the conductor's many voices at changing places in the same bands most. Points raise the chord to
+  0.16, the presets by 0.00-0.02. What would move it is a structure: per-voice time differences instead of level
+  pans, fewer voices held longer (the conductor phase), the image matched without a moving side EQ. Not in this phase.
+- **Results** (7.2 -> 7.3, Rich's median): `corr_low` 0.74 -> **0.16** (0.16; 19 presets over the limit -> 0),
+  `width_low` -8.3 -> **-1.4** dB (19 -> 0), `width_pres` -1.95 -> **-1.37** (in the corridor), mono loss -1.35 ->
+  -2.41 dB (>= -3.5), `coh_mid` 0.06 -> 0.05 (0.17, no); presence -24.06 -> -24.11, its loud tenth -17.8 -> -18.1,
+  presence over low -21.4 -> -21.5, `pitch_sharp` 0.247 -> **0.26** (target 0.25 reached), the long four's loudness
+  range 8.25 -> 8.9 LU, outliers 5 -> 1 of 24, bass -6.3 -> -6.0, sub -22.4 -> -22.8; ticks 205 -> **222** (the near
+  grains unblurred, 13 of 24 over 216), grit 0.25 -> 0.26.
+- Selftest: a near voice's grains within +-0.1 of its place, the ground alone 0.27 (under 0.5); `granular_selftest
+  <part>` runs one test; Resonance tested at Depth 0 (the hall had sustained the resonated note; a near voice is
+  dry), the ground's harmonics over 18 s on the middle (over 6 s the octave its few grains were drawn into moved the
+  fifth 5 dB). An older state without `planes` or `chord_mask` keeps its sound (both set to 0 in setState).
+- Listening set `work/renders/hoerprobe8` (the fifteen from `work/audit/p73` at -16.8 LUFS, Choir Psalm's ten-minute
+  render whole as 16, Rich's anchors beside them).
+- Session two: step 3, the slow form.
+
 ### 5.4 Phase 7.4 -- the bank as played (one session and a night)
 
 1. `make_presets.py` with everything 7.1-7.3 added (planes, chord mask, form rows, the lower brightness, the tonal
@@ -598,6 +648,10 @@ Cause probe (Haze Drone, Choir Psalm): `bass_mono=40`; the hall's send cut at 70
 
 4. hoerprobe6 (Phase 7.1): **"Passt, weiter mit 7.2"** (19.11.2026) -- the bass and the top as they are.
 5. hoerprobe7 (Phase 7.2, session one): **"Ja, weiter mit Sitzung zwei"** (19.11.2026) -- the pitches stand.
+6. The conductor (after 7.2): Noctuary's and Empyrean's second conductor and figures belong here too, but their
+   conductors are being built still -- **"erst mal 7.3"** (19.11.2026). A conductor phase follows when they settle:
+   bring ClusterBrain up to theirs (hearing itself and the other, the veto, Root Every), Empyrean's figures as the near
+   tones, Brain 2 on the far plane, the bank towards thirds.
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3), and the go-ahead for the bank measure's fourteen hours of GPU (5.4).

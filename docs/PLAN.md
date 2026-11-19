@@ -337,13 +337,34 @@ little sharper again (`pitch_sharp` 0.247, session one 0.236, Rich 0.28; the tar
   themselves (Rich's audio 0.22 / 0.36), 0.9 moves a minute (his 11); `pitch_sharp` 0.247; ticks 205 (165); presence
   over low 3 presets beyond its limit.
 
+## Phase 7.3, session one (19.11.2026): wide lows and planes (docs/PLAN_SOUND.md 5.3)
+
+The user, asked whether a conductor step comes first: "erst mal 7.3" (Noctuary's and Empyrean's conductors are being
+built still). As played from a cold start the lows now surround -- their correlation 0.74 -> 0.16 (Rich 0.16), side
+under mid -8.3 -> -1.4 dB, no preset over the limit (19 before) -- and the presence is as wide as Rich's (-1.37 dB),
+the top as 7.2 left it (presence -24.1), `pitch_sharp` 0.26. What changed:
+
+- Wide lows: Bass Mono 50 Hz (bank 40-60), Envelop's bell from 125 Hz, the hall's send cut 70 Hz; the ground in two
+  halves at +-0.9 (their own grains), the sub a 70-degree quadrature pair.
+- Planes: `planes` "Depth" (Distance box, default 0.6; bank 0.5-0.75 tonal, 0.1-0.3 field, Dust, noisy); a voice near,
+  middle or far from its note's start; a near voice a point, louder, its grains with Depth's chance on a clear GPU bus
+  (channels 6/7) past blur and ensemble; voices further apart; Far Width 1.05-1.3, hall pre-delay 40-90 ms; the image
+  corridor around Rich's medians; the side's 3 kHz bell +2 dB. The resonators run on the clear bus too. An older
+  state keeps Depth and the chord mask at 0.
+- Tools: probe.py `exe=` and `lra`; listen_set.py `--long`; `granular_selftest <part>`.
+- Open from it: the mids' coherence (0.05, Rich 0.17) is a structure -- level pans in a diffuse field against his
+  time differences; the conductor's many voices take most of it. Ticks 222 (205; the near grains unblurred).
+
 ## Open
 
 - **The sound plan, Phase 7 (docs/PLAN_SOUND.md, 18.11.2026):** the user on 0.6.0 -- still far too little bass, too
-  bright, hardly harmonic, no epic width and depth. 7.0, 7.1 and 7.2 done; next 7.3 (width, depth, the slow form) --
-  or first a conductor step (its chords hold the fifths, its harmony moves under one a minute): ask the user.
-- Listening (the user): hoerprobe7b (work/renders/hoerprobe7b, Phase 7.2 session two: the fifteen as played, -16.8
-  LUFS, Rich's anchors beside them) -- chords clearer with the mask? hoerprobe6 and hoerprobe7 passed (19.11.2026).
+  bright, hardly harmonic, no epic width and depth. 7.0-7.2 and 7.3's first session (wide lows, planes) done; next
+  7.3's second (the slow form). Then a conductor phase (its chords hold the fifths, its harmony moves under once a
+  minute; its many voices take the mids' coherence): Noctuary's and Empyrean's second conductor and figures, once
+  theirs are finished (the user, 19.11.2026: "erst mal 7.3").
+- Listening (the user): hoerprobe8 (work/renders/hoerprobe8, Phase 7.3 session one: the fifteen as played, -16.8
+  LUFS, Choir Psalm ten minutes whole, Rich's anchors) -- lows around you, a voice in front, a field behind? hoerprobe7b
+  (the chord mask) not answered yet; hoerprobe6 and hoerprobe7 passed (19.11.2026).
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
 - Rich's measured conductor carried to Noctuary's Sleep Concert pack and Empyrean's Sleep Concert group (the user asked).
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had

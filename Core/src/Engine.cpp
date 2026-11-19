@@ -53,6 +53,16 @@ constexpr float  FarDry = 0.12f;           ///< how much of the far grains is he
 constexpr int    MaskHarmonics = 12;       ///< a note's partials the chord mask holds open (Phase 7.2): all of them
                                            ///< under 5 kHz left a five-note chord's mask open nearly everywhere
 constexpr float  GroundLevel = 1.0f;       ///< the ground voice at full envelope (one voice against a chord's)
+constexpr float  GroundSide = 0.9f;        ///< Phase 7.3: the ground's two halves panned this far left and right
+constexpr double SubQuadrature = 70.0 / 360.0;   ///< Phase 7.3: the sub's right channel this far behind its left
+constexpr float  HallSendLowcut = 70.0f;         ///< the hall's send cut (150 Hz until Phase 7.3: the lows stayed dry)
+constexpr float  EnvelopLow = 125.0f;            ///< Envelop's bell from here (it followed Bass Mono, 120 Hz until 7.3)
+constexpr float  SideAirDb = 2.0f;         ///< Phase 7.3: the side's 3 kHz bell (presence 2.2 dB narrower than Rich)
+constexpr float  PlaneSpan = 0.35f;        ///< Phase 7.3: near and far this far from Distance at Depth 1
+constexpr float  PlaneSpread = 0.04f;      ///< a grain's distance about its voice's at Depth 1 (0.15 at 0)
+constexpr float  PlaneDb = 2.0f;           ///< a near voice this much over the middle, a far one under it, at Depth 1
+constexpr float  NearPanKeep = 0.85f;      ///< a near voice's grains' pan spread and clip stereo taken away at Depth 1
+constexpr float  PanOut = 0.3f;            ///< the voices' places this much further apart at Depth 1 (0.6 of the side)
 constexpr float  GroundOverlap = 4.0f;     ///< the ground's grains overlapping at once
 constexpr int    GroundLow = 36;           ///< the ground's octave begins at C2
 constexpr double GroundHold = 4.0;         ///< seconds the ground stays before it follows the lowest voice
@@ -256,7 +266,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_nightTick = 0;
     m_hall.prepare( config.m_sampleRate );
     m_hall.setMode( 2 );
-    m_hall.setSendLowcut( 150.0f );
+    m_hall.setSendLowcut( HallSendLowcut );
     m_echo.prepare( config.m_sampleRate );
     m_nearRev.prepare( config.m_sampleRate );
     m_early.prepare( config.m_sampleRate );
@@ -329,8 +339,10 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         // place of Ultimae's and Polymorph's (Family/tools/mix_audit.py --image-ranges / --balance-ranges robertrich).
         // His masters stand warm and dark: the low middle is their loudest band (-3.7 dB of the whole), the bass
         // -7.5, the sub -13.1, the air -36; and wide, the side close to the middle in every band.
-        static const float ImageLo[ImageMatch::Bands] = { -7.4f, -5.6f, -5.5f, -5.5f, -4.2f };
-        static const float ImageHi[ImageMatch::Bands] = { -0.4f, 0.1f, 0.1f, 0.3f, 0.7f };
+        // Phase 7.3 (19.11.2026): his 159 calm recordings (sound_audit.py --tables), a corridor of 1.5 dB round his
+        // medians (-1.8, -1.0, -0.8, -0.6, -0.3); the 228's quartiles let the lows stand 7 dB narrower than his
+        static const float ImageLo[ImageMatch::Bands] = { -3.3f, -2.5f, -2.3f, -2.1f, -1.8f };
+        static const float ImageHi[ImageMatch::Bands] = { -0.3f, 0.5f, 0.7f, 0.9f, 1.2f };
         m_image.prepare( config.m_sampleRate );
         m_image.setRanges( ImageLo, ImageHi );
         // Phase 7.1 (18.11.2026): a corridor around the target curve from his 159 calm recordings (sound_audit.py
@@ -353,6 +365,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     }
     for ( auto &b : m_floorBuf ) b.assign( static_cast<size_t>( n ), 0.0f );
     for ( auto &gv : m_ground ) gv = Voice{};
+    for ( auto &gv : m_groundR ) gv = Voice{};
     for ( auto &bv : m_bed ) bv = Voice{};
     m_levShort = m_levLong = m_levHeard = 0.0f;
     m_levGain = 1.0f;
@@ -623,9 +636,21 @@ void Engine::startVoice( int note, float vel, int source )
     v.m_age = ++m_voiceClock;
     // low notes near the middle, high ones wider
     const float spread = std::clamp( ( note - 36 ) / 48.0f, 0.15f, 1.0f );
-    v.m_pan = spread * m_rng.bipolar() * 0.6f;
+    v.m_pan = spread * m_rng.bipolar() * ( 0.6f + PanOut * m_cur[ParamIdE::PLANE_DEPTH] );
     v.m_untilNext = m_rng.uniform() * m_cfg.m_gpuBlock;
     for ( float &w : v.m_walk ) w = m_rng.bipolar();
+    // Phase 7.3: its plane. A note played by hand stands near; of the conductor's, the first free near place (two
+    // from four voices on), then two far ones, then the middle -- one or two voices that stand somewhere close, a field
+    // behind them. No dice: Depth 0 plays as before.
+    int nearN = 0, farN = 0, others = 0;
+    for ( const auto &o : m_voices )
+        if ( &o != &v && o.m_note >= 0 && !o.m_releasing )
+        {
+            ++others;
+            nearN += o.m_plane == 0 ? 1 : 0;
+            farN += o.m_plane == 2 ? 1 : 0;
+        }
+    v.m_plane = source == 0 || nearN < ( others + 1 >= 4 ? 2 : 1 ) ? 0 : farN < 2 ? 2 : 1;
 }
 
 /**
@@ -1180,8 +1205,9 @@ void Engine::pushRequest( const GrainRequest &r, int gen, int voice, float pan, 
  *                        narrow, on the floor's bus (12.11.2026)
  * @param[in]     bed     a bed voice: long, calm grains on its chord tone, wide and far, its envelope moving to the
  *                        level the voices leave room for (13.11.2026)
+ * @param[in]     side    a ground voice's half: -1 left, 1 right (Phase 7.3), 0 the rest
  */
-void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, bool bed )
+void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, bool bed, int side )
 {
     const ParamValues &p = m_cur;
     const float        fdt = static_cast<float>( dt );
@@ -1224,10 +1250,21 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                           : bed  ? BedOverlap
                                  : std::max( 1.0f, p[ParamIdE::DENSITY] * densFactor * length );
     const float velGain = 1.0f - p[ParamIdE::VELOCITY] + p[ParamIdE::VELOCITY] * v.m_vel;
-    const float level = ( ground ? GroundLevel
+    // Phase 7.3: the voice's plane, Depth apart -- a near voice over the middle, a far one under it; the ground in two
+    // halves, each at half the power
+    const float planes = p[ParamIdE::PLANE_DEPTH];
+    const int   plane = ground || bed ? 1 : v.m_plane;
+    const float planeGain = dbToGain( planes * PlaneDb * static_cast<float>( 1 - plane ) );
+    const float level = ( ground ? GroundLevel * ( side != 0 ? 0.70710678f : 1.0f )
                           : bed  ? BedLevel
-                                 : VoiceLevel * velGain ) *
+                                 : VoiceLevel * velGain * planeGain ) *
                         std::sqrt( v.m_env ) / std::sqrt( overlap );
+    const float farAt = p[ParamIdE::DISTANCE] + planes * PlaneSpan * static_cast<float>( plane - 1 );
+    const float farSpread = 0.15f + ( PlaneSpread - 0.15f ) * planes;
+    const bool  nearVoice = plane == 0 && planes > 0.0f;
+    // a near voice a point: its grains about its place, its clips' own stereo narrowed (the middle plane keeps its
+    // spread -- as points the voices narrowed the presence 1.5-2 dB and lifted the mids' coherence 0.02 at most)
+    const float panSpread = nearVoice ? 1.0f - NearPanKeep * planes : 1.0f;
 
     float tmpl[12];
     makeTemplate( v.m_note, ground ? 0.15f : bed ? 0.6f : p[ParamIdE::CHORD], tmpl );
@@ -1275,16 +1312,20 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         r.m_cents = tune + centsOff + p[ParamIdE::DETUNE] * g;
         const float len = length * std::exp( p[ParamIdE::LENGTH_JITTER] * 0.7f * m_rng.bipolar() );
         r.m_length = std::max( 16.0f, len * fs );
-        const float pan = std::clamp(
-            v.m_pan + panOff + p[ParamIdE::WIDTH] * ( 1.0f - 0.6f * swarm ) * m_rng.bipolar(), -1.0f, 1.0f );
+        const float pan =
+            std::clamp( v.m_pan + panOff + p[ParamIdE::WIDTH] * ( 1.0f - 0.6f * swarm ) * panSpread * m_rng.bipolar(),
+                        -1.0f, 1.0f );
         const float theta = ( pan + 1.0f ) * 0.78539816f;
         const float gain = level;
         r.m_gainL = std::cos( theta ) * 1.41421356f * gain;
         r.m_gainR = std::sin( theta ) * 1.41421356f * gain;
-        r.m_far = std::clamp( p[ParamIdE::DISTANCE] + 0.15f * m_rng.bipolar(), 0.0f, 1.0f );
+        r.m_far = std::clamp( farAt + farSpread * m_rng.bipolar(), 0.0f, 1.0f );
+        // a near voice's grain past the blur and the ensemble with Depth's chance (all of them took a noise preset's
+        // presence up 5-6 dB and its ticks by a hundred a minute: rain stood dry in front)
+        r.m_bus = nearVoice && m_rng.uniform() < planes ? 2 : 0;
         r.m_shape = p[ParamIdE::SHAPE];
         r.m_flat = p[ParamIdE::FLAT];
-        r.m_sourceWidth = p[ParamIdE::SOURCE_WIDTH];
+        r.m_sourceWidth = p[ParamIdE::SOURCE_WIDTH] * panSpread;
         r.m_spray = p[ParamIdE::SPRAY];
         r.m_stream = index;
         r.m_onsetSample = onset;
@@ -1315,7 +1356,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             r.m_temperature = 0.01f;
             r.m_cents = tune + centsOff + 3.0f * g;   // with the voices' walk: the intervals stay
             r.m_length = std::max( 16.0f, length * std::exp( 0.15f * m_rng.bipolar() ) * fs );
-            const float gp = std::clamp( 0.2f * m_rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
+            const float gp = std::clamp(
+                GroundSide * static_cast<float>( side ) + 0.1f * m_rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
             const float gt = ( gp + 1.0f ) * 0.78539816f;
             r.m_gainL = std::cos( gt ) * 1.41421356f * gain;
             r.m_gainR = std::sin( gt ) * 1.41421356f * gain;
@@ -1347,7 +1389,9 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             const float bt = ( bp + 1.0f ) * 0.78539816f;
             r.m_gainL = std::cos( bt ) * 1.41421356f * gain;
             r.m_gainR = std::sin( bt ) * 1.41421356f * gain;
-            r.m_far = std::clamp( 0.65f + 0.15f * m_rng.bipolar(), 0.0f, 1.0f );
+            r.m_far =
+                std::clamp( std::max( 0.65f, p[ParamIdE::DISTANCE] + planes * PlaneSpan ) + farSpread * m_rng.bipolar(),
+                            0.0f, 1.0f );   // far, and with Depth behind the far voices
             r.m_shape = 0.0f;
             r.m_flat = 0.5f;
             r.m_sourceWidth = 0.6f;
@@ -1708,19 +1752,28 @@ void Engine::updateGround( double dt )
     if ( want == m_groundNote ) return;
     for ( auto &g : m_ground )
         if ( g.m_note >= 0 ) g.m_releasing = true;
+    for ( auto &g : m_groundR )
+        if ( g.m_note >= 0 ) g.m_releasing = true;
     m_groundNote = want;
     m_groundHeld = 0.0;
     if ( want < 0 ) return;
     // the slot that is free, else the quieter
-    Voice &v = m_ground[0].m_note < 0                                            ? m_ground[0]
-               : m_ground[1].m_note < 0 || m_ground[1].m_env < m_ground[0].m_env ? m_ground[1]
-                                                                                 : m_ground[0];
+    const size_t k = m_ground[0].m_note < 0                                            ? 0
+                     : m_ground[1].m_note < 0 || m_ground[1].m_env < m_ground[0].m_env ? 1
+                                                                                       : 0;
+    Voice       &v = m_ground[k];
     v = Voice{};
     v.m_note = want;
     v.m_source = 2;
     v.m_age = ++m_voiceClock;
     v.m_untilNext = m_rng.uniform() * m_cfg.m_gpuBlock;
     for ( float &w : v.m_walk ) w = m_rng.bipolar();
+    // Phase 7.3: its right half, the same note with grains of its own (the lows were one stream, mono: correlation
+    // 0.73 in 56-250 Hz against Robert Rich's 0.16)
+    Voice &r = m_groundR[k];
+    r = v;
+    r.m_untilNext = m_rng.uniform() * m_cfg.m_gpuBlock;
+    for ( float &w : r.m_walk ) w = m_rng.bipolar();
 }
 
 /**
@@ -1850,15 +1903,23 @@ void Engine::renderSub( int n )
     const float  tone = m_cur[ParamIdE::SUB_TONE];
     const float  l0 = m_subLevel, dl = ( env - l0 ) / static_cast<float>( n );
     const double inc = m_subHz / fs;
+    // Phase 7.3: a quadrature pair, the right 70 degrees behind the left -- a correlation of about a third, 1.7 dB lost
+    // in mono (it was one sine in the middle)
+    auto shape = [tone]( double ph )
+    {
+        const float s = static_cast<float>( std::sin( 6.283185307179586 * ph ) );
+        const float t = 4.0f * std::fabs( static_cast<float>( ph ) - 0.5f ) - 1.0f;
+        return ( 1.0f - tone ) * s + tone * t;
+    };
     for ( int i = 0; i < n; ++i )
     {
         m_subPhase += inc;
         if ( m_subPhase >= 1.0 ) m_subPhase -= 1.0;
-        const float s = static_cast<float>( std::sin( 6.283185307179586 * m_subPhase ) );
-        const float t = 4.0f * std::fabs( static_cast<float>( m_subPhase ) - 0.5f ) - 1.0f;
-        const float y = SubShare * ( l0 + dl * static_cast<float>( i + 1 ) ) * ( ( 1.0f - tone ) * s + tone * t );
-        L[i] = y;
-        R[i] = y;
+        const double behind =
+            m_subPhase >= SubQuadrature ? m_subPhase - SubQuadrature : m_subPhase - SubQuadrature + 1.0;
+        const float level = SubShare * ( l0 + dl * static_cast<float>( i + 1 ) );
+        L[i] = level * shape( m_subPhase );
+        R[i] = level * shape( behind );
     }
     m_subLevel = env;
 }
@@ -1931,9 +1992,10 @@ void Engine::mixDown( int n )
         nr[i] = dr[i] = gpu[n + i];
         fl[i] = gpu[2 * n + i];
         fr[i] = gpu[3 * n + i];
-        gl[i] = dl[i] + fl[i];   // all the grains, for the loop
-        gr[i] = dr[i] + fr[i];
+        gl[i] = dl[i] + fl[i] + gpu[6 * n + i];   // all the grains, for the loop (the near voices' too)
+        gr[i] = dr[i] + fr[i] + gpu[7 * n + i];
     }
+    const float *clearL = gpu + 6 * n, *clearR = gpu + 7 * n;   // the near voices (Phase 7.3)
 
     // The feedback loop's return (Noctuary's): what the last block wrote into the ring comes back into the near plane,
     // before the blur, the ensemble, the delays and the reverbs -- "after the reverb back before the filter". Throttled
@@ -2006,6 +2068,14 @@ void Engine::mixDown( int n )
     // the ensemble, then two delays in series: their echoes onto the near plane and partly into the far
     m_ensemble.set( cur( ParamIdE::ENS_MIX ), cur( ParamIdE::ENS_DEPTH ), cur( ParamIdE::ENS_RATE ) );
     m_ensemble.process( nl, nr, n );
+    // Phase 7.3: the near voices join the near plane here, past the blur and the ensemble -- they stay clear; the
+    // delays, the near reverb and the early reflections place them, and they are not sent into the hall (their far
+    // share is)
+    for ( int i = 0; i < n; ++i )
+    {
+        nl[i] += clearL[i];
+        nr[i] += clearR[i];
+    }
     m_echo.set( cur( ParamIdE::ECHO_TIME ), cur( ParamIdE::ECHO_TIME_R ), cur( ParamIdE::ECHO_FEEDBACK ),
                 cur( ParamIdE::ECHO_CROSS ), cur( ParamIdE::ECHO_DAMP ), 0.0f );
     m_echo.setDuck( cur( ParamIdE::ECHO_DUCK ) );
@@ -2066,7 +2136,12 @@ void Engine::mixDown( int n )
     m_early.setRoom( 14.0f, 0.4f, 1.0f );
     m_early.setSource( 0.0f, 0.3f + 0.6f * cur( ParamIdE::DISTANCE ) );
     m_early.setLevel( cur( ParamIdE::EARLY ) );
-    m_early.process( dl, dr, nl, nr, n );
+    for ( int i = 0; i < n; ++i )
+    {   // the early reflections hear the near voices too (in the blur's buffers, free by now)
+        bl[i] = dl[i] + clearL[i];
+        br[i] = dr[i] + clearR[i];
+    }
+    m_early.process( bl, br, nl, nr, n );
 
     // The far plane's lows stand dry beside the hall (Empyrean's Far Low Cut, 11.11.2026): a hall of many seconds
     // makes mud of the bass, and a grain's fundamental loses nothing by standing dry. Taken after the echoes and the
@@ -2221,7 +2296,7 @@ void Engine::mixDown( int n )
     const float envelop = cur( ParamIdE::ENVELOP );
     if ( envelop > 0.0f )
     {
-        const float lo = std::max( 125.0f, cur( ParamIdE::BASS_MONO ) ), ratio = 500.0f / lo;
+        const float lo = EnvelopLow, ratio = 500.0f / lo;
         m_envBell.setQ( std::sqrt( lo * 500.0f ), std::sqrt( ratio ) / std::max( ratio - 1.0f, 0.05f ), fs );
         for ( int i = 0; i < n; ++i )
         {
@@ -2321,7 +2396,7 @@ void Engine::mixDown( int n )
     m_fbWas = fbOn;
 
     // the master: bass mono and width, the image
-    m_midSide.set( cur( ParamIdE::BASS_MONO ), 0.0f, cur( ParamIdE::STEREO_WIDTH ) );
+    m_midSide.set( cur( ParamIdE::BASS_MONO ), SideAirDb, cur( ParamIdE::STEREO_WIDTH ) );
     m_midSide.process( nl, nr, n );
     m_image.set( cur( ParamIdE::IMAGE ) );
     m_image.process( nl, nr, n );
@@ -2570,9 +2645,9 @@ void Engine::mixDown( int n )
 
 /**
  * @brief The grains through resonators on the chord sounding: three harmonics of every voice's note (1, 1/2, 1/3),
- *        each a band pass of Ring's width at the voice's envelope, on all four buses; the resonated sum is brought
+ *        each a band pass of Ring's width at the voice's envelope, on every bus; the resonated sum is brought
  *        to the dry level (a slow power match) and crossfaded in by Resonance at equal power.
- * @param[in,out] bus  near L, near R, far L, far R, n samples each
+ * @param[in,out] bus  near L, near R, far L, far R, clear L, clear R (a near voice's, Phase 7.3), n samples each
  * @param[in]     n    samples
  */
 void Engine::resonate( float *const *bus, int n )
@@ -2622,7 +2697,7 @@ void Engine::resonate( float *const *bus, int n )
             }
             ++active;
             const float g0 = r.m_gain, dg = ( target - g0 ) / static_cast<float>( n );
-            for ( int c = 0; c < 4; ++c )
+            for ( int c = 0; c < ResBuses; ++c )
             {
                 float       x1 = r.m_x1[c], x2 = r.m_x2[c], y1 = r.m_y1[c], y2 = r.m_y2[c];
                 const float *in = bus[c];
@@ -2647,7 +2722,7 @@ void Engine::resonate( float *const *bus, int n )
         }
     }
     double pin = 0.0, pres = 0.0;
-    for ( int c = 0; c < 4; ++c )
+    for ( int c = 0; c < ResBuses; ++c )
         for ( int i = 0; i < n; ++i )
         {
             pin += static_cast<double>( bus[c][i] ) * bus[c][i];
@@ -2664,7 +2739,7 @@ void Engine::resonate( float *const *bus, int n )
     {
         mix += dm;
         const float dry = std::cos( 1.5707963f * mix ), wet = std::sin( 1.5707963f * mix ) * gain;
-        for ( int c = 0; c < 4; ++c ) bus[c][i] = dry * bus[c][i] + wet * m_resOut[c][i];
+        for ( int c = 0; c < ResBuses; ++c ) bus[c][i] = dry * bus[c][i] + wet * m_resOut[c][i];
     }
     m_resMix = want;
 }
@@ -2751,6 +2826,7 @@ void Engine::renderBlock()
         m_floorPeak = 0.0f;
         m_floorLim = 1.0f;
         for ( auto &g : m_ground ) g = Voice{};
+        for ( auto &g : m_groundR ) g = Voice{};
         for ( auto &b : m_bed ) b = Voice{};
         m_levStarted = false;
         m_levHeard = 0.0f;
@@ -2882,12 +2958,12 @@ void Engine::renderBlock()
     }
     if ( haveCorpus ) scheduleDrops( n );
     updateGround( dt );
-    for ( int k = 0; k < 2; ++k )
-    {
-        Voice &g = m_ground[static_cast<size_t>( k )];
+    for ( int k = 0; k < 4; ++k )
+    {   // the left halves, then the right (Phase 7.3)
+        Voice &g = k < 2 ? m_ground[static_cast<size_t>( k )] : m_groundR[static_cast<size_t>( k - 2 )];
         if ( g.m_note < 0 ) continue;
         if ( haveCorpus && m_cur[ParamIdE::GROUND] + m_cur[ParamIdE::FLOOR] > 0.0f )
-            scheduleVoice( GroundStream + k, g, n, dt, true );
+            scheduleVoice( k < 2 ? GroundStream + k : GroundStreamR + k - 2, g, n, dt, true, false, k < 2 ? -1 : 1 );
         else
         {   // no corpus, or the ground off: its envelope still runs, so the sub fades with it
             if ( g.m_releasing )
@@ -2948,9 +3024,11 @@ void Engine::renderBlock()
         }
     }
 
-    // 4b. The resonators on the chord: on all four buses, before the hall.
+    // 4b. The resonators on the chord: on every bus but the floor, before the hall (the near voices' clear bus too:
+    // past them, a near voice had lost its resonance -- Phase 7.3)
     {
-        float *bus[4] = { m_gpuOut.data(), m_gpuOut.data() + n, m_gpuOut.data() + 2 * n, m_gpuOut.data() + 3 * n };
+        float *bus[ResBuses] = { m_gpuOut.data(),         m_gpuOut.data() + n,     m_gpuOut.data() + 2 * n,
+                                 m_gpuOut.data() + 3 * n, m_gpuOut.data() + 6 * n, m_gpuOut.data() + 7 * n };
         resonate( bus, n );
     }
 
@@ -2959,7 +3037,9 @@ void Engine::renderBlock()
         double       nearP = 0.0, farP = 0.0;
         for ( int i = 0; i < n; ++i )
         {
-            nearP += static_cast<double>( g[i] ) * g[i] + static_cast<double>( g[n + i] ) * g[n + i];
+            nearP += static_cast<double>( g[i] ) * g[i] + static_cast<double>( g[n + i] ) * g[n + i] +
+                     static_cast<double>( g[6 * n + i] ) * g[6 * n + i] +
+                     static_cast<double>( g[7 * n + i] ) * g[7 * n + i];
             farP +=
                 static_cast<double>( g[2 * n + i] ) * g[2 * n + i] + static_cast<double>( g[3 * n + i] ) * g[3 * n + i];
         }
@@ -2974,6 +3054,7 @@ void Engine::renderBlock()
         float      *g = m_gpuOut.data();
         double      pw = 0.0;
         for ( int i = 0; i < 4 * n; ++i ) pw += static_cast<double>( g[i] ) * g[i];
+        for ( int i = 6 * n; i < 8 * n; ++i ) pw += static_cast<double>( g[i] ) * g[i];   // the near voices'
         const float db = static_cast<float>( 10.0 * std::log10( pw / ( 2.0 * n ) + 1e-20 ) );
         const float blockS = static_cast<float>( n / fs );
         if ( db > -90.0f )
@@ -2995,7 +3076,7 @@ void Engine::renderBlock()
             if ( m_levShort < m_levLong - 30.0f ) want = std::min( want, 0.0f );
         }
         const float to = dbToGain( want ), from = m_levGain, step = ( to - from ) / static_cast<float>( n );
-        for ( int c = 0; c < 4; ++c )
+        for ( int c : { 0, 1, 2, 3, 6, 7 } )
             for ( int i = 0; i < n; ++i ) g[c * n + i] *= from + step * static_cast<float>( i + 1 );
         m_levGain = to;
     }

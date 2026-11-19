@@ -58,7 +58,7 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
                 P::BRAIN_SURPRISE, P::BRAIN_HOMEOSTAT, P::BRAIN_DEJAVU, P::BRAIN_LOOP, P::BRAIN_SPREAD,
                 P::BRAIN_BIAS } } } },
         { "Space",
-          { { "Distance", F::SPACE, { P::DISTANCE } },
+          { { "Distance", F::SPACE, { P::DISTANCE, P::PLANE_DEPTH } },
             { "Resonance", F::FILTER, { P::RESONANCE, P::RING } },
             { "Near", F::SPACE, { P::NEAR_MIX, P::NEAR_DECAY, P::EARLY, P::HAAS, P::HAAS_TIME } },
             { "Hall",

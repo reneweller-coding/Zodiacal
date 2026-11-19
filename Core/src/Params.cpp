@@ -221,7 +221,7 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::LOOP_FEEDBACK, "loop_feedback", "Loop Feedback", "Loop", 0.f, 0.98f, 0.85f, 1.f, "" ),
     F( P::LOOP_TONE, "loop_tone", "Loop Tone", "Loop", 300.f, 12000.f, 3500.f, 0.3f, "Hz" ),
     F( P::LOOP_TO_FAR, "loop_to_far", "Loop To Far", "Loop", 0.f, 1.f, 0.4f, 1.f, "" ),
-    F( P::BASS_MONO, "bass_mono", "Bass Mono", "Master", 40.f, 300.f, 120.f, 0.5f, "Hz" ),
+    F( P::BASS_MONO, "bass_mono", "Bass Mono", "Master", 40.f, 300.f, 50.f, 0.5f, "Hz" ),
     F( P::STEREO_WIDTH, "stereo_width", "Width", "Master", 0.f, 2.f, 1.1f, 1.f, "" ),
     F( P::IMAGE, "image", "Image", "Master", 0.f, 1.f, 1.f, 1.f, "" ),
     F( P::BALANCE, "balance", "Balance", "Master", 0.f, 1.f, 1.f, 1.f, "" ),
@@ -324,6 +324,7 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::LEVELER, "leveler", "Leveler", "Master", 0.f, 1.f, 0.6f, 1.f, "" ),
     F( P::TAME, "tame", "Tame Highs", "Master", 0.f, 1.f, 1.f, 1.f, "" ),
     F( P::CHORD_MASK, "chord_mask", "Tune", "Tuning", 0.f, 1.f, 0.5f, 1.f, "" ),
+    F( P::PLANE_DEPTH, "planes", "Depth", "Space", 0.f, 1.f, 0.6f, 1.f, "" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

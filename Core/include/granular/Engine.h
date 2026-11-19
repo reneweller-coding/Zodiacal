@@ -68,8 +68,9 @@ constexpr int MaxVoices = 24;              ///< voices (clouds) at once
 constexpr int DropStream = MaxVoices;      ///< the drops' stream on the GPU
 constexpr int GroundStream = MaxVoices + 1;   ///< the ground voices' streams (two: one fades as the next comes)
 constexpr int BedVoices = 6;                  ///< the bed's voices: three notes, three fading
-constexpr int BedStream = MaxVoices + 3;      ///< the bed's first stream
-constexpr int Streams = MaxVoices + 3 + BedVoices;   ///< streams the GPU remembers
+constexpr int GroundStreamR = MaxVoices + 3;         ///< the ground's right halves' streams (Phase 7.3)
+constexpr int BedStream = MaxVoices + 5;             ///< the bed's first stream
+constexpr int Streams = MaxVoices + 5 + BedVoices;   ///< streams the GPU remembers
 
 /** @brief How an engine is laid out; fixed between prepare() and release(). */
 struct EngineConfig
@@ -352,6 +353,7 @@ private:
         float  m_excite = 0.0f;      ///< the Hawkes process's excitation, births per second
         float  m_walk[4] = {};       ///< its own swarm: pan, brightness, pitch, density
         float  m_pan = 0.0f;         ///< where it stands
+        int           m_plane = 1;          ///< 0 near, 1 middle, 2 far (Phase 7.3: chosen when its note begins)
         std::int64_t m_anchor = -1;      ///< the timeline sample of its last chosen grain (its followers' anchor), -1 none
         std::uint32_t m_tmplHash = 0;    ///< its template's hash (a new chord makes it choose anew)
         int           m_anchorGen = -1;   ///< the generation its anchor chose from
@@ -383,7 +385,7 @@ private:
     void requestCorpus();
     void requestRoom( float level );
     void loadRoom( int index, const std::string &library );
-    void scheduleVoice( int index, Voice &v, int n, double dt, bool ground = false, bool bed = false );
+    void scheduleVoice( int index, Voice &v, int n, double dt, bool ground = false, bool bed = false, int side = 0 );
     void updateGround( double dt );
     void updateBed( double dt );
     void renderSub( int n );
@@ -453,7 +455,8 @@ private:
     std::atomic<int>             m_rootView{ 48 };  ///< the conductor's root, for the panel
 
     // the floor (12.11.2026)
-    std::array<Voice, 2> m_ground;              ///< the ground voices: the one sounding, the one fading
+    std::array<Voice, 2> m_ground;              ///< the ground voices: the one sounding, the one fading (left)
+    std::array<Voice, 2> m_groundR;             ///< and their right halves: their own grains, the same note
     int                  m_groundNote = -1;     ///< the ground's note, -1 none
     double               m_groundHeld = 0.0;    ///< seconds since the ground last moved
     double               m_subPhase = 0.0;      ///< the sub's phase, 0 .. 1
@@ -569,7 +572,8 @@ private:
     std::array<std::atomic<float>, NumParams>     m_played;               ///< every parameter as played, normalised
     std::array<std::atomic<float>, NumModSources> m_sourceView;           ///< every source, for the panel
 
-    /** @brief One resonator: a band pass on one harmonic of one voice, on the four grain buses. */
+    static constexpr int ResBuses = 6;   ///< near, far and (Phase 7.3) the near voices' clear bus, L and R each
+    /** @brief One resonator: a band pass on one harmonic of one voice, on the grain buses. */
     struct Resonator
     {
         int   m_note = -1;        ///< the voice's note it is tuned to, -1 idle
@@ -578,14 +582,14 @@ private:
         float m_b0 = 0.0f;        ///< band pass: b0 (b2 = -b0, b1 = 0)
         float m_a1 = 0.0f;        ///< feedback 1
         float m_a2 = 0.0f;        ///< feedback 2
-        float m_x1[4] = {};       ///< per bus: the last input
-        float m_x2[4] = {};       ///< the one before
-        float m_y1[4] = {};       ///< the last output
-        float m_y2[4] = {};       ///< the one before
+        float m_x1[ResBuses] = {};   ///< per bus: the last input
+        float m_x2[ResBuses] = {};   ///< the one before
+        float m_y1[ResBuses] = {};   ///< the last output
+        float m_y2[ResBuses] = {};   ///< the one before
         float m_gain = 0.0f;      ///< its level now
     };
     Resonator          m_res[MaxVoices][3];    ///< three harmonics per voice
-    std::vector<float> m_resOut[4];            ///< the resonators' sum per bus
+    std::vector<float> m_resOut[ResBuses];     ///< the resonators' sum per bus
     float              m_resIn = 0.0f;         ///< the dry power, smoothed
     float              m_resPow = 0.0f;        ///< the resonated power, smoothed
     float              m_resMix = 0.0f;        ///< the mix in force, glided

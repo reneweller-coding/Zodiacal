@@ -71,7 +71,7 @@ struct DevGrain
     int   m_lo;       ///< its clip's first frame
     int   m_hi;       ///< one past its clip's last
     int   m_loop;     ///< its clip loops
-    int   m_bus;      ///< 0 near and far, 1 the floor
+    int   m_bus;      ///< 0 near and far, 1 the floor, 2 clear (near) and far
 };
 static_assert( sizeof( DevGrain ) == 64, "a slot is 64 bytes" );
 
@@ -285,11 +285,11 @@ __global__ void __launch_bounds__( SelectThreads )
     // note explains costs, and the dice are half as loud
     // (not the floor's: a palette without low tones -- Glass & Ice -- grounds itself on its noise; Dust Shard's bass
     // fell to -17 dB without it)
-    const bool  tonalAsk = r.m_noise < TonalAsk && r.m_bus == 0;
+    const bool  tonalAsk = r.m_noise < TonalAsk && r.m_bus != 1;
     const float temperature = tonalAsk ? 0.5f * r.m_temperature : r.m_temperature;
     // foreign notes cost on the voices' buses only: an inharmonic palette's units read as several notes, and the
     // floor's ground, low-passed under its second harmonic, would ground itself on noise without low partials
-    const float foreignCost = r.m_bus == 0 ? ForeignCost : 0.0f;
+    const float foreignCost = r.m_bus != 1 ? ForeignCost : 0.0f;
     int         stride = 1, start = 0;
     if ( nUnits > cap )
     {
@@ -429,7 +429,7 @@ __global__ void renderKernel( DevGrain *__restrict__ grains, int highWater, cons
             sg[t].m_length = 0;
     }
     __syncthreads();
-    float nl = 0.0f, nr = 0.0f, fl = 0.0f, fr = 0.0f, gl = 0.0f, gr = 0.0f;
+    float nl = 0.0f, nr = 0.0f, fl = 0.0f, fr = 0.0f, gl = 0.0f, gr = 0.0f, cl = 0.0f, cr = 0.0f;
     for ( int g = 0; g < GrainsPerBlock; ++g )
     {
         const DevGrain &G = sg[g];
@@ -457,15 +457,23 @@ __global__ void renderKernel( DevGrain *__restrict__ grains, int highWater, cons
         const float   m = 0.5f * ( l + r ), sd = 0.5f * ( l - r ) * G.m_width;
         l = ( m + sd ) * w;
         r = ( m - sd ) * w;
-        if ( G.m_bus )
+        if ( G.m_bus == 1 )
         {   // the floor: on its own bus, so that its level can be set by what the rest holds (FloorMatch)
             gl += G.m_gainL * l;
             gr += G.m_gainR * r;
             continue;
         }
         const float nearShare = 1.0f - G.m_far;
-        nl += nearShare * G.m_gainL * l;
-        nr += nearShare * G.m_gainR * r;
+        if ( G.m_bus == 2 )
+        {   // a near voice (Phase 7.3): its near share past the blur and the ensemble
+            cl += nearShare * G.m_gainL * l;
+            cr += nearShare * G.m_gainR * r;
+        }
+        else
+        {
+            nl += nearShare * G.m_gainL * l;
+            nr += nearShare * G.m_gainR * r;
+        }
         fl += G.m_far * G.m_gainL * l;
         fr += G.m_far * G.m_gainR * r;
     }
@@ -476,6 +484,8 @@ __global__ void renderKernel( DevGrain *__restrict__ grains, int highWater, cons
     out[3 * n + i] = fr;
     out[4 * n + i] = gl;
     out[5 * n + i] = gr;
+    out[6 * n + i] = cl;
+    out[7 * n + i] = cr;
     __syncthreads();
     for ( int t = i; t < GrainsPerBlock; t += n )
     {

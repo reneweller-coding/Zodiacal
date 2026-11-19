@@ -39,7 +39,7 @@ namespace granular
 
 constexpr int GrainsPerBlock = 64;     ///< slots one render block sums
 constexpr int SearchCap = 65536;       ///< units one request scores at most (an even sample of a larger corpus)
-constexpr int OutChannels = 6;         ///< near L, near R, far L, far R, floor L, floor R
+constexpr int OutChannels = 8;         ///< near L, near R, far L, far R, floor L, floor R, clear L, clear R
 
 /** @brief How the GPU half is laid out; fixed while it is open. */
 struct GrainConfig
@@ -90,7 +90,8 @@ struct GrainRequest
     std::int32_t  m_onsetSample;    ///< the sample of the block it starts on
     std::int32_t  m_flags;          ///< RequestFlagE
     std::uint32_t m_seed;           ///< its dice
-    std::int32_t  m_bus;            ///< 0 the near and far buses (by m_far), 1 the floor's (the ground voice)
+    std::int32_t  m_bus;            ///< 0 the near and far buses (by m_far), 1 the floor's (the ground voice), 2 a near
+                                    ///< voice's: its near share on the clear bus (Phase 7.3), its far share far
     std::int32_t  m_gen;            ///< the generation it chooses from (12.11.2026: a glide fades between two)
     std::int32_t  m_pad[2];         ///< to 160 bytes
 };

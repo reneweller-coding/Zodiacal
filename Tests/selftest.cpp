@@ -693,6 +693,9 @@ void testModulation()
     r->setParam( ParamIdE::DISTANCE, 0.0f );
     r->setParam( ParamIdE::ECHO, 0.0f );
     r->setParam( ParamIdE::RING, 0.8f );
+    // Depth 0: a near voice is dry (Phase 7.3), and with no hall to sustain it the resonated note stands 5-12 times
+    // over the noise, not 20 -- the resonators are tested here, the planes in testPlanes
+    r->setParam( ParamIdE::PLANE_DEPTH, 0.0f );
     double shares[2];
     for ( int pass = 0; pass < 2; ++pass )
     {
@@ -847,8 +850,12 @@ void testGroundHarmonics()
         return;
     }
     e->noteOn( 74, 0.8f, 0 );   // D5: the ground on D2 (73.4 Hz)
-    run( *e, 12.0, L, R );
+    // eighteen seconds measured, on the middle: the ground is two halves, left and right (Phase 7.3), and over six
+    // seconds which octave its few grains were drawn into moved the fifth by 5 dB
+    run( *e, 24.0, L, R );
     L.erase( L.begin(), L.begin() + 6 * 48000 );
+    R.erase( R.begin(), R.begin() + 6 * 48000 );
+    for ( size_t i = 0; i < L.size(); ++i ) L[i] = 0.5f * ( L[i] + R[i] );
     const double f0 = 73.416, p1 = powerNear( L, f0, 25.0, DefaultSampleRate );
     const double p2 = powerNear( L, 2.0 * f0, 25.0, DefaultSampleRate ),
                  p3 = powerNear( L, 3.0 * f0, 25.0, DefaultSampleRate );
@@ -939,6 +946,116 @@ void testBedAndTame()
                                                       " of the power over 5.7 kHz)" );
 }
 
+/**
+ * @brief The correlation of two channels in a band: their cross spectrum over Hann segments of 8192.
+ * @param[in] L     left
+ * @param[in] R     right
+ * @param[in] lo    the band's lower edge, Hz
+ * @param[in] hi    its upper edge
+ * @param[in] rate  their rate
+ * @return -1 .. 1
+ */
+double bandCorrelation( const std::vector<float> &L, const std::vector<float> &R, double lo, double hi, double rate )
+{
+    constexpr int      W = 8192;
+    RealFft            fft( W );
+    std::vector<float> a( W ), b( W ), ar( W ), ai( W ), br( W ), bi( W );
+    double             lr = 0.0, ll = 0.0, rr = 0.0;
+    for ( size_t at = 0; at + W <= L.size(); at += W / 2 )
+    {
+        for ( int i = 0; i < W; ++i )
+        {
+            const float w = 0.5f - 0.5f * std::cos( 6.2831853f * static_cast<float>( i ) / W );
+            a[static_cast<size_t>( i )] = L[at + static_cast<size_t>( i )] * w;
+            b[static_cast<size_t>( i )] = R[at + static_cast<size_t>( i )] * w;
+        }
+        fft.forward( a.data(), ar.data(), ai.data() );
+        fft.forward( b.data(), br.data(), bi.data() );
+        for ( int k = 1; k < W / 2; ++k )
+        {
+            const double f = k * rate / W;
+            if ( f < lo || f > hi ) continue;
+            const size_t s = static_cast<size_t>( k );
+            lr += static_cast<double>( ar[s] ) * br[s] + static_cast<double>( ai[s] ) * bi[s];
+            ll += static_cast<double>( ar[s] ) * ar[s] + static_cast<double>( ai[s] ) * ai[s];
+            rr += static_cast<double>( br[s] ) * br[s] + static_cast<double>( bi[s] ) * bi[s];
+        }
+    }
+    return ll > 0.0 && rr > 0.0 ? lr / std::sqrt( ll * rr ) : 1.0;
+}
+
+/**
+ * @brief The planes (Phase 7.3): a note played by hand stands near -- its grains within 0.1 of its place and near --
+ *        and the ground, in two halves, is wide in the lows.
+ */
+void testPlanes()
+{
+    {
+        auto         e = std::make_unique<Engine>();
+        EngineConfig cfg;
+        cfg.m_realtimeGpuClass = false;
+        cfg.m_maxGrains = 65536;
+        cfg.m_corpusBytes = 16u << 20;
+        e->setParam( ParamIdE::AUTO, 0.0f );
+        e->setParam( ParamIdE::DROPS, 0.0f );
+        e->setParam( ParamIdE::BED, 0.0f );
+        e->setParam( ParamIdE::PLANE_DEPTH, 1.0f );
+        e->setParam( ParamIdE::WIDTH, 0.6f );
+        e->setParam( ParamIdE::SWARM, 0.0f );
+        e->setParam( ParamIdE::DISTANCE, 0.5f );
+        if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( testCorpus() ) ) )
+        {
+            check( false, "an engine for the planes" );
+            return;
+        }
+        e->noteOn( 64, 0.8f, 0 );
+        std::vector<float> L, R;
+        run( *e, 4.0, L, R );
+        std::vector<GrainDot> dots;
+        e->grainDots( dots, 0.0 );
+        float lo = 2.0f, hi = -2.0f, farMost = 0.0f;
+        int   count = 0;
+        for ( const GrainDot &d : dots )
+            if ( d.m_voice >= 0 && d.m_voice < MaxVoices )
+            {
+                lo = std::min( lo, d.m_pan );
+                hi = std::max( hi, d.m_pan );
+                farMost = std::max( farMost, d.m_far );
+                ++count;
+            }
+        check( count > 10 && hi - lo <= 0.2f && farMost <= 0.2f,
+               "a near voice's grains keep to its place (" + std::to_string( count ) + " grains, pans " +
+                   std::to_string( lo ) + " .. " + std::to_string( hi ) + ", far at most " + std::to_string( farMost ) +
+                   ")" );
+    }
+    {
+        auto         e = std::make_unique<Engine>();
+        EngineConfig cfg;
+        cfg.m_realtimeGpuClass = false;
+        cfg.m_maxGrains = 65536;
+        cfg.m_corpusBytes = 16u << 20;
+        e->setParam( ParamIdE::AUTO, 0.0f );
+        e->setParam( ParamIdE::DROPS, 0.0f );
+        e->setParam( ParamIdE::BED, 0.0f );
+        e->setParam( ParamIdE::SUB, 0.0f );
+        e->setParam( ParamIdE::FLOOR, 1.0f );
+        e->setParam( ParamIdE::GROUND, 1.0f );
+        if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( testCorpus() ) ) )
+        {
+            check( false, "an engine for the ground's width" );
+            return;
+        }
+        e->noteOn( 72, 0.8f, 0 );   // C5 and G5 over a ground on C2
+        e->noteOn( 79, 0.8f, 0 );
+        std::vector<float> L, R;
+        run( *e, 16.0, L, R );
+        L.erase( L.begin(), L.begin() + 6 * 48000 );
+        R.erase( R.begin(), R.begin() + 6 * 48000 );
+        const double c = bandCorrelation( L, R, 56.0, 250.0, DefaultSampleRate );
+        check( c < 0.5, "the ground in two halves is wide: correlation 56-250 Hz " + std::to_string( c ) );
+    }
+}
+
 /** @brief A glide (12.11.2026): the sound moves from one setting to the next over its time, not at once. */
 void testGlide()
 {
@@ -1025,22 +1142,27 @@ void testLibrary()
 
 /**
  * @brief The tests.
+ * @param[in] argc  1, or 2 with a part of a test's name
+ * @param[in] argv  the program and that part: only the tests whose name holds it run
  * @return the number of failed checks
  */
-int main()
+int main( int argc, char **argv )
 {
-    testParams();
-    testCatalog();
-    testChordMask();
-    testAnalysis();
-    testGpu();
-    testEngine();
-    testModulation();
-    testFloor();
-    testGroundHarmonics();
-    testBedAndTame();
-    testGlide();
-    testLibrary();
+    // granular_selftest [part]: only the tests whose name holds it (granular_selftest Modulation)
+    const char *only = argc > 1 ? argv[1] : "";
+    const struct
+    {
+        const char *m_name;
+        void ( *m_run )();
+    } tests[] = {
+        { "Params", testParams },         { "Catalog", testCatalog }, { "ChordMask", testChordMask },
+        { "Analysis", testAnalysis },     { "Gpu", testGpu },         { "Engine", testEngine },
+        { "Modulation", testModulation }, { "Floor", testFloor },     { "GroundHarmonics", testGroundHarmonics },
+        { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Glide", testGlide },
+        { "Library", testLibrary }
+    };
+    for ( const auto &t : tests )
+        if ( std::strstr( t.m_name, only ) ) t.m_run();
     std::printf( g_failed ? "\n%d checks failed\n" : "\nall checks passed\n", g_failed );
     return g_failed;
 }

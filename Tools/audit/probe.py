@@ -8,7 +8,8 @@ variant's rows and its change against the first variant.
         --variant base --variant tame0:tame=0 --variant bright-:bright+=-0.1 [--rows bass_med,pres_med]
 
 A variant is name[:key=value,key=value,...]; key+=d adds d to the preset's own value (read from Presets.inc);
-mod=<matrix> replaces the preset's modulation (mod= alone: none). A variant with nothing changed renders the preset
+mod=<matrix> replaces the preset's modulation (mod= alone: none); exe=<file in bin/msvc> renders it with another
+build (a diagnostic one, copied beside zodi_render.exe so it finds its libraries). A variant with nothing changed renders the preset
 again: two of them show how far a cold start scatters by itself.
 Renders are kept: a rerun measures what is there and renders only what is missing.
 """
@@ -73,7 +74,7 @@ def measure(path):
     sa = load('sound_audit', os.path.join(HERE, 'sound_audit.py'))
     sa.low_priority()
     lufs, lra, tp, loud20, series = sa.ma.ebur128(path)
-    r = {'lufs': lufs, 'jump_max': sa.jump(series)}
+    r = {'lufs': lufs, 'lra': lra, 'jump_max': sa.jump(series)}
     r.update(sa.measure_stretch(sa.ma.decode(path, sa.SR, start=0.0, dur=sa.RENDER_SECONDS)))
     return path, r
 
@@ -146,8 +147,13 @@ def main():
             vname, _, spec = v.partition(':')
             sets = resolve([s for s in spec.split(',') if s], own)
             dest = os.path.join(out, '%05d_%s__%s.wav' % (i, name.replace(' ', '_'), vname))
-            cmd = [rs.EXE, '--preset', str(i), '--seconds', '%g' % a.seconds]
+            exe = rs.EXE
+            for kv in [s for s in sets if s.startswith('exe=')]:
+                exe = os.path.join(os.path.dirname(rs.EXE), kv[4:])
+            cmd = [exe, '--preset', str(i), '--seconds', '%g' % a.seconds]
             for kv in sets:
+                if kv.startswith('exe='):
+                    continue
                 cmd += ['--mod', kv[4:]] if kv.startswith('mod=') else ['--set', kv]
             jobs.append((cmd, dest))
             cells.append((name, vname, ' '.join(sets), dest))

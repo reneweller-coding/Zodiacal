@@ -185,6 +185,14 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
             auto tree = juce::ValueTree::fromXml( *xml );
             m_program = std::clamp( static_cast<int>( tree.getProperty( "program", 0 ) ), 0, getNumPrograms() - 1 );
             m_state.replaceState( tree );
+            // a state saved before Depth (Phase 7.3) or the chord mask (7.2) keeps the sound it was saved with: JUCE
+            // would leave a key the state lacks at its present value, not at the parameter's neutral 0
+            for ( const ParamIdE id : { ParamIdE::PLANE_DEPTH, ParamIdE::CHORD_MASK } )
+            {
+                const juce::String key = granular::paramDesc( id ).m_key;
+                if ( !tree.getChildWithProperty( "id", key ).isValid() )
+                    if ( auto *p = m_state.getParameter( key ) ) p->setValueNotifyingHost( p->convertTo0to1( 0.0f ) );
+            }
             // Every value told to the host again, on its parameter's grid: a switch the host had set to 0.9 (on) keeps
             // that 0.9 as its value, stays on through the state, so JUCE sees no change, and the host would keep its 0.9
             // (pluginval, 12.11.2026: Autoplay).

@@ -157,7 +157,7 @@ def space(v, word, s):
     v.update(echo_time_r=v["echo_time"] * s.uniform(1.15, 1.5), echo_cross=s.uniform(0.25, 0.55),
              echo_damp=s.uniform(0.5, 0.72), echo_to_far=s.uniform(0.3, 0.58), ens_mix=s.uniform(0.29, 0.51),
              ens_depth=s.uniform(0.32, 0.57), ens_rate=draw(s, (0.05, 0.25)), hall_mode=s.choice([0, 1, 2, 2, 3]),
-             hall_predelay=s.uniform(20, 110), hall_tail_cut=draw(s, (2200, 4500)), far_mid_lowcut=s.uniform(220, 350))
+             hall_predelay=s.uniform(40, 90), hall_tail_cut=draw(s, (2200, 4500)), far_mid_lowcut=s.uniform(220, 350))
     if s.random() < (0.75 if word in DENSE else 0.45):
         v.update(blur=s.uniform(0.25, 0.5), blur_smear=s.uniform(0.45, 0.75))
     if s.random() < 0.3:
@@ -355,7 +355,7 @@ def preset(group, gi, arch, ai, mi=0):
              sub_tone=m.uniform(0.0, 0.3), near_mix=m.uniform(0.05, 0.2), near_decay=m.uniform(0.8, 2.5),
              early=m.uniform(0.05, 0.25), far_lowcut=m.uniform(120, 200), diffuse=m.uniform(0.3, 0.7),
              unmask=m.uniform(0.2, 0.5), loop_mix=0.0, loop_time=m.uniform(6, 14), loop_feedback=m.uniform(0.6, 0.9),
-             loop_tone=m.uniform(1500, 5000), loop_to_far=m.uniform(0.3, 0.6), bass_mono=m.uniform(90, 150),
+             loop_tone=m.uniform(1500, 5000), loop_to_far=m.uniform(0.3, 0.6), bass_mono=m.uniform(40, 60),
              stereo_width=m.uniform(0.9, 1.3), image=1.0, balance=1.0)
     if m.random() < 0.3:
         v["loop_mix"] = m.uniform(0.15, 0.35)
@@ -420,6 +420,16 @@ def preset(group, gi, arch, ai, mi=0):
     v["chord_mask"] = t.uniform(0.15, 0.35) if (field or word == "Dust") else t.uniform(0.5, 0.8)
     v["chord"] = 0.35 * v["chord"]
     v["octaves"] = min(v["octaves"], 0.4)
+    # Phase 7.3 (19.11.2026): wide lows and a far plane that is far -- Bass Mono 40 - 60 Hz (90 - 150 before), the hall's
+    # pre-delay 40 - 90 ms (20 - 110), the background wide (Far Width 1.05 - 1.3) where a mood did not set it (Far keeps
+    # its narrower one, Wide its own)
+    if "far_width" not in v:
+        v["far_width"] = rng_for("planes73/" + gname + "/" + name).uniform(1.05, 1.3)
+    # Depth (the planes, Phase 7.3): the tonal voices stand near and far, 0.5 - 0.75; a field palette, Dust or a noisy
+    # texture (0.45 and more) hardly, 0.1 - 0.3 -- a near voice of rain stood dry in front (Rain River's and Night Burst
+    # Cyclone's presence 5-6 dB up, a hundred ticks a minute more)
+    d = rng_for("depth73/" + gname + "/" + name)
+    v["planes"] = d.uniform(0.1, 0.3) if (field or word == "Dust" or v["noise"] >= 0.45) else d.uniform(0.5, 0.75)
     # the holds follow a conductor an archetype or a mood slowed (Lull, Slow, Night): a hold shorter than the gap
     # between events thins the cluster to a voice (Pulse Harp, 12.11.2026)
     v["brain_hold_min"] = min(600.0, max(v["brain_hold_min"], 1.5 * v["auto_rate"]))
