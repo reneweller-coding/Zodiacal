@@ -392,6 +392,7 @@ After hoerprobe10 ("Passt, Sitzung zwei"):
 - Selftest `Figures`: an hour, 6,784 figure notes, none rubbing against either conductor.
 - The audit: balance, width and range as before; Cloud Bowl's bells 9.9 LU over its 30 s (limit 9); the harmony
   rows hardly moved (0.5 -> 0.7 moves a minute).
+- hoerprobe11: "Passt" (20.11.2026) -- Phase 7.5 closed.
 
 ## Open
 
@@ -400,9 +401,9 @@ After hoerprobe10 ("Passt, Sitzung zwei"):
   conductors (the user, 19.11.2026: "Die sollten wir auch unbedingt so hier übernehmen!"), done in two sessions
   (Noctuary's ClusterBrain rounds and Brain 2; Empyrean's figures as the near tones; docs/PLAN_SOUND.md 5.5); next
   7.4 (the bank as played: its levels, map and journeys; the fourteen hours of GPU need the user's go -- "Später").
-- Listening (the user): hoerprobe11 (work/renders/hoerprobe11, Phase 7.5 session two: the figures in 01, 02, 04, 05,
-  06, 07 and the ten minutes of Cloud Bowl as 16). hoerprobe10 passed (20.11.2026), 6 - 9 passed (19.11.2026);
-  hoerprobe7b (the chord mask) not answered.
+  hoerprobe11 passed (20.11.2026): 7.5 is closed.
+- Listening (the user): hoerprobe6 - 11 passed (19./20.11.2026; hoerprobe11, the figures: "Passt"); hoerprobe7b (the
+  chord mask) not answered.
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
 - Rich's measured conductor carried to Noctuary's Sleep Concert pack and Empyrean's Sleep Concert group (the user asked).
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had

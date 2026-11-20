@@ -756,6 +756,7 @@ the bank's levels must be measured on the conductors it will play with.
   9.9 -> 9.8 s. 78 % of the figure notes stand on a conductor's note, the rest on a fitted neighbour, and a near note
   over the held chord, the bed and the ground does not turn a two-second chroma frame's correlation under 0.8. That
   row asks for chords that change, not for notes over them; it stays open for the user's ear.
+- hoerprobe11: **"Passt"** (20.11.2026). Phase 7.5 is closed; next 7.4.
 - Listening set `work/renders/hoerprobe11`: figures in 01 Cloud Bowl, 02 Mosaic Chime, 04 Choir Psalm, 05 Scan
   Bow, 06 Haze Drone and 07 Pulse Harp; the ten minutes of Cloud Bowl as 16.
 
@@ -802,6 +803,8 @@ the bank's levels must be measured on the conductors it will play with.
 9. The conductors (19.11.2026): **"Die sollten wir auch unbedingt so hier übernehmen!"** -- Phase 7.5 (5.5), before
    7.4; 7.4's measure: **"Später"**.
 10. hoerprobe10 (Phase 7.5, session one): **"Passt, Sitzung zwei"** (20.11.2026) -- the conductors stand.
+11. hoerprobe11 (Phase 7.5, session two): **"Passt"** (20.11.2026) -- the figures stand, Cloud Bowl's bells with
+    them; 7.5 is closed.
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3), and the go-ahead for the bank measure's fourteen hours of GPU (5.4).
