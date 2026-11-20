@@ -394,6 +394,50 @@ After hoerprobe10 ("Passt, Sitzung zwei"):
   rows hardly moved (0.5 -> 0.7 moves a minute).
 - hoerprobe11: "Passt" (20.11.2026) -- Phase 7.5 closed.
 
+## The siblings' changes of 19./20.11.2026 carried over (20.11.2026, evening)
+
+The user asked to carry the sensible changes of Noctuary and Empyrean of the last two days over to Zodiacal. Measured
+without the card: `granular_brain_audit` (Tools/render/brain_audit.cpp, Empyrean's additiv_brain_audit; Engine::
+seedConductors seeds the conductors as prepare() does) and Tools/audit/music_audit.py (Empyrean's measures on this
+bank; `--compare`). The fixed set: 400 presets drawn with random.Random(2011) from the 10,240 (every one has its
+conductor on), an hour each, stepped by one GPU block, seed 0x5EED; parameters as set, the matrix not moving them.
+
+| | b3a671e | conductor (353d783) | arrival 15 (9c47196) | figures (ab1bf14) |
+|---|---:|---:|---:|---:|
+| conductor onsets | 89,105 | 89,493 | 89,288 | 89,288 |
+| doubling (the other's pitch) | 8,127 | 0 | 0 | 0 |
+| self unison | 1,421 | 0 | 0 | 0 |
+| restrike within 30 s | 42,737 | 36,933 | 36,384 | 36,384 |
+| let go before its attack | 476 | 562 | 0 | 0 |
+| own / cross rub | 0.00 / 0.00 % | 0.00 / 0.00 % | 0.00 / 0.00 % | 0.00 / 0.00 % |
+| figure onsets | 83,119 | 83,119 | 83,119 | 85,954 |
+| figure on a pitch still sounding | 17,081 | 16,109 | 15,824 | 0 |
+| figure held under twice its attack | 2,565 | 2,565 | 2,565 | 0 |
+
+- **The conductor from the family's source** (353d783): Tools/family/ClusterBrain.h.in and sync_brain.py (Noctuary
+  f652f6e, as mirrored in G:\Tools\VRAudio\Family\core), the copy generated with `--product granular` (1275 lines in,
+  193 out; the source needed no change, Follow Light and untilNext() are in it); ctest `brain_in_sync`. It brings the
+  rest by pitch, no conductor on the other's pitch, A4, the arrival repairs (off until the engine sets them), the
+  tension log and the jam's hearAlso() / yieldToHeard() / soundingHz() (inert without a call).
+- **Arrival repairs** (6ae8446, 9c47196): Zodiacal had the fault -- 562 of 87,980 notes (0.64 %) let go before their
+  attack, most in the Breathing presets -- so the engine sets BrainParams::m_arrive (Engine::setArriveMask, default
+  15 as Noctuary since the user's decision of this evening) and the attack (a conductor's voice rises linearly over
+  Attack, velocity does not change it). 0 is the program without them, row for row; `--arrive N` in zodi_render and
+  the audit. Selftest `Arrival` (no card): 372 -> 0 short notes under a 6 s attack.
+- **Empyrean's figure corrections** (ab1bf14; d9c2fc3, f3cea79, and the 19.11. drawFigureNote they build on): no
+  figure note on a pitch a figure holds or that is not yet 22 dB down (22/60 of Figure Release here: Zodiacal's
+  release falls 60 dB, Empyrean's 43), moved to the nearest free chord fit or left out (6,884 / 402); the pace twice
+  Figure Attack at the least, a note held twice its attack (801 of the 3,152 presets with figures play them slower,
+  median x1.38). The figures' onsets rose 3.4 % (Empyrean: -1.7 %): where the old fall-back sank onto one chord tone
+  the figures now play lines. Selftest `FigureNotes` (no card): 3,933 notes, 0 / 0.
+- **Not carried:** the jam (E3) -- Zodiacal has the role in Frame's settings but no Jam.h/Jam.cpp transport, so
+  there is nothing to hear a leader with; Empyrean's pitch rest after release (cd1bad8, `pitchRest()` into
+  m_retrigger): Zodiacal sets no Retrigger, and 41 % of its conductor onsets strike a pitch it let go less than 30 s
+  before -- the biggest fault left in the table, and a one-line engine change, not asked for here.
+- Tests at each commit: granular_selftest on the card (all parts), ctest doccheck and brain_in_sync; pluginval at the
+  end (23.7 s, passed). The listening page (both versions, same seeds, six presets and a control that renders
+  bit-identical): G:\Tools\VRAudio\plan_tools_2026-11-20\listen_zodiacal\page.
+
 ## Open
 
 - **The sound plan, Phase 7 (docs/PLAN_SOUND.md, 18.11.2026):** the user on 0.6.0 -- still far too little bass, too
@@ -402,6 +446,9 @@ After hoerprobe10 ("Passt, Sitzung zwei"):
   (Noctuary's ClusterBrain rounds and Brain 2; Empyrean's figures as the near tones; docs/PLAN_SOUND.md 5.5); next
   7.4 (the bank as played: its levels, map and journeys; the fourteen hours of GPU need the user's go -- "Später").
   hoerprobe11 passed (20.11.2026): 7.5 is closed.
+- **The siblings' changes of 20.11.2026** (section above): the user to listen (listen_zodiacal). Open from it: the
+  pitch rest after release (41 % restrikes within 30 s; Empyrean cd1bad8), the jam transport, Cinder Thread plays
+  3.7 LU louder after the port (not levelled), a music-audit golden as a ctest (the tools exist now).
 - Listening (the user): hoerprobe6 - 11 passed (19./20.11.2026; hoerprobe11, the figures: "Passt"); hoerprobe7b (the
   chord mask) not answered.
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
