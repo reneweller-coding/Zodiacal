@@ -1437,9 +1437,9 @@ void testFigures()
  * @brief The conductors' arrival repairs (plan F1b, Noctuary c93cf69; Engine::setArriveMask, 20.11.2026).
  *
  * Without the card (an engine never prepared, seeded with seedConductors): a long Attack under conductors that move
- * fast -- Chords exchanging every few seconds, Free with its room full, Layers -- half an hour each. With the mask at
- * 0 the notes are the ones an engine plays that was never told of a mask (every event the same); with all four
- * repairs (15) fewer notes are let go before their attack has brought them in.
+ * fast -- Chords exchanging every few seconds, Free with its room full, Layers -- half an hour each. With all four
+ * repairs (15, the default: an engine never told of a mask plays every event the same) fewer notes are let go before
+ * their attack has brought them in than with none (0).
  */
 void testArrival()
 {
@@ -1491,7 +1491,7 @@ void testArrival()
         play( c, -1, untold );
         before += play( c, 0, zero );
         after += play( c, 15, all );
-        check( untold == zero, "arrival: with the mask at 0 every note is the one played without it" );
+        check( untold == all, "arrival: the engine plays all four repairs by default" );
     }
     std::printf( "  [probe] notes let go before a 6 s attack, three settings, half an hour each: %d without the "
                  "repairs, %d with all four\n",

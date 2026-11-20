@@ -298,8 +298,8 @@ public:
     }
     /**
      * @brief Which of the conductors' arrival repairs are on (plan F1b, 20.11.2026; ClusterBrain's BrainParams::m_arrive,
-     *        a sum of its Arrive bits): 0 the conductors as they were. Taken at the next block; no parameter, no preset
-     *        sets it.
+     *        a sum of its Arrive bits): 0 the conductors as they were, 15 (all four) by default since 20.11.2026 as in
+     *        Noctuary. Taken at the next block; no parameter, no preset sets it.
      * @param[in] mask  the bits
      */
     void setArriveMask( int mask ) { m_arriveMask.store( mask, std::memory_order_relaxed ); }
@@ -584,7 +584,7 @@ private:
     std::atomic<int>                m_figTones{ 0 };        ///< of them, the ones on a conductor's note
     std::atomic<int>                m_figMoved{ 0 };        ///< notes moved off a pitch a figure still sounded
     std::atomic<int>                m_figLeft{ 0 };         ///< notes left out because nothing near was free
-    std::atomic<int>                m_arriveMask{ 0 };      ///< the conductors' arrival repairs (setArriveMask)
+    std::atomic<int>                m_arriveMask{ 15 };     ///< the arrival repairs (setArriveMask): all four
     GrainLeveler                 m_leveler;              ///< the grains' level toward its long average (Leveler.h)
     float                        m_levGain = 1.0f;       ///< the leveler's gain at the last block's end
     Svf    m_tameSplit[4];         ///< the tamer's measures: high passes at 1425 and 5700 Hz, L and R
