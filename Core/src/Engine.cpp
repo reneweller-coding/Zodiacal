@@ -38,6 +38,7 @@ constexpr float  BedOverlap = 5.0f;        ///< the bed's grains overlapping
 constexpr float  BedLevel = 0.8f;          ///< its level against a voice's
 constexpr float  BedRise = 6.0f;           ///< seconds it takes to come in
 constexpr float  BedFall = 10.0f;          ///< and to go
+constexpr float  FigureRingShare = 22.0f / 60.0f;   ///< a figure note let go is heard this share of its release
 constexpr float  TamePresAim = -21.6f;   ///< presence over this is taken down: Rich's calm median (-23.6) + 2 dB
 constexpr float  TameAirAim = -37.9f;    ///< air likewise: his calm median (-39.9) + 2 dB (measured before the floor,
                                          ///< which then adds about a dB: + 1 dB left the set's presence at -25)
@@ -861,30 +862,35 @@ float Engine::figureFit( int note, const int *chord, int n ) const
 }
 
 /**
- * @brief A figure's next note: steps before leaps, near its centre, fitting the chord.
+ * @brief A figure's next note: steps before leaps, near its centre, fitting the chord, and none of the pitches it must
+ *        not be (Empyrean 19./20.11.2026: by the pitch the tuning plays, within 25 cents -- keys snap in a just scale).
  * @param[in] around     the note before (or the centre)
- * @param[in] avoid      the note it must not repeat, -1 none
+ * @param[in] avoid      notes whose pitch it must not sound (the one before, a changed note's neighbours, the round's
+ *                       notes that would still ring; -1 none)
  * @param[in] chordTone  it must be a chord tone (a figure begins and ends on one)
  * @param[in] centre     the figure's register
  * @param[in] chord      the conductors' notes
  * @param[in] n          how many
- * @return MIDI note
+ * @return MIDI note; -1 when nothing but such a pitch is left
  */
-int Engine::drawFigureNote( int around, int avoid, bool chordTone, int centre, const int *chord, int n )
+int Engine::drawFigureNote( int around, const int ( &avoid )[FigureAvoid], bool chordTone, int centre, const int *chord,
+                            int n )
 {
     // by the size of the step, 0 .. 7 semitones: seconds and thirds, a fourth less, the tritone hardly, a fifth
     static const float Step[8] = { 0.6f, 1.0f, 1.0f, 0.8f, 0.8f, 0.5f, 0.15f, 0.35f };
     float              weight[15];
     float              total = 0.0f;
-    // a key the tuning plays as the note before is that note again (keys snap in a just scale)
-    const double avoidHz = avoid >= 0 ? frequencyOf( avoid ) : -1.0;
+    auto               again = [&]( int c )
+    {
+        for ( const int a : avoid )
+            if ( a >= 0 && std::fabs( 1200.0 * std::log2( frequencyOf( c ) / frequencyOf( a ) ) ) < 25.0 ) return true;
+        return false;
+    };
     for ( int d = -7; d <= 7; ++d )
     {
-        const int  c = around + d;
-        float      w = 0.0f;
-        const bool again =
-            c == avoid || ( avoidHz > 0.0 && std::fabs( std::log2( frequencyOf( c ) / avoidHz ) ) < 0.001 );
-        if ( !again && std::abs( c - centre ) <= 9 && c >= 24 && c <= 108 )
+        const int c = around + d;
+        float     w = 0.0f;
+        if ( c >= 24 && c <= 108 && std::abs( c - centre ) <= 9 && !again( c ) )
         {
             const float fit = figureFit( c, chord, n );
             w = ( chordTone ? ( fit >= 3.0f ? 1.0f : 0.0f ) : fit ) * Step[std::abs( d )];
@@ -893,20 +899,19 @@ int Engine::drawFigureNote( int around, int avoid, bool chordTone, int centre, c
         total += w;
     }
     if ( total <= 0.0f )
-    {   // nothing fits there: the chord tone nearest to it, in whatever octave
-        int best = around, bestDist = 999;
+    {   // nothing fits there: the chord tone nearest to it, in whatever octave, but not a pitch it must not be
+        int best = -1, bestDist = 999;
         for ( int k = 0; k < n; ++k )
-        {
-            const int c =
-                chord[k] + 12 * static_cast<int>( std::lround( static_cast<float>( around - chord[k] ) / 12.0f ) );
-            const int dist = std::abs( c - around ) + ( c == avoid ? 12 : 0 );
-            if ( dist < bestDist )
+            for ( int o = -10; o <= 10; ++o )
             {
-                bestDist = dist;
-                best = c;
+                const int c = chord[k] + 12 * o, dist = std::abs( c - around );
+                if ( c >= 24 && c <= 108 && dist < bestDist && !again( c ) )
+                {
+                    bestDist = dist;
+                    best = c;
+                }
             }
-        }
-        return std::clamp( best, 24, 108 );
+        return best;
     }
     float u = m_figRng.uniform() * total;
     for ( int d = -7; d <= 7; ++d )
@@ -946,13 +951,29 @@ void Engine::composeFigure( int i, const int *chord, int n )
     // The first figure is the long one; the others draw their length.
     f.m_count =
         i == 0 ? most : 1 + std::min( most - 1, static_cast<int>( m_figRng.uniform() * static_cast<float>( most ) ) );
-    int   prev = -1;
-    float at = 0.0f;
+    int          prev = -1;
+    float        at = 0.0f;
+    const double pace = figurePace(), ring = figureRing( pace );
     for ( int k = 0; k < f.m_count; ++k )
     {
         const size_t s = static_cast<size_t>( k );
         const bool   edge = k == 0 || k == f.m_count - 1;   // it begins and ends on a chord tone
-        prev = drawFigureNote( prev < 0 ? centre : prev, prev, edge, centre, chord, n );
+        // Not the note before, nor a note of the round that would still ring when this one begins (Empyrean
+        // d9c2fc3): it would be that note struck again, not a step -- and played so, it would be moved every round.
+        int avoid[FigureAvoid];
+        std::fill( std::begin( avoid ), std::end( avoid ), -1 );
+        avoid[0] = prev;
+        for ( int j = 0, a = 1; j < k && a < FigureAvoid; ++j )
+            if ( static_cast<double>( at - f.m_at[static_cast<size_t>( j )] ) * pace < ring )
+                avoid[a++] = f.m_note[static_cast<size_t>( j )];
+        const int note = drawFigureNote( prev < 0 ? centre : prev, avoid, edge, centre, chord, n );
+        if ( note < 0 )
+        {   // nowhere to go but a pitch it must not be: the figure ends there
+            f.m_count = std::max( k, 1 );
+            if ( k == 0 ) f.m_note[0] = centre;
+            break;
+        }
+        prev = note;
         f.m_note[s] = prev;
         // an arch: the middle of a figure is its strongest
         f.m_vel[s] = ( 0.55f + 0.35f * std::sin( 3.14159265f * ( static_cast<float>( k ) + 0.5f ) /
@@ -978,25 +999,18 @@ void Engine::composeFigure( int i, const int *chord, int n )
 void Engine::stepFigures( double dt, const std::function<bool( int, float, int )> &on,
                           const std::function<void( int )> &off )
 {
-    // What has sounded its length is let go (its release rings on).
+    // What has rung out of hearing is forgotten; what has sounded its length is let go (its release rings on).
+    for ( FigureGone &g : m_figGone )
+        if ( g.m_note >= 0 && ( g.m_left -= static_cast<float>( dt ) ) <= 0.0f ) g.m_note = -1;
     for ( FigureHeld &h : m_figHeld )
-        if ( h.m_note >= 0 && ( h.m_left -= static_cast<float>( dt ) ) <= 0.0f )
-        {
-            off( h.m_note );
-            h.m_note = -1;
-        }
+        if ( h.m_note >= 0 && ( h.m_left -= static_cast<float>( dt ) ) <= 0.0f ) letFigureGo( h, off );
     const int want =
         m_bp.m_on ? std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::FIGURES] ) ), 0, MaxFigures ) : 0;
     if ( want <= 0 )
     {
         if ( m_figActive > 0 )
         {   // switched off: what sounds is let go, and they are composed anew the next time
-            for ( FigureHeld &h : m_figHeld )
-                if ( h.m_note >= 0 )
-                {
-                    off( h.m_note );
-                    h.m_note = -1;
-                }
+            for ( FigureHeld &h : m_figHeld ) letFigureGo( h, off );
             for ( Figure &f : m_figs ) f.m_count = 0;
             m_figActive = 0;
         }
@@ -1011,7 +1025,7 @@ void Engine::stepFigures( double dt, const std::function<bool( int, float, int )
     // ratio, the golden ratio), so the figures never meet the same way twice.
     static const double Ratio[MaxFigures] = { 1.0, 1.1892071, 1.3819660, 1.6180340 };
     const double        every = std::max( m_cur[ParamIdE::FIGURE_EVERY], 1.0f );
-    const double        pace = std::max( m_cur[ParamIdE::FIGURE_PACE], 0.05f );
+    const double        pace = figurePace();
     const int   most = std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::FIGURE_NOTES] ) ), 1, FigureNotes );
     const float attack = std::max( m_cur[ParamIdE::FIGURE_ATTACK], 0.001f );
     for ( int i = 0; i < MaxFigures; ++i )
@@ -1061,8 +1075,33 @@ void Engine::stepFigures( double dt, const std::function<bool( int, float, int )
                         }
                 f.m_note[k] = note = best;
             }
-            if ( !on( note, f.m_vel[k], i ) ) continue;   // a figure never takes a sounding voice
-            // held for most of a pace (its attack at the least), then let go
+            // Never a pitch a figure still sounds (Empyrean d9c2fc3): held, or let go so lately that it rings on (22 dB
+            // down) -- another figure's note, or one of this figure's own. Struck there it would be the same note
+            // again, not a step. It goes to the nearest note that fits the chord and is free (a chord tone first) for
+            // this time only -- the figure as composed stays -- and is left out where none is.
+            if ( figureSounds( note ) )
+            {
+                int free = -1;
+                for ( int pass = 0; pass < 2 && free < 0; ++pass )
+                    for ( int d : { -1, 1, -2, 2, -3, 3 } )
+                    {
+                        const int c = note + d;
+                        if ( figureFit( c, chord, n ) >= ( pass == 0 ? 3.0f : 0.5f ) && !figureSounds( c ) )
+                        {
+                            free = c;
+                            break;
+                        }
+                    }
+                if ( free < 0 )
+                {
+                    m_figLeft.fetch_add( 1, std::memory_order_relaxed );
+                    continue;
+                }
+                m_figMoved.fetch_add( 1, std::memory_order_relaxed );
+                note = free;
+            }
+            // Its place among the held notes: a free one, else the one nearest its end -- but not one that has not had
+            // twice its attack yet (Empyrean f3cea79): that one is let sound, and the new note is left out.
             FigureHeld *slot = &m_figHeld[0];
             for ( FigureHeld &h : m_figHeld )
             {
@@ -1073,9 +1112,12 @@ void Engine::stepFigures( double dt, const std::function<bool( int, float, int )
                 }
                 if ( h.m_left < slot->m_left ) slot = &h;
             }
-            if ( slot->m_note >= 0 ) off( slot->m_note );
+            if ( slot->m_note >= 0 && slot->m_hold - slot->m_left < 2.0f * attack ) continue;
+            if ( !on( note, f.m_vel[k], i ) ) continue;   // a figure never takes a sounding voice
+            // held for most of a pace (twice its attack at the least), then let go
+            letFigureGo( *slot, off );
             slot->m_note = note;
-            slot->m_left = std::clamp( 0.8f * static_cast<float>( pace ), 0.2f, 4.0f ) + attack;
+            slot->m_hold = slot->m_left = figureHold( pace );
             m_figPlayed.fetch_add( 1, std::memory_order_relaxed );
             {   // what both conductors sound against it, as the tuning sounds it: the selftest's count (a chord tone
                 // does not count -- a cluster's chord holds seconds of its own)
@@ -1105,10 +1147,96 @@ void Engine::stepFigures( double dt, const std::function<bool( int, float, int )
                 const size_t s = static_cast<size_t>( k );
                 const int    centre = figureCentre( i );
                 const int    around = k > 0 ? f.m_note[s - 1] : f.m_count > 1 ? f.m_note[1] : centre;
-                f.m_note[s] = drawFigureNote( around, f.m_note[s], k == 0 || k == f.m_count - 1, centre, chord, n );
+                // not the note it was, nor either neighbour's pitch, nor a note of the round that rings when it begins
+                // or still sounds when it rings (Empyrean 19./20.11.2026)
+                int avoid[FigureAvoid];
+                std::fill( std::begin( avoid ), std::end( avoid ), -1 );
+                avoid[0] = f.m_note[s];
+                int a = 1;
+                if ( k > 0 ) avoid[a++] = f.m_note[s - 1];
+                if ( k + 1 < f.m_count ) avoid[a++] = f.m_note[s + 1];
+                const double ring = figureRing( pace );
+                for ( int j = 0; j < f.m_count && a < FigureAvoid; ++j )
+                    if ( j != k && std::abs( j - k ) > 1 &&
+                         std::fabs( static_cast<double>( f.m_at[s] - f.m_at[static_cast<size_t>( j )] ) ) * pace < ring )
+                        avoid[a++] = f.m_note[static_cast<size_t>( j )];
+                const int note = drawFigureNote( around, avoid, k == 0 || k == f.m_count - 1, centre, chord, n );
+                if ( note >= 0 ) f.m_note[s] = note;
             }
         }
     }
+}
+
+/**
+ * @brief The figures' pace as they play it: Figure Pace, twice the Figure Attack at the least (Empyrean f3cea79) -- a
+ *        note arrives before the next begins. A line under a long attack holds fewer notes rather than faster ones.
+ * @return seconds from note to note
+ */
+double Engine::figurePace() const
+{
+    return std::max( static_cast<double>( std::max( m_cur[ParamIdE::FIGURE_PACE], 0.05f ) ),
+                     2.0 * static_cast<double>( std::max( m_cur[ParamIdE::FIGURE_ATTACK], 0.001f ) ) );
+}
+
+/**
+ * @brief How long a figure's note is held before it is let go: most of a pace and its attack, twice its attack at the
+ *        least (it is let go only once it has arrived; Empyrean f3cea79).
+ * @param[in] pace  the pace (figurePace)
+ * @return seconds
+ */
+float Engine::figureHold( double pace ) const
+{
+    const float attack = std::max( m_cur[ParamIdE::FIGURE_ATTACK], 0.001f );
+    return std::max( std::clamp( 0.8f * static_cast<float>( pace ), 0.2f, 4.0f ), attack ) + attack;
+}
+
+/**
+ * @brief How long a figure's note is heard after it begins: held (figureHold), then until its release has taken it 22 dB
+ *        down (figureSounds) -- a pitch of the round that would still ring when another note of the round begins is
+ *        not composed there.
+ * @param[in] pace  the pace (figurePace)
+ * @return seconds
+ */
+double Engine::figureRing( double pace ) const
+{
+    return static_cast<double>( figureHold( pace ) ) +
+           static_cast<double>( FigureRingShare * std::max( m_cur[ParamIdE::FIGURE_RELEASE], 0.05f ) );
+}
+
+/**
+ * @brief Whether a figure sounds a pitch: a figure note held, or let go so lately that it is not yet 22 dB down, within
+ *        25 cents as the tuning plays them now (Empyrean d9c2fc3; Zodiacal's release falls 60 dB over Figure Release,
+ *        Empyrean's 43 dB, so the time is 22/60 of the release here where it is a half there).
+ * @param[in] note  MIDI note
+ * @return true when the pitch still sounds
+ */
+bool Engine::figureSounds( int note ) const
+{
+    const double hz = frequencyOf( note );
+    auto         one = [&]( int other )
+    { return other >= 0 && std::fabs( 1200.0 * std::log2( hz / frequencyOf( other ) ) ) < 25.0; };
+    for ( const FigureHeld &h : m_figHeld )
+        if ( one( h.m_note ) ) return true;
+    for ( const FigureGone &g : m_figGone )
+        if ( one( g.m_note ) ) return true;
+    return false;
+}
+
+/**
+ * @brief Lets a figure's held note go and keeps its pitch as ringing (m_figGone) until it is 22 dB down.
+ * @param[in,out] h    the held note; free afterwards
+ * @param[in]     off  lets a note go
+ */
+void Engine::letFigureGo( FigureHeld &h, const std::function<void( int )> &off )
+{
+    if ( h.m_note < 0 ) return;
+    off( h.m_note );
+    FigureGone *g = nullptr;   // a free place, else the one nearest its end
+    for ( FigureGone &o : m_figGone )
+        if ( g == nullptr || ( g->m_note >= 0 && ( o.m_note < 0 || o.m_left < g->m_left ) ) ) g = &o;
+    g->m_note = h.m_note;
+    g->m_left = FigureRingShare * std::max( m_cur[ParamIdE::FIGURE_RELEASE], 0.05f );
+    h.m_note = -1;
 }
 
 /**
@@ -1165,6 +1293,7 @@ void Engine::clearFigures()
 {
     for ( Figure &f : m_figs ) f = Figure{};
     for ( FigureHeld &h : m_figHeld ) h = FigureHeld{};
+    for ( FigureGone &g : m_figGone ) g = FigureGone{};
     for ( Voice &v : m_figVoices ) v = Voice{};
     m_figActive = 0;
     m_figMatch = 1.0f;

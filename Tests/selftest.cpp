@@ -1501,6 +1501,73 @@ void testArrival()
 }
 
 /**
+ * @brief The figures' notes arrive and are no restrikes (Empyrean d9c2fc3 and f3cea79, tests 123 and 124).
+ *
+ * Without the card: four figures on short loops, once struck (0.5 s pace under a 0.6 s attack) and once sung (2.5 s
+ * under 3.5 s), in JI 7-limit (keys snap), half an hour each. No figure note begins on a pitch a figure still sounds --
+ * held, or let go less than 22/60 of Figure Release before (22 dB down) -- and none is held for less than twice its
+ * attack.
+ */
+void testFigureNotes()
+{
+    int notes = 0, restrikes = 0, shortNotes = 0, moved = 0, left = 0;
+    for ( const float attack : { 0.6f, 3.5f } )
+    {
+        const float pace = attack < 1.0f ? 0.5f : 2.5f, release = attack < 1.0f ? 3.0f : 8.0f;
+        auto        e = std::make_unique<Engine>();
+        e->setParam( ParamIdE::AUTO, 1.0f );
+        e->setParam( ParamIdE::AUTO_RATE, 10.0f );
+        e->setParam( ParamIdE::BRAIN2_ON, 1.0f );
+        e->setParam( ParamIdE::BRAIN2_INTERVAL, 7.0f );
+        e->setParam( ParamIdE::FIGURES, 4.0f );
+        e->setParam( ParamIdE::FIGURE_EVERY, 6.0f );
+        e->setParam( ParamIdE::FIGURE_NOTES, 6.0f );
+        e->setParam( ParamIdE::FIGURE_PACE, pace );
+        e->setParam( ParamIdE::FIGURE_CHANGE, 0.5f );
+        e->setParam( ParamIdE::FIGURE_ATTACK, attack );
+        e->setParam( ParamIdE::FIGURE_RELEASE, release );
+        e->seedConductors( 1231 );
+        e->requestFill();
+        const double                    dt = 128.0 / 48000.0;
+        std::multimap<int, double>      held;   // note -> when it began
+        std::vector<std::pair<double, double>> ringing;   // (until, Hz)
+        e->auditConductor( 1800.0, dt,
+                           [&]( double t, int which, const BrainEvent &ev )
+                           {
+                               if ( which != 3 ) return;
+                               const double hz = e->frequencyOf( ev.m_note );
+                               auto         same = [&]( double other )
+                               { return std::fabs( 1200.0 * std::log2( hz / other ) ) < 25.0; };
+                               if ( ev.m_type == BrainEvent::TypeE::NOTE_ON )
+                               {
+                                   ++notes;
+                                   bool again = false;
+                                   for ( const auto &h : held ) again = again || same( e->frequencyOf( h.first ) );
+                                   for ( const auto &r : ringing ) again = again || ( r.first > t + dt && same( r.second ) );
+                                   if ( again ) ++restrikes;
+                                   held.emplace( ev.m_note, t );
+                               }
+                               else if ( auto it = held.find( ev.m_note ); it != held.end() )
+                               {
+                                   if ( t - it->second < 2.0 * attack - dt ) ++shortNotes;
+                                   ringing.emplace_back( t + 22.0 / 60.0 * release, hz );
+                                   held.erase( it );
+                               }
+                           } );
+        int       l = 0;
+        const int m = e->figureMoved( l );
+        moved += m;
+        left += l;
+    }
+    std::printf( "  [probe] %d figure notes in an hour: %d on a pitch a figure still sounded, %d held under twice their "
+                 "attack; %d moved, %d left out\n",
+                 notes, restrikes, shortNotes, moved, left );
+    check( notes > 500 && restrikes == 0, "figures: no note on a pitch a figure still sounds (" +
+                                               std::to_string( restrikes ) + " of " + std::to_string( notes ) + ")" );
+    check( shortNotes == 0, "figures: every note held twice its attack (" + std::to_string( shortNotes ) + ")" );
+}
+
+/**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
  * @param[in] argv  the program and that part: only the tests whose name holds it run
@@ -1520,7 +1587,7 @@ int main( int argc, char **argv )
         { "Modulation", testModulation }, { "Floor", testFloor },     { "GroundHarmonics", testGroundHarmonics },
         { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Leveler", testLeveler },
         { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors },
-        { "Figures", testFigures },       { "Arrival", testArrival }
+        { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

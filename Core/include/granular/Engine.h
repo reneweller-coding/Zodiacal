@@ -77,6 +77,7 @@ constexpr int FigureStream = MaxVoices + 5 + BedVoices;             ///< the fig
 constexpr int Streams = MaxVoices + 5 + BedVoices + FigureVoices;   ///< streams the GPU remembers
 constexpr int MaxFigures = 4;                                       ///< figures at most (Phase 7.5, Empyrean's)
 constexpr int FigureNotes = 6;                                      ///< notes a figure has at most
+constexpr int FigureAvoid = FigureNotes + 2;   ///< pitches a figure's note may be told to avoid (Empyrean d9c2fc3)
 
 /** @brief How an engine is laid out; fixed between prepare() and release(). */
 struct EngineConfig
@@ -449,7 +450,12 @@ private:
     double centsApart( int a, int b ) const;
     bool rubs( int a, int b ) const;
     float figureFit( int note, const int *chord, int n ) const;
-    int drawFigureNote( int around, int avoid, bool chordTone, int centre, const int *chord, int n );
+    int drawFigureNote( int around, const int ( &avoid )[FigureAvoid], bool chordTone, int centre, const int *chord,
+                        int n );
+    double figurePace() const;
+    float figureHold( double pace ) const;
+    double figureRing( double pace ) const;
+    bool figureSounds( int note ) const;
     int figureCentre( int i ) const;
     void composeFigure( int i, const int *chord, int n );
     void stepFigures( double dt, const std::function<bool( int, float, int )> &on,
@@ -572,9 +578,18 @@ private:
     {
         int   m_note = -1;     ///< MIDI, -1 none
         float m_left = 0.0f;   ///< seconds until it is let go
+        float m_hold = 0.0f;   ///< seconds it is held for in all (figureHold)
+    };
+    /** @brief A figure's note let go (Empyrean d9c2fc3): its pitch is still heard until it has fallen 22 dB. */
+    struct FigureGone
+    {
+        int   m_note = -1;     ///< MIDI, -1 none
+        float m_left = 0.0f;   ///< seconds until it is 22 dB down (FigureRing of the Figure Release it was let go with)
     };
     std::array<Figure, MaxFigures>  m_figs;                 ///< the figures
     std::array<FigureHeld, 12>      m_figHeld;              ///< their notes held
+    std::array<FigureGone, 16>      m_figGone;              ///< their notes ringing out (figureSounds)
+    void letFigureGo( FigureHeld &h, const std::function<void( int )> &off );
     std::array<Voice, FigureVoices> m_figVoices;            ///< the voices that play them, near
     int                             m_figActive = 0;        ///< how many play (0: none composed)
     float                           m_figMatch = 1.0f;      ///< the chord's voices together (their power's root)
