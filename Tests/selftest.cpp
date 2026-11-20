@@ -1434,6 +1434,73 @@ void testFigures()
 }
 
 /**
+ * @brief The conductors' arrival repairs (plan F1b, Noctuary c93cf69; Engine::setArriveMask, 20.11.2026).
+ *
+ * Without the card (an engine never prepared, seeded with seedConductors): a long Attack under conductors that move
+ * fast -- Chords exchanging every few seconds, Free with its room full, Layers -- half an hour each. With the mask at
+ * 0 the notes are the ones an engine plays that was never told of a mask (every event the same); with all four
+ * repairs (15) fewer notes are let go before their attack has brought them in.
+ */
+void testArrival()
+{
+    struct Case
+    {
+        float m_mode, m_rate, m_notes, m_layers;
+    };
+    const Case cases[] = { { 1.0f, 3.0f, 4.0f, 0.0f }, { 0.0f, 3.0f, 3.0f, 0.0f }, { 0.0f, 5.0f, 5.0f, 0.9f } };
+    auto       play = [&]( const Case &c, int mask, std::uint64_t &hash )
+    {
+        auto e = std::make_unique<Engine>();
+        e->setParam( ParamIdE::AUTO, 1.0f );
+        e->setParam( ParamIdE::AUTO_MODE, c.m_mode );
+        e->setParam( ParamIdE::AUTO_RATE, c.m_rate );
+        e->setParam( ParamIdE::AUTO_NOTES, c.m_notes );
+        e->setParam( ParamIdE::BRAIN_LAYERS, c.m_layers );
+        e->setParam( ParamIdE::ATTACK, 6.0f );
+        e->setParam( ParamIdE::BRAIN2_ON, 1.0f );
+        e->setParam( ParamIdE::BRAIN2_RATE, 4.0f );
+        if ( mask >= 0 ) e->setArriveMask( mask );
+        e->seedConductors( 2011 );
+        e->requestFill();
+        std::map<std::pair<int, int>, double> on;
+        int                                   shortNotes = 0;
+        hash = 1469598103934665603ull;
+        e->auditConductor( 1800.0, 128.0 / 48000.0,
+                           [&]( double t, int which, const BrainEvent &ev )
+                           {
+                               const bool start = ev.m_type == BrainEvent::TypeE::NOTE_ON;
+                               hash = ( hash ^ static_cast<std::uint64_t>( std::llround( t * 48000.0 ) ) ) * 1099511628211ull;
+                               hash = ( hash ^ static_cast<std::uint64_t>( which * 256 + ev.m_note * 2 + start ) ) *
+                                      1099511628211ull;
+                               if ( which == 3 ) return;
+                               const auto key = std::make_pair( which, ev.m_note );
+                               if ( start )
+                                   on[key] = t;
+                               else if ( auto it = on.find( key ); it != on.end() )
+                               {
+                                   if ( t - it->second < 6.0 ) ++shortNotes;
+                                   on.erase( it );
+                               }
+                           } );
+        return shortNotes;
+    };
+    int before = 0, after = 0;
+    for ( const Case &c : cases )
+    {
+        std::uint64_t untold = 0, zero = 0, all = 0;
+        play( c, -1, untold );
+        before += play( c, 0, zero );
+        after += play( c, 15, all );
+        check( untold == zero, "arrival: with the mask at 0 every note is the one played without it" );
+    }
+    std::printf( "  [probe] notes let go before a 6 s attack, three settings, half an hour each: %d without the "
+                 "repairs, %d with all four\n",
+                 before, after );
+    check( before > 20 && after * 3 < before, "arrival: the repairs keep most notes until they have arrived (" +
+                                                  std::to_string( before ) + " -> " + std::to_string( after ) + ")" );
+}
+
+/**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
  * @param[in] argv  the program and that part: only the tests whose name holds it run
@@ -1453,7 +1520,7 @@ int main( int argc, char **argv )
         { "Modulation", testModulation }, { "Floor", testFloor },     { "GroundHarmonics", testGroundHarmonics },
         { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Leveler", testLeveler },
         { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors },
-        { "Figures", testFigures }
+        { "Figures", testFigures },       { "Arrival", testArrival }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

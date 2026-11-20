@@ -717,6 +717,12 @@ void Engine::readBrainParams()
     m_bp.m_seventh = m_cur[ParamIdE::BRAIN_SEVENTH];
     m_bp.m_scale = &m_scale;
     m_bp.m_scaleRootHz = scaleFrequency( m_scale, 60 + m_rootPc, 60 + m_rootPc, 440.0 );
+    // How long a voice takes to arrive, for the arrival repairs (plan F1b, 20.11.2026): a conductor's voice rises
+    // linearly over Attack as modulated (scheduleVoice) and its velocity does not change that, so Vel to Attack is 0.
+    // Both conductors' voices share it (the second's copy below). Nothing reads them while the mask is 0.
+    m_bp.m_arrive = m_arriveMask.load( std::memory_order_relaxed );
+    m_bp.m_attack = m_cur[ParamIdE::ATTACK];
+    m_bp.m_velAttack = 0.0f;
 
     m_brain2On = m_cur[ParamIdE::BRAIN2_ON] >= 0.5f;
     m_brain2Interval = static_cast<int>( std::lround( m_cur[ParamIdE::BRAIN2_INTERVAL] ) );

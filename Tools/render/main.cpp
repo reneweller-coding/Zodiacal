@@ -12,6 +12,7 @@
  *         name -> [loudest 3 s LUFS, centroid log2 Hz, moving, share under 141 Hz, under 56 Hz] (resumable)
  *     zodi_render --preset 0 --trace         the voices sounding, the level and the floor's levels every 3 s
  *     zodi_render --preset 0 --trace-every 0.5   the same every half second
+ *     zodi_render --preset 0 --arrive 0      the conductors' arrival repairs (Engine::setArriveMask; 0 none, 15 all four)
  *     zodi_render --list | --library
  * @author Rene Weller
  */
@@ -235,6 +236,7 @@ struct Options
     bool                                             m_ceiling = true;    ///< the limiter on (--no-ceiling)
     bool                                             m_trace = false;     ///< --trace: voices and level every 3 s
     double                                           m_traceEvery = 3.0;   ///< --trace-every s: its step
+    int                                              m_arrive = -1;   ///< --arrive: the arrival repairs, -1 the default
 };
 
 /**
@@ -259,6 +261,7 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
     std::string error;
     engine->setParams( values );
     engine->setModText( mod );
+    if ( o.m_arrive >= 0 ) engine->setArriveMask( o.m_arrive );
     if ( !o.m_notes.empty() ) engine->setParam( ParamIdE::AUTO, 0.0f );
     if ( !engine->prepare( cfg, &error ) )
     {
@@ -371,6 +374,8 @@ int main( int argc, char **argv )
         else if ( a == "--measure" ) o.m_measure = true;
         else if ( a == "--trace" )
             o.m_trace = true;
+        else if ( a == "--arrive" )
+            o.m_arrive = std::atoi( next().c_str() );
         else if ( a == "--trace-every" )
         {
             o.m_trace = true;
