@@ -84,11 +84,27 @@ if(GRANULAR_BUILD_TOOLS)
     target_link_options(zodi_render PRIVATE /STACK:8388608)
     family_bin(zodi_render)
 
+    # granular_brain_audit: the conductors and the figures without the card (Engine::auditConductor), for
+    # Tools/audit/music_audit.py (20.11.2026, after Empyrean's additiv_brain_audit).
+    add_executable(granular_brain_audit Tools/render/brain_audit.cpp)
+    target_compile_options(granular_brain_audit PRIVATE /W4 /permissive-)
+    target_link_libraries(granular_brain_audit PRIVATE GranularCore)
+    target_link_options(granular_brain_audit PRIVATE /STACK:8388608)
+    family_bin(granular_brain_audit)
+
     add_executable(granular_selftest Tests/selftest.cpp)
     target_compile_options(granular_selftest PRIVATE /W4 /permissive-)
     target_link_libraries(granular_selftest PRIVATE GranularCore)
     target_link_options(granular_selftest PRIVATE /STACK:8388608)
     add_test(NAME selftest COMMAND granular_selftest)
+
+    # The conductor is the family's (20.11.2026, plan A1): Core/include/granular/ClusterBrain.h is generated from
+    # Tools/family/ClusterBrain.h.in (home of record: Noctuary's repository) and never edited by hand.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME brain_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Tools/family/sync_brain.py"
+                 --check "${CMAKE_SOURCE_DIR}/Core/include/granular/ClusterBrain.h" --product granular)
+    endif()
 endif()
 
 # The plugin. JUCE from ThirdParty/JUCE, else from a sibling's checkout, else fetched (cmake/Family.cmake).

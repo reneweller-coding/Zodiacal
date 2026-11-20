@@ -26,9 +26,11 @@
  * of 12.09.2026 by section (R6.1, Anti 2, G3, table 2): those are the rules the conductor was made
  * to keep, and the measurements beside them are what it did before and after.
  *
- * @note Copied from Noctuary `Core/include/ambient/ClusterBrain.h` at d263f54 (12.10.2026); namespace granular, macros GRANULAR_.
- *       Brought up to Noctuary c2ca493 (19.11.2026): Root Every, the two conductors hear each other (listenTo), the
- *       veto against a semitone, major seventh or tritone to the other's notes, a conductor hears its own notes.
+ * @note One conductor for the family (20.11.2026, plan A1): Noctuary, Empyrean and Zodiacal each check in this file,
+ *       generated from the canonical `Tools/family/ClusterBrain.h.in` (home of record: Noctuary's repository) by
+ *       `python Tools/family/sync_brain.py --product granular --out <this file>`. Never edit a copy by hand: edit
+ *       the canonical file, run the sync in each repository, commit each; the ctest brain_in_sync fails on a copy
+ *       that differs from what the sync writes.
  * @author Rene Weller
  */
 #pragma once
@@ -414,6 +416,179 @@ inline double chordUtonality( const double *freqs, int n, double w5 = 1.0, doubl
     }
     return best;
 }
+
+/**
+ * @name One ear instead of many vetoes (plan B1, step 1, 20.11.2026)
+ *
+ * The conductor weighs an interval by harmonic entropy (intervalConsonance()), whose curve is flat below the fourth --
+ * a semitone 0.10, a whole tone 0.13, a major third 0.17 -- and four vetoes with thresholds of their own were added
+ * after the fact (againstOther, rubsOwn, stepRubs, the ban on a unison). The functions here are the first step towards
+ * one measure in their place: the tension of a note against a set of notes, made of three parts after Harrison and
+ * Pearce (Simultaneous consonance in music perception and composition, Psychological Review 127, 2020), whose
+ * composite model joins interference between partials, harmonicity and cultural familiarity:
+ *   - roughness: Hutchinson and Knopoff (1978) over the voice's own partial template, in the algebraic form of
+ *     Bigand, Parncutt and Lerdahl (1996) that Harrison and Pearce use (their best interference model, r = .77): the
+ *     critical bandwidth 1.72 f^0.65 at the mean frequency of a pair of partials, g(y) = ((y / 0.25) e^(1 - y / 0.25))^2
+ *     for y < 1.2 bandwidths and 0 beyond, summed as a_i a_j g over every pair and divided by the sum of a_i^2;
+ *     coinciding partials (within a cent) merge first, so a unison adds nothing. Register dependent by construction;
+ *   - harmonicity: chordHarmonicity() of the pair (Terhardt's virtual pitch, Parncutt's root support) at its plain
+ *     weights, as the share of an octave's; a unison counts as fully harmonic;
+ *   - harmonic entropy: intervalConsonance() as it is. Harrison and Pearce's third part is familiarity, measured on a
+ *     corpus of popular music, which this instrument has no corpus for; entropy is a model of how simple a ratio
+ *     sounds, of the harmonicity family, so it is weighted at half to count that question less than twice.
+ * The weights are not Harrison and Pearce's coefficients (-1.62 and +1.78 on their own scales, which these measures do
+ * not share): each part is divided by its standard deviation over the eleven intervals from a minor second to a major
+ * seventh at middle C, 12-TET, with the instrument's default template (twelve partials at h^-1.2), so that roughness
+ * and harmonicity speak with one voice as in the composite model, entropy with half of one, and the sum is divided by
+ * the 2.5 weights: the tension is in those standard deviations. Nothing in the instrument decides with them yet; the
+ * conductor reports them through ClusterBrain::M_Ear when a tool asks for it.
+ * @{ */
+/**
+ * @brief The three parts of a tension and the weighted sum, for one pair of tones (pairTension()) or the worst pair of a
+ *        set (noteTension()).
+ */
+struct TensionParts
+{
+    double m_rough = 0.0;    ///< Hutchinson-Knopoff roughness of the pair less the mean of each tone's own, >= 0
+    double m_disharm = 0.0;  ///< 1 - chordHarmonicity of the pair / that of an octave, 0 .. 1; 0 for a unison
+    double m_entropy = 0.0;  ///< 1 - intervalConsonance (harmonic entropy, folded into the octave), 0 .. 0.95
+    double m_total = 0.0;    ///< the weighted sum, in standard deviations of the middle-C intervals (see above)
+};
+
+/**
+ * @brief Hutchinson and Knopoff's roughness of a set of partials (1978), in Bigand, Parncutt and Lerdahl's form.
+ *
+ * Sum over every pair of partials of a_i a_j g(|f_i - f_j| / cbw), cbw = 1.72 ((f_i + f_j) / 2)^0.65 and
+ * g(y) = ((y / 0.25) e^(1 - y / 0.25))^2 below 1.2 bandwidths, 0 above, divided by the sum of a_i^2. A pair further
+ * apart than 1.2 bandwidths of its upper partial is skipped before the power is taken (the bandwidth at the mean is
+ * never wider). Pure arithmetic, no allocation.
+ * @param[in] f  frequencies, Hz, any order, positive
+ * @param[in] a  amplitudes, linear, same length
+ * @param[in] n  how many; at most 4 BrainSpectrum::Max are read
+ * @return the roughness, 0 for one partial or none; at most about 0.25 for two pure tones a quarter bandwidth apart
+ */
+inline double hkRoughness( const double *f, const double *a, int n )
+{
+    double den = 0.0;
+    for ( int i = 0; i < n; ++i ) den += a[i] * a[i];
+    if ( den <= 1.0e-24 ) return 0.0;
+    constexpr int Most = 4 * BrainSpectrum::Max;   // pairTension() hands in at most two templates
+    double        reach[Most];                     // 1.2 critical bandwidths at each partial
+    for ( int i = 0; i < n && i < Most; ++i ) reach[i] = 1.2 * 1.72 * std::pow( f[i], 0.65 );
+    double num = 0.0;
+    for ( int i = 0; i < n && i < Most; ++i )
+        for ( int j = i + 1; j < n && j < Most; ++j )
+        {
+            const double d = std::fabs( f[j] - f[i] );
+            if ( d >= ( reach[i] > reach[j] ? reach[i] : reach[j] ) ) continue;
+            const double y = d / ( 1.72 * std::pow( 0.5 * ( f[i] + f[j] ), 0.65 ) );
+            if ( y >= 1.2 ) continue;
+            const double t = y / 0.25, g = t * std::exp( 1.0 - t );
+            num += a[i] * a[j] * g * g;
+        }
+    return num / den;
+}
+
+/**
+ * @brief The tension of two tones that share a partial template: roughness, harmonicity and harmonic entropy, weighted
+ *        (see the group's description).
+ *
+ * Pure, no allocation: two fixed arrays of 2 BrainSpectrum::Max partials on the stack. An empty template (no voice
+ * parameters yet) is taken as a pure tone.
+ * @param[in]  fa     one tone, Hz, positive
+ * @param[in]  fb     the other, Hz, positive
+ * @param[in]  sp     the partial template both are sounded with
+ * @param[out] parts  receives the three parts and the sum when not null
+ * @return the tension, >= 0, in standard deviations of the middle-C intervals; 0 for a unison, symmetric in fa and fb
+ */
+inline double pairTension( double fa, double fb, const BrainSpectrum &sp, TensionParts *parts = nullptr )
+{
+    // Roughness: the pair with coinciding partials merged, less the mean of the two tones by themselves.
+    constexpr int M = BrainSpectrum::Max;
+    const int     n = sp.m_count > 0 ? ( sp.m_count < M ? sp.m_count : M ) : 1;
+    double        f[2 * M], a[2 * M];
+    for ( int i = 0; i < n; ++i )
+    {
+        f[i] = fa * ( sp.m_count > 0 ? sp.m_ratio[i] : 1.0 );
+        a[i] = sp.m_count > 0 ? sp.m_amp[i] : 1.0;
+    }
+    const double ownA = hkRoughness( f, a, n );
+    int          m = n;
+    double       fbOnly[M], abOnly[M];
+    for ( int j = 0; j < n; ++j )
+    {
+        const double fj = fb * ( sp.m_count > 0 ? sp.m_ratio[j] : 1.0 ), aj = sp.m_count > 0 ? sp.m_amp[j] : 1.0;
+        fbOnly[j] = fj;
+        abOnly[j] = aj;
+        int at = -1;
+        for ( int i = 0; i < n && at < 0; ++i )
+            if ( std::fabs( fj / f[i] - 1.0 ) < 5.78e-4 ) at = i;   // within a cent: one partial, the amplitudes add
+        if ( at >= 0 )
+            a[at] += aj;
+        else
+        {
+            f[m] = fj;
+            a[m] = aj;
+            ++m;
+        }
+    }
+    const double ownB = hkRoughness( fbOnly, abOnly, n );
+    double       rough = hkRoughness( f, a, m ) - 0.5 * ( ownA + ownB );
+    if ( rough < 0.0 ) rough = 0.0;
+    // Harmonicity of the pair, as a share of an octave's (chordHarmonicity of 1:2 is 0.8155); a unison is the most
+    // harmonic pair there is, which the chord measure's rule against two tones on one harmonic would score as none.
+    const double cents = std::fabs( 1200.0 * std::log2( fb / fa ) );
+    double       disharm = 0.0;
+    if ( cents >= 25.0 )
+    {
+        const double pair[2] = { fa, fb };
+        disharm = 1.0 - chordHarmonicity( pair, 2 ) / 0.81546487678573;
+        if ( disharm < 0.0 ) disharm = 0.0;
+    }
+    const double entropy = 1.0 - intervalConsonance( fb > fa ? fb / fa : fa / fb );   // the interval, not its inversion
+    // Each part in standard deviations of the eleven intervals m2 .. M7 at middle C, 12-TET, default template:
+    // roughness 0.1346, disharmony 0.1112, entropy 0.0526 (ambient_brain_audit --ear-calibrate prints them).
+    const double total = ( rough / 0.1346 + disharm / 0.1112 + 0.5 * entropy / 0.0526 ) / 2.5;
+    if ( parts != nullptr )
+    {
+        parts->m_rough = rough;
+        parts->m_disharm = disharm;
+        parts->m_entropy = entropy;
+        parts->m_total = total;
+    }
+    return total;
+}
+
+/**
+ * @brief The tension of one note against a set of sounding notes: the worst pair.
+ *
+ * The worst pair rather than the sum, so that one threshold means the same with two voices sounding and with ten --
+ * the four vetoes it is to replace each strike a candidate for one pair. Pure, no allocation.
+ * @param[in]  fc     the note, Hz, positive
+ * @param[in]  set    the sounding notes, Hz; non-positive entries are skipped
+ * @param[in]  n      how many; 0 gives 0
+ * @param[in]  sp     the partial template
+ * @param[out] worst  receives the parts of the worst pair when not null (all 0 for an empty set)
+ * @return the largest pairTension() of fc with a member of the set, 0 for an empty set
+ */
+inline double noteTension( double fc, const double *set, int n, const BrainSpectrum &sp, TensionParts *worst = nullptr )
+{
+    double best = 0.0;
+    if ( worst != nullptr ) *worst = TensionParts{};
+    for ( int k = 0; k < n; ++k )
+    {
+        if ( !( set[k] > 0.0 ) ) continue;
+        TensionParts tp;
+        const double t = pairTension( fc, set[k], sp, &tp );
+        if ( t > best )
+        {
+            best = t;
+            if ( worst != nullptr ) *worst = tp;
+        }
+    }
+    return best;
+}
+/** @} */
 
 /**
  * @name The tonal hierarchy: how stable each degree of a key feels.
@@ -952,6 +1127,53 @@ struct BrainParams
     const float *m_light =
         nullptr;   ///< Follow Light (Empyrean): per MIDI note a factor on the candidate, from where the landscape is bright (1 leaves it alone); null: none
     /**
+     * @name Arrival: no note ends before its attack has brought it in (20.11.2026, plan F1b)
+     *
+     * Rene: the conductor strikes notes that make no sense under long attack times. Measured over the library (F1):
+     * 13591 of 786882 notes ended before their attack was over -- a tone that swells and is gone before it is there.
+     * Four paths made almost all of them: Chords' exchange took a young voice (Smooth looks at travel, not at age),
+     * Free's retirement when the room is full did the same, the pivot tone of a changeover was let go with the old
+     * root's voices at the window's end, and Layers cut the holds of the upper roles below the attack. Each repair is
+     * one bit of m_arrive, and every bit is off by default: a library rendered before them renders as it did, down to
+     * the random stream. The engine fills m_attack and m_velAttack from the voice's own envelope knobs, so the
+     * conductor knows how long each of its voices takes to arrive (attackFor()).
+     * @{ */
+    static constexpr int ArrivePivot = 1;    ///< Free: the pivot tone is not let go with the old root's voices
+    static constexpr int ArriveLayers = 2;   ///< Free: Layers never shortens a hold below the voice's attack
+    static constexpr int ArriveChords = 4;   ///< Chords: no exchange of a voice that has not arrived; the decision waits
+    static constexpr int ArriveFree = 8;     ///< Free, room full: no voice that has not arrived is retired; it waits
+    static constexpr int ArriveAll = 15;     ///< the four repairs together
+    static constexpr int ArriveChordsOldest =
+        16;   ///< with ArriveChords: when no voice has arrived the oldest goes instead of the decision waiting
+    static constexpr int ArriveChordsChangeover =
+        32;   ///< Chords, measurement only (not in ArriveAll): the old root's voices are asked to go at a changeover's end
+    static constexpr int ArriveChangeoverYoung =
+        64;   ///< Free, measurement only (not in ArriveAll): a changeover's end lets no voice go that has not arrived
+    int   m_arrive = 0;        ///< which arrival repairs are on, a sum of the Arrive bits; 0 is the conductor as it was
+    float m_attack = 0.0f;     ///< the voice's written attack in seconds (Attack, as modulated); 0: unknown, nothing waits
+    float m_velAttack = 0.0f;  ///< the voice's Vel to Attack, -1 .. 1: how its velocity scales that attack per note
+    /**
+     * @brief How long a voice started at this velocity takes to reach its level: the written attack times the factor
+     *        Vel to Attack makes of it, as Voice::noteOn computes it (the envelope reaches 1 after that time).
+     * @param[in] vel  the velocity the conductor starts the note with, 0 .. 1
+     * @return seconds; 0 when the attack is unknown
+     */
+    double attackFor( float vel ) const
+    {
+        if ( m_attack <= 0.0f ) return 0.0;
+        const float mul = m_velAttack != 0.0f
+                              ? std::pow( 4.0f, m_velAttack * ( 0.5f - clampv( vel, 0.0f, 1.0f ) ) * 2.0f )
+                              : 1.0f;
+        return static_cast<double>( m_attack * mul );
+    }
+    /**
+     * @brief Whether an arrival repair is on and can act: its bit is set and the attack is known.
+     * @param[in] bit  one of the Arrive bits
+     * @return true when the repair applies
+     */
+    bool arriving( int bit ) const { return ( m_arrive & bit ) != 0 && m_attack > 0.0f; }
+    /** @} */
+    /**
      * @brief The equivalent rectangular bandwidth of the auditory filter at f, in hertz
      * (Glasberg and Moore 1990): ERB = 24.7 (0.00437 f + 1).
      * @param[in] f  centre frequency, Hz
@@ -1050,6 +1272,9 @@ class ClusterBrain
 public:
     static constexpr int Slots =
         12;   ///< the most notes a cluster holds, and the length the arrays of soundingNotes() and adopt() must have
+    static constexpr int HeardMax =
+        32;   ///< the most notes hearAlso() adds to the other conductor's: another instrument's (the family jam's leader)
+    static constexpr int OtherMax = 2 * Slots + HeardMax;   ///< the other notes a conductor weighs: listenTo() + hearAlso()
 
     /**
      * @brief Puts the conductor back to silence with a fresh random stream and a root.
@@ -1071,12 +1296,16 @@ public:
         for ( int &r : m_recent ) r = -1;
         m_recentHead = 0;
         m_otherCount = 0;
+        m_heardCount = 0;
         for ( auto &s : m_slots )
         {
             s.m_note = -1;
             s.m_remaining = 0.0;
             s.m_startIn = 0.0;
+            s.m_age = 0.0;
+            s.m_arrival = 0.0;
         }
+        m_pivotTone = -1;
         for ( float &w : m_pcWeight ) w = 0.0f;
         m_root = rootNote;
         m_timer = 1.0;
@@ -1213,6 +1442,32 @@ public:
         return false;
     }
     /**
+     * @brief Whether this conductor already sounds a pitch: one of its voices within 25 cents of it, under whatever
+     *        key (20.11.2026).
+     *
+     * sounding() asks by key, and the draws added a test for a second key on the very same pitch (within one cent).
+     * In a scale whose keys snap the neighbouring key mostly plays a pitch 2 to 10 cents beside the degree, not on
+     * it, and both tests let it through: a second voice ten cents from one still held, the two beating -- the same
+     * note struck again (Gate Basin, JI Minor: 295.37 Hz beside 293.67; over the music audit's 200 presets 845 of
+     * 10982 onsets). Every voice counts that the conductor started and that sounds: the slots, a Blend note about to
+     * begin, a voice due or sounding out its Overlap, and in Chords mode the one being exchanged. An octave is another
+     * pitch, and stays allowed.
+     * @param[in] fc      the candidate, Hz
+     * @param[in] freqOf  frequency of a MIDI note in the engine's current scale
+     * @return true when a voice of this conductor stands within 25 cents of it
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    bool holdsPitch( double fc, FreqFnT &&freqOf ) const
+    {
+        auto same = [&]( int n ) { return n >= 0 && std::fabs( 1200.0 * std::log2( freqOf( n ) / fc ) ) < 25.0; };
+        for ( const auto &s : m_slots )
+            if ( same( s.m_note ) ) return true;
+        for ( const auto &l : m_leaving )
+            if ( same( l.m_note ) ) return true;
+        return same( m_extraHeard );
+    }
+    /**
      * @brief For the tests: how often the root moved, and how many of those changeovers were announced
      * by a tone belonging to both roots.
      *
@@ -1254,6 +1509,10 @@ public:
      * candidate now as the root does in Free mode, in both modes: its consonance with the candidate to the power the
      * conductor's Consonance asks, so one set for clusters still allows them. Called before update() every block;
      * nullptr (or a silent other) and the conductor draws exactly what it drew alone.
+     *
+     * Its voices sounding out an exchange's Overlap in Chords mode are heard too (20.11.2026): they had left its slots
+     * but not the air, and the other conductor took their very pitch (the pitch invariants of plan A4, over the
+     * thirteen tunings: 28 onsets on a pitch the other still sounded, all of them on such a voice).
      * @param[in] other   the other conductor, or nullptr
      * @param[in] freqOf  frequency of a MIDI note in the engine's current scale
      * @tparam FreqFnT  callable `double(int note)`
@@ -1262,10 +1521,128 @@ public:
     void listenTo( const ClusterBrain *other, FreqFnT &&freqOf )
     {
         m_otherCount = 0;
+        m_heardCount = 0;
         if ( !other ) return;
         for ( const auto &s : other->m_slots )
-            if ( s.m_note >= 0 && m_otherCount < Slots )   // one chosen and about to begin counts: it will sound
+            if ( s.m_note >= 0 && m_otherCount < 2 * Slots )   // one chosen and about to begin counts: it will sound
                 m_otherHz[m_otherCount++] = freqOf( s.m_note );
+        for ( const auto &l : other->m_leaving )
+            if ( l.m_note >= 0 && m_otherCount < 2 * Slots ) m_otherHz[m_otherCount++] = freqOf( l.m_note );
+    }
+
+    /**
+     * @brief Notes another instrument sounds, weighed as the other conductor's are: added to what listenTo() set, until
+     *        its next call (plan E3, 20.11.2026).
+     *
+     * The family jam kept a follower's root on the leader's pitch class and nothing else: the follower chose its notes
+     * against its own root and voices, and a semitone to the leader's chord was as likely as a third. A follower that
+     * hears the leader (the jam's "Hear leader", off by default) hands the leader's sounding notes here after
+     * listenTo() and before update(): from then on they count in the weights, in againstOther()'s vetoes and in the
+     * ear's log exactly as the second conductor's notes do. Without a call, or with @p n 0, the conductor draws what
+     * it drew before.
+     *
+     * And the conductor yields to them (yieldToHeard()): the second conductor of the same instrument never moves into
+     * this one's notes, because each hears the other; the leader does not hear the follower, and it did. Measured
+     * offline over thirteen pairs (plan E3), hearing alone left the follower's own choices clean -- none of the
+     * remaining semitones was struck by the follower -- and a quarter to three quarters of the time still rubbing,
+     * every second of it a leader's new note against a note the follower held on.
+     * @param[in] hz  the notes, Hz (a value that is not a positive finite number is skipped)
+     * @param[in] n   how many; at most HeardMax are taken
+     */
+    void hearAlso( const double *hz, int n )
+    {
+        if ( hz == nullptr ) return;
+        const int limit = std::min( OtherMax, m_otherCount + HeardMax );
+        for ( int k = 0; k < n && m_otherCount < limit; ++k )
+            if ( hz[k] > 0.0 && std::isfinite( hz[k] ) )
+            {
+                m_otherHz[m_otherCount++] = hz[k];
+                ++m_heardCount;
+            }
+    }
+
+    /**
+     * @brief A note this conductor holds that another instrument's note (hearAlso()) now stands against is let go:
+     *        the same pitch, or for a conductor whose Consonance is at least a half a semitone, major seventh or
+     *        tritone within two octaves -- what againstOther() keeps it from choosing (plan E3, 20.11.2026).
+     *
+     * In Free mode the note falls due at once and the next decision is brought forward to half a second, so its
+     * replacement -- chosen against the leader's notes -- comes now and not at the clock's own pace; the note goes at
+     * once, without the Overlap and the Release Gap (each kept the rub standing for seconds after every move of the
+     * leader: 1.9 % of an hour in the worst pair), and even as the last voice (the leader sounds: the room is not
+     * empty; held as the last voice waiting for its replacement, Pearl Interval stood a minor ninth against
+     * Empyrean's leader for the last half hour of the measurement). In Chords mode it leaves its slot for the voices
+     * sounding out, let go at the next tick without the Release Gap, and the slot is filled again as the chord always
+     * is. A note chosen but not yet begun is left to begin. Called by update(); nothing happens without notes from
+     * hearAlso(), so a conductor that hears no other instrument plays exactly as before.
+     * @param[in] p       the knobs
+     * @param[in] freqOf  frequency of a MIDI note in the engine's current scale
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    void yieldToHeard( const BrainParams &p, FreqFnT &&freqOf )
+    {
+        if ( m_heardCount <= 0 ) return;
+        const int from = m_otherCount - m_heardCount;
+        auto      against = [&]( double fc )
+        {
+            for ( int k = from; k < m_otherCount; ++k )
+            {
+                const double d = std::fabs( 1200.0 * std::log2( fc / m_otherHz[k] ) );
+                if ( d < 25.0 ) return true;
+                if ( p.m_consonance < 0.5f || d >= 2400.0 ) continue;
+                double c = std::fmod( d, 1200.0 );
+                c = std::min( c, 1200.0 - c );
+                if ( ( c > 25.0 && c < 150.0 ) || ( c > 550.0 && c < 650.0 ) ) return true;
+            }
+            return false;
+        };
+        for ( Slot &s : m_slots )
+        {
+            if ( s.m_note < 0 || s.m_startIn > 0.0 || !against( freqOf( s.m_note ) ) ) continue;
+            if ( p.m_mode == BrainModeE::CHORDS )
+            {
+                Leaving *free = nullptr;
+                for ( auto &x : m_leaving )
+                    if ( x.m_note < 0 && free == nullptr ) free = &x;
+                if ( free == nullptr ) continue;   // every place holds a voice sounding out: next time
+                Leaving &l = *free;
+                l.m_note = s.m_note;
+                l.m_in = 0.0;
+                l.m_why = HeardWhy;
+                l.m_age = s.m_remaining;
+                s.m_note = -1;
+                s.m_remaining = 0.0;
+            }
+            else if ( s.m_why != HeardWhy )
+            {
+                s.m_remaining = std::min( s.m_remaining, 0.0 );
+                s.m_why = HeardWhy;
+                m_timer = std::min( m_timer, 0.5 );
+            }
+        }
+    }
+    static constexpr const char *HeardWhy = "heard";   ///< Slot::m_why of a note let go for yieldToHeard()
+
+    /**
+     * @brief What another conductor hears of this one: the notes listenTo() would take from it, in its order -- the
+     *        slots (one chosen and about to begin counts) and the voices sounding out an exchange's Overlap (plan E3,
+     *        20.11.2026). The family jam's leader sends these.
+     * @param[out] out     receives the notes, Hz
+     * @param[in]  cap     room in @p out
+     * @param[in]  freqOf  the pitch a key sounds at as one of this conductor's notes
+     * @return how many were written
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    int soundingHz( double *out, int cap, FreqFnT &&freqOf ) const
+    {
+        int n = 0;
+        for ( const auto &s : m_slots )
+            if ( s.m_note >= 0 && n < cap && n < 2 * Slots ) out[n++] = freqOf( s.m_note );
+        for ( const auto &l : m_leaving )
+            if ( l.m_note >= 0 && n < cap && n < 2 * Slots ) out[n++] = freqOf( l.m_note );
+        return n;
     }
 
     /**
@@ -1321,9 +1698,41 @@ public:
     template <class FreqFnT>
     bool stepRubs( int arriving, int leaving, const BrainParams &p, FreqFnT &&freqOf ) const
     {
-        if ( p.m_consonance < 0.3f || arriving < 0 || leaving < 0 ) return false;
+        if ( arriving < 0 || leaving < 0 ) return false;
+        if ( p.m_consonance < 0.3f )
+        {
+            if ( M_EarStep ) earStep( arriving, leaving, false, p, freqOf );   // B1 log
+            return false;
+        }
         const double d = std::fabs( 1200.0 * std::log2( freqOf( arriving ) / freqOf( leaving ) ) );
-        return ( d > 25.0 && d < 150.0 ) || ( d > 1225.0 && d < 1350.0 );
+        const bool   rubs = ( d > 25.0 && d < 150.0 ) || ( d > 1225.0 && d < 1350.0 );
+        if ( M_EarStep ) earStep( arriving, leaving, rubs, p, freqOf );   // B1 log
+        return rubs;
+    }
+
+    /**
+     * @brief Whether a pitch is resting after its release (Retrigger): the key's own rest, and that of every key the
+     *        tuning plays as the same pitch (20.11.2026).
+     *
+     * The rest was kept per key. In a just scale whose keys snap -- JI Pentatonic plays 66, 67 and 68 all as 392 Hz --
+     * a neighbour of the key just let go is the same note, and it was free at once: H-Beta Bell let 66 go and struck 68
+     * seven seconds later, the same 392 Hz under a bell's attack again. Within six keys either way, within 25 cents.
+     * @param[in] c       the candidate, MIDI
+     * @param[in] p       the knobs
+     * @param[in] freqOf  frequency of a MIDI note in the engine's current scale
+     * @return true when it is to rest still
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    bool resting( int c, const BrainParams &p, FreqFnT &&freqOf ) const
+    {
+        if ( p.m_retrigger <= 0.0f || c < 0 || c > 127 ) return false;
+        const double rest = static_cast<double>( p.m_retrigger ), fc = freqOf( c );
+        for ( int k = std::max( 0, c - 6 ); k <= std::min( 127, c + 6 ); ++k )
+            if ( m_now - m_pitchOffAt[static_cast<size_t>( k )] < rest &&
+                 ( k == c || std::fabs( 1200.0 * std::log2( freqOf( k ) / fc ) ) < 25.0 ) )
+                return true;
+        return false;
     }
 
     /**
@@ -1337,12 +1746,20 @@ public:
      * for twenty minutes. A veto here, in the draw of Free mode, in chooseNote() and against the deja vu ring; when it
      * empties the field Chords mode widens its allowance as it always did, and Free mode waits for its next decision.
      * A conductor set for clusters (Consonance under a half) keeps the weight only.
+     *
+     * And at any Consonance, not the pitch the other sounds now (20.11.2026, within 25 cents; an octave stays): the
+     * other plays its own voices, so the same pitch taken by both is a second voice on one note, its attack swelling
+     * over the first -- the note struck again, which says nothing under a pad's attack. Hearing each other had made it
+     * likelier, a unison being the most consonant choice there is: over 300 presets of Noctuary's library 3.8 % of the
+     * conductors' onsets doubled the other; on one root, a third.
      * @param[in] fc  the candidate, Hz
      * @param[in] p   the knobs
      * @return true when it is out
      */
     bool againstOther( double fc, const BrainParams &p ) const
     {
+        for ( int k = 0; k < m_otherCount; ++k )
+            if ( std::fabs( 1200.0 * std::log2( fc / m_otherHz[k] ) ) < 25.0 ) return true;   // the other's pitch
         if ( m_otherCount == 0 || p.m_consonance < 0.5f ) return false;
         for ( int k = 0; k < m_otherCount; ++k )
         {
@@ -1410,12 +1827,20 @@ public:
     {
         for ( auto &s : m_slots )
         {
-            if ( s.m_note >= 0 ) emit( BrainEvent{ BrainEvent::TypeE::NOTE_OFF, s.m_note, 0.0f } );
+            if ( s.m_note >= 0 )
+            {
+                traceOff( s.m_note, "off", -1.0 );
+                emit( BrainEvent{ BrainEvent::TypeE::NOTE_OFF, s.m_note, 0.0f } );
+            }
             s = Slot{};
         }
         for ( auto &l : m_leaving )
         {
-            if ( l.m_note >= 0 ) emit( BrainEvent{ BrainEvent::TypeE::NOTE_OFF, l.m_note, 0.0f } );
+            if ( l.m_note >= 0 )
+            {
+                traceOff( l.m_note, "off", -1.0 );
+                emit( BrainEvent{ BrainEvent::TypeE::NOTE_OFF, l.m_note, 0.0f } );
+            }
             l = Leaving{};
         }
         for ( int i = 0; i < count && i < Slots; ++i )
@@ -1550,6 +1975,7 @@ public:
                 for ( auto &s : m_slots )
                     if ( s.m_note >= 0 )
                     {
+                        traceOff( s.m_note, "off", -1.0 );
                         emit( BrainEvent{ BrainEvent::TypeE::NOTE_OFF, s.m_note, 0.0f } );
                         s.m_note = -1;
                     }
@@ -1577,10 +2003,14 @@ public:
             int n = 0;
             for ( auto &s : m_slots )
                 if ( s.m_note >= 0 )
-                    s.m_remaining =
-                        std::min( s.m_remaining, 0.5 + 1.5 * static_cast<double>( m_rng.uniform() ) + 0.7 * n++ );
+                {
+                    const double rest = 0.5 + 1.5 * static_cast<double>( m_rng.uniform() ) + 0.7 * n++;
+                    if ( rest < s.m_remaining ) s.m_why = "silence";
+                    s.m_remaining = std::min( s.m_remaining, rest );
+                }
         }
         if ( anchorNote >= 0 ) m_root = anchorNote;
+        yieldToHeard( p, freqOf );   // the family jam's leader, when heard (plan E3): nothing without hearAlso()
 
         // Density glides (Anti 9). A change of density -- by hand, by a macro, by the Arc -- is
         // carried out one voice at a time over Density Slew minutes instead of at once: five voices
@@ -1630,7 +2060,7 @@ public:
                     for ( int i = 0; i < span; ++i )
                     {
                         const int c = lo + ( ( from - lo + i ) % span );
-                        if ( c < 0 || c > 127 || sounding( c ) ) continue;
+                        if ( c < 0 || c > 127 || sounding( c ) || holdsPitch( freqOf( c ), freqOf ) ) continue;
                         const int  a = icOf( c, m_pivotOld, p, freqOf ), b = icOf( c, m_pivotTo, p, freqOf );
                         const bool fits =
                             tier == 0 ? ( perfectTo( a ) && perfectTo( b ) ) : ( consonantTo( a ) && consonantTo( b ) );
@@ -1647,11 +2077,13 @@ public:
                         }
                     }
                 }
+                if ( M_Ear ) earPivot( from, lo, hi, found, p, freqOf );   // B1 log
                 if ( found >= 0 )
                 {
                     ++m_pivotTones;
                     if ( p.m_memory > 0.0f ) rememberChord( chordKey( -1, freqOf ) );   // the set that ends here
                     startIn( found, p, emit );
+                    m_pivotTone = found;   // read by ArrivePivot alone
                     if ( p.m_memory > 0.0f ) rememberChord( chordKey( -1, freqOf ) );
                 }
             }
@@ -1663,11 +2095,61 @@ public:
             if ( m_pivotLeft <= 0.0 )
             {
                 m_pivotLeft = 0.0;
+                // In Free mode, on the old root's pitch class as the tuning plays it (20.11.2026): by key, a scale
+                // whose keys snap kept a neighbouring key on the old root's very pitch (JI Pentatonic plays 66, 67
+                // and 68 as one note), and a scale without an octave (Bohlen-Pierce, walked degree by degree) asked
+                // voices twelve keys away, on other pitches, to go instead. Chords mode is left as it was: there
+                // `remaining` counts age, and setting it to a second makes a voice the youngest rather than asking
+                // it to go -- a fault of its own, not of keys and pitches, noted for Rene (plan A4 port note).
                 if ( m_pivotOld >= 0 )
                     for ( auto &s : m_slots )
-                        if ( s.m_note >= 0 && ( ( s.m_note - m_pivotOld ) % 12 + 12 ) % 12 == 0 )
+                        if ( s.m_note >= 0 &&
+                             ( p.m_mode == BrainModeE::CHORDS
+                                   ? ( ( s.m_note - m_pivotOld ) % 12 + 12 ) % 12 == 0
+                                   : pitchClassEqual( freqOf( s.m_note ), freqOf( m_pivotOld ) ) ) )
+                        {
+                            // Arrival, pivot (20.11.2026, plan F1b): the pivot tone was chosen because it belongs to
+                            // both roots, and the search lets it be the old root's own pitch class -- so it was asked
+                            // to go with the old harmony it was there to join to the new one, a window plus a second
+                            // after it began (1432 of the library's 13591 notes that ended before their attack). It
+                            // keeps its hold. Nothing is drawn here, so the stream is untouched until its end moves.
+                            if ( s.m_note == m_pivotTone && p.m_mode != BrainModeE::CHORDS &&
+                                 ( p.m_arrive & BrainParams::ArrivePivot ) != 0 )
+                                continue;
+                            // Measurement only (not in ArriveAll): neither does a voice that has not arrived -- most
+                            // often one the draw struck on the old root inside the window, before the root moved.
+                            if ( p.m_mode != BrainModeE::CHORDS && p.arriving( BrainParams::ArriveChangeoverYoung ) &&
+                                 !arrived( s, p ) )
+                                continue;
+                            // Measurement only (not in ArriveAll): in Chords mode `remaining` is the voice's age, and
+                            // the line below makes the old root's voice the youngest instead of asking it to go (plan
+                            // A4 port note). This asks it to go within a second, as Free mode does.
+                            if ( p.m_mode == BrainModeE::CHORDS && s.m_note != m_pivotTone &&
+                                 ( p.m_arrive & BrainParams::ArriveChordsChangeover ) != 0 )
+                            {
+                                bool parked = false;
+                                for ( auto &l : m_leaving )
+                                    if ( l.m_note < 0 )
+                                    {
+                                        l.m_note = s.m_note;
+                                        l.m_in = 1.0;
+                                        l.m_why = "changeover";
+                                        l.m_age = s.m_remaining;
+                                        parked = true;
+                                        break;
+                                    }
+                                if ( parked )
+                                {
+                                    s.m_note = -1;
+                                    continue;
+                                }
+                            }
+                            if ( s.m_remaining > 1.0 && p.m_mode != BrainModeE::CHORDS )
+                                s.m_why = s.m_note == m_pivotTone ? "changeover_pivot" : "changeover";
                             s.m_remaining = std::min( s.m_remaining, 1.0 );
+                        }
                 m_pivotTo = m_pivotOld = -1;
+                m_pivotTone = -1;
             }
         }
 
@@ -1723,6 +2205,7 @@ public:
         {
             if ( s.m_note < 0 ) continue;
             s.m_remaining -= dt;
+            s.m_age += dt;
             if ( s.m_remaining > 0.0 ) continue;
             // Two guards on letting go. Overlap keeps a voice sounding until the one that replaces
             // it has been in the air for its seconds, so no change ever lands on an empty chord;
@@ -1733,18 +2216,22 @@ public:
             // silence in it and sixteen changes that landed on nothing.
             if ( p.m_overlap > 0.0f )
             {
-                if ( activeCount() <= 1 )
+                const bool heard = s.m_why == HeardWhy;   // yieldToHeard(): another instrument stands against it
+                if ( activeCount() <= 1 && !heard )
                 {
                     lastVoiceDue = true;
                     continue;
                 }
-                const double wait = stepRubs( m_lastNote, s.m_note, p, freqOf )
+                const double wait = heard ? 0.0
+                                    : stepRubs( m_lastNote, s.m_note, p, freqOf )
                                         ? std::min( static_cast<double>( p.m_overlap ), 2.0 )
                                         : static_cast<double>( p.m_overlap );
                 if ( m_sinceOn < wait ) continue;
             }
-            if ( p.m_releaseGap > 0.0f && m_sinceOff < static_cast<double>( p.m_releaseGap ) ) continue;
+            if ( p.m_releaseGap > 0.0f && m_sinceOff < static_cast<double>( p.m_releaseGap ) && s.m_why != HeardWhy )
+                continue;
             if ( p.m_memory > 0.0f ) rememberChord( chordKey( -1, freqOf ) );   // the constellation that ends here
+            traceOff( s.m_note, s.m_why, -1.0 );
             emit( BrainEvent{ BrainEvent::TypeE::NOTE_OFF, s.m_note, 0.0f } );
             if ( s.m_note >= 0 && s.m_note < 128 ) m_pitchOffAt[static_cast<size_t>( s.m_note )] = m_now;
             m_sinceOff = 0.0;
@@ -1832,7 +2319,15 @@ public:
             if ( p.m_overlap > 0.0f && activeCount() > density ) return;
             // Room is full: half of the time retire a note, else wait.
             if ( m_rng.uniform() >= 0.5f ) return;
-            int best = -1;
+            int         best = -1;
+            const char *why = "retire";   // for M_OffWhy only
+            // Arrival, Free (20.11.2026, plan F1b): neither way of choosing asked how long the voice had been
+            // sounding, and the one that would end soonest was often one Layers had just given a short hold -- 3699 of
+            // the library's notes went before their attack was over. With the bit on, only a voice that has arrived
+            // (or is due anyway) may be retired; when none has, the decision waits until the first one arrives. Only
+            // at the target: above it Density came down, and that shedding is left as it was.
+            const bool spare = p.arriving( BrainParams::ArriveFree ) && activeCount() == density;
+            auto       may = [&]( const Slot &s ) { return !spare || s.m_remaining <= 0.0 || arrived( s, p ); };
             // Which one leaves is half the question. By the clock alone -- the note that would end
             // soonest -- whatever the additions gained in harmonicity is given back one voice at a
             // time, and the chord never settles anywhere. With Harmonic up, the voice that goes is
@@ -1841,10 +2336,11 @@ public:
             // exactly as it always did, down to the random stream.
             if ( p.m_harmonic > 0.0f && m_rng.uniform() < p.m_harmonic )
             {
+                why = "retire_harmonic";
                 double bestH = -1.0;
                 for ( int i = 0; i < Slots; ++i )
                 {
-                    if ( m_slots[i].m_note < 0 ) continue;
+                    if ( m_slots[i].m_note < 0 || !may( m_slots[i] ) ) continue;
                     double rest[Slots];
                     int    m = 0;
                     for ( int j = 0; j < Slots; ++j )
@@ -1861,11 +2357,16 @@ public:
             {
                 double rem = 1e12;
                 for ( int i = 0; i < Slots; ++i )
-                    if ( m_slots[i].m_note >= 0 && m_slots[i].m_remaining < rem )
+                    if ( m_slots[i].m_note >= 0 && m_slots[i].m_remaining < rem && may( m_slots[i] ) )
                     {
                         rem = m_slots[i].m_remaining;
                         best = i;
                     }
+            }
+            if ( best < 0 && spare )
+            {
+                m_timer = std::min( m_timer, untilArrival( p ) );   // the decision waits for the first arrival
+                return;
             }
             if ( best < 0 ) return;
             if ( p.m_overlap > 0.0f && activeCount() == density )
@@ -1875,6 +2376,7 @@ public:
                 // through the expiry above, which is where that wait is kept. It used to be the
                 // other way round, note-off and note-on on one tick, so every change landed on a
                 // chord one voice thinner than the one the listener had been hearing.
+                if ( m_slots[best].m_remaining > -1.0e-9 ) m_slots[best].m_why = why;
                 m_slots[best].m_remaining = -1.0e-9;   // due, and already "on its way out" to chordKey()
             }
             else
@@ -1883,6 +2385,11 @@ public:
                 // clocks that guard note-offs apply to it: it waits its turn rather than slipping past.
                 if ( p.m_releaseGap > 0.0f && m_sinceOff < static_cast<double>( p.m_releaseGap ) ) return;
                 if ( p.m_memory > 0.0f ) rememberChord( chordKey( -1, freqOf ) );
+                if ( M_OffWhy )   // a voice already due goes for its own reason
+                    traceOff( m_slots[best].m_note,
+                              m_slots[best].m_remaining <= 0.0 ? m_slots[best].m_why
+                                                               : ( activeCount() > density ? "density" : why ),
+                              -1.0 );
                 emit( BrainEvent{ BrainEvent::TypeE::NOTE_OFF, m_slots[best].m_note, 0.0f } );
                 if ( m_slots[best].m_note >= 0 && m_slots[best].m_note < 128 )
                     m_pitchOffAt[static_cast<size_t>( m_slots[best].m_note )] = m_now;
@@ -1920,95 +2427,21 @@ public:
             if ( sounding( c ) ) continue;
             // A pitch that has only just been let go is not a new note, it is the same note again --
             // which is the one repetition this music notices. It rests for its seconds first.
-            if ( p.m_retrigger > 0.0f &&
-                 m_now - m_pitchOffAt[static_cast<size_t>( c )] < static_cast<double>( p.m_retrigger ) )
-                continue;
+            if ( resting( c, p, freqOf ) ) continue;
             const double fc = freqOf( c );
             if ( againstOther( fc, p ) ) continue;      // the other conductor's notes (listenTo())
             if ( rubsOwn( fc, p, freqOf ) ) continue;   // its own, a minor second or ninth
-            bool duplicate = false;                     // with snapped keys two keys can share one pitch
-            for ( auto &s : m_slots )
-                if ( s.m_note >= 0 && std::fabs( std::log2( freqOf( s.m_note ) / fc ) ) * 1200.0 < 1.0 )
-                    duplicate = true;
-            if ( duplicate ) continue;
-            const double cons = p.consonanceOf( fc, rootFreq );
-            float        w = static_cast<float>( std::pow( cons, p.m_consonance * 3.0f ) );
-            // the other conductor's notes, weighed as the root is (listenTo())
-            for ( int k = 0; k < m_otherCount; ++k )
-                w *= static_cast<float>( std::pow( p.consonanceOf( fc, m_otherHz[k] ), p.m_consonance * 3.0f ) );
-            w *= 0.6f + 0.4f * static_cast<float>( 1.0 - std::fabs( c - mid ) / half );
-            // Octave doubling is rare -- but the two rules disagree here, and the disagreement is
-            // real rather than a wrinkle to be smoothed over. "A doubling is not a new colour" is a
-            // matter of taste; harmonicity says an octave is the strongest relation two tones can
-            // have, harmonics one and two of the same series. Harmonic is what settles it: at zero
-            // the old taste rule stands untouched, and as it rises the veto softens to a
-            // preference.
-            {
-                float doubling = 0.15f + 0.6f * clampv( p.m_harmonic, 0.0f, 1.0f );
-                // Under Layers the taste rule yields to the rule book, whose table has the octave
-                // and the unison at 0.18, "always allowed, low as well"; the ceiling per octave
-                // and the spacing keep them in check. Without it the octave came out at 0.06.
-                doubling += ( 1.0f - doubling ) * clampv( p.m_layers, 0.0f, 1.0f );
-                for ( auto &s : m_slots )
-                    if ( s.m_note >= 0 && pitchClassEqual( freqOf( s.m_note ), fc ) ) w *= doubling;
-            }
-            if ( p.m_spacing != 0.0f )
-                for ( auto &s : m_slots )
-                    if ( s.m_note >= 0 ) w *= p.crowding( fc, freqOf( s.m_note ) );
-            // How far this note may stand from the one chosen before it. In Chords mode Smooth is
-            // the voice-leading distance of an exchange; in Free mode -- the mode nearly every
-            // preset uses -- it did nothing at all, although the same idea is what a line is made
-            // of: a voice that wanders steps far more often than it leaps. A weight rather than a
-            // rule, so a leap stays possible, and short-circuited at zero so a conductor that was
-            // never asked for it draws exactly what it always drew. At 0.5 a neighbour is about
-            // ten times as likely as a note an octave away.
-            if ( p.m_smooth > 0.0f && m_lastNote >= 0 )
-            {
-                const double steps = std::fabs( posOf( c, p, freqOf ) - posOf( m_lastNote, p, freqOf ) );
-                w *= static_cast<float>(
-                    std::pow( 1.0 / ( 1.0 + steps / 3.0 ), 3.0 * static_cast<double>( p.m_smooth ) ) );
-            }
-            // The register and interval rules -- roles, spacing, the third floor, the leading note,
-            // the interval colours, a swapped degree -- as one weight, shared with chooseNote().
-            w *= ruleWeight( c, low, high, rootSounding, p, freqOf );
-            if ( w <= 0.0f ) continue;   // a veto: the candidate is out, and weights[c] stays at nought
-            // Free mode weighs a candidate against the ROOT alone, which is a weaker test than
-            // the chord mode's: a note can sit well on the root and still pull the chord away
-            // from having one. Harmonic is where that is caught, and it belongs here at least as
-            // much as it belongs there -- this is the mode nearly every preset uses.
-            if ( p.m_harmonic > 0.0f )
-            {
-                double set[Slots + 1];
-                int    m = 0;
-                for ( const auto &s : m_slots )
-                    if ( s.m_note >= 0 && m < Slots ) set[m++] = freqOf( s.m_note );
-                set[m++] = fc;
-                if ( m >= 2 )
-                    w *= static_cast<float>( std::pow( std::max( harmonicityOf( set, m, p ), 1.0e-4 ),
-                                                       5.0 * static_cast<double>( p.m_harmonic ) ) );
-            }
-            if ( p.m_series > 0.0f ) w *= static_cast<float>( seriesWeight( fc, rootFreq, p ) );
-            if ( p.m_light != nullptr ) w *= p.m_light[c];   // Follow Light: where the landscape is bright
-            if ( p.m_key > 0.0f ) w *= static_cast<float>( keyWeightOf( fc, key, p.m_key, modalProfile() ) );
-            if ( p.m_even > 0.0f )
-            {
-                double set[Slots + 1];
-                int    m = 0;
-                for ( const auto &s : m_slots )
-                    if ( s.m_note >= 0 && m < Slots ) set[m++] = freqOf( s.m_note );
-                set[m++] = fc;
-                w *= static_cast<float>(
-                    std::pow( std::max( chordEvenness( set, m ), 1.0e-3 ), 5.0 * static_cast<double>( p.m_even ) ) );
-            }
-            if ( pitchClassEqual( fc, rootFreq ) ) w *= rootSounding ? 0.25f : 3.0f;   // keep a foundation
-            // Sharpening needs far more than flattening: the untouched draw is already within
-            // two per cent of the maximum entropy twelve interval classes allow (measured:
-            // 3.52 of 3.58 bits), so there is almost nowhere to go upwards and a long way down.
-            if ( lean != 0.0f ) w = std::pow( w, lean > 0.0f ? 1.0f / ( 1.0f + 2.0f * lean ) : 1.0f - 6.0f * lean );
+            if ( holdsPitch( fc, freqOf ) ) continue;   // its own pitch under another key, which snapped keys give
+            const float w = freeWeight( c, fc, rootFreq, rootSounding, mid, half, lean, key, low, high, p, freqOf );
+            if ( w < 0.0f ) continue;   // a veto: the candidate is out, and weights[c] stays at nought
             weights[c] = w;
             total += w;
         }
-        if ( total <= 0.0f ) return;
+        if ( total <= 0.0f )
+        {
+            if ( M_Ear ) earFree( -1, rootSounding, mid, half, lean, key, low, high, p, freqOf );   // B1 log
+            return;
+        }
         // The root wanders on Wander, and on Root Move, which until 12.09.2026 did nothing in this
         // mode: it was read only in Chords, and Free is what every preset in the library selects.
         // One draw from the stream, once a decision, and only once the field has proved to hold a
@@ -2071,6 +2504,7 @@ public:
             weights[chosen] = 0.0f;
             chosen = -1;
         }
+        if ( M_Ear ) earFree( chosen, rootSounding, mid, half, lean, key, low, high, p, freqOf );   // B1 log
         if ( chosen < 0 ) return;
         chosen = viaDejaVu( chosen, p, -1, low, high, freqOf );
         // Three constellations are stamped here, and the first of them is the one that was missing:
@@ -2092,8 +2526,13 @@ public:
             if ( s.m_note >= 0 ) continue;
             s.m_note = chosen;
             s.m_remaining = holdFor( chosen, low, high, p, isLowest( chosen ) );
+            s.m_why = m_holdWhy;
             const float vel = velocityFor( chosen, low, high, p );   // nearness, not loudness (Top Soft)
             s.m_vel = vel;
+            s.m_age = 0.0;
+            s.m_arrival = p.attackFor( vel );
+            s.m_remaining = keepArrival( s.m_remaining, vel, p );
+            s.m_why = m_holdWhy;
             m_sinceOn = 0.0;
             emit( BrainEvent{ BrainEvent::TypeE::NOTE_ON, chosen, vel } );
             kick( p );
@@ -2133,8 +2572,13 @@ public:
                     if ( s.m_note >= 0 ) continue;
                     s.m_note = next;
                     s.m_remaining = holdFor( next, low, high, p, isLowest( next ) );
+                    s.m_why = m_holdWhy;
                     s.m_startIn = 0.001 + m_rng.uniform() * window;
                     s.m_vel = velocityFor( next, low, high, p );
+                    s.m_age = 0.0;
+                    s.m_arrival = p.attackFor( s.m_vel );
+                    s.m_remaining = keepArrival( s.m_remaining, s.m_vel, p );
+                    s.m_why = m_holdWhy;
                     placed = true;
                     break;
                 }
@@ -2160,6 +2604,9 @@ private:
          *         once it sounds. */
         double m_startIn = 0.0;
         float  m_vel = 0.7f;   ///< the velocity it was, or will be, started with
+        const char *m_why = "hold";   ///< Free mode: what last set its end, for M_OffWhy only
+        double      m_age = 0.0;      ///< Free mode: seconds since the note was placed (Chords mode counts it in remaining)
+        double m_arrival = 0.0;   ///< seconds the voice's attack takes at its velocity (BrainParams::attackFor); 0: unknown
     };
 
     // ---------------------------------------------------------------- chords
@@ -2203,8 +2650,10 @@ private:
             if ( l.m_note < 0 ) continue;
             l.m_in -= dt;
             if ( l.m_in > 0.0 ) continue;
-            if ( p.m_releaseGap > 0.0f && m_sinceOff < static_cast<double>( p.m_releaseGap ) ) continue;
+            if ( p.m_releaseGap > 0.0f && m_sinceOff < static_cast<double>( p.m_releaseGap ) && l.m_why != HeardWhy )
+                continue;
             if ( p.m_memory > 0.0f ) rememberChord( chordKey( -1, freqOf ) );   // the constellation that ends here
+            traceOff( l.m_note, l.m_why, l.m_age );
             emit( BrainEvent{ BrainEvent::TypeE::NOTE_OFF, l.m_note, 0.0f } );
             if ( l.m_note < 128 ) m_pitchOffAt[static_cast<size_t>( l.m_note )] = m_now;
             m_sinceOff = 0.0;
@@ -2234,6 +2683,7 @@ private:
                 remember( add );
                 if ( p.m_memory > 0.0f ) rememberChord( chordKey( -1, freqOf ) );   // the set that ends here
                 startIn( add, p, emit );
+                cutRubbingOverlaps( add, p, freqOf );
                 if ( p.m_memory > 0.0f ) rememberChord( chordKey( -1, freqOf ) );
             }
             // As in Free mode: a Blend fills what is added to a chord already there; the entrance
@@ -2261,6 +2711,7 @@ private:
                         s.m_remaining = 0.0;
                         s.m_startIn = 0.001 + m_rng.uniform() * window;
                         s.m_vel = velocityFor( next, low, high, p );
+                        s.m_arrival = p.attackFor( s.m_vel );
                         placed = true;
                         break;
                     }
@@ -2312,18 +2763,49 @@ private:
                     {
                         l.m_note = leaving;
                         l.m_in = static_cast<double>( p.m_overlap );
+                        l.m_why = "shed";
+                        l.m_age = m_slots[oldest].m_remaining;
                         parked = true;
                         break;
                     }
             if ( !parked )
             {
                 if ( p.m_memory > 0.0f ) rememberChord( chordKey( -1, freqOf ) );
+                traceOff( leaving, "shed", m_slots[oldest].m_remaining );
                 emit( BrainEvent{ BrainEvent::TypeE::NOTE_OFF, leaving, 0.0f } );
                 if ( leaving >= 0 && leaving < 128 ) m_pitchOffAt[static_cast<size_t>( leaving )] = m_now;
                 m_sinceOff = 0.0;
             }
             m_slots[oldest].m_note = -1;
             return;
+        }
+        // Arrival, Chords (20.11.2026, plan F1b): Smooth tries every voice and keeps the exchange that travels least,
+        // whatever the voice's age, so a voice that came ten to twenty-five seconds ago went under an attack of fifty
+        // (5389 of the library's 13591 notes that ended before their attack, the Overlap cut beside a semitone
+        // included). With the bit on only a voice that has arrived may be exchanged -- without Smooth, the oldest of
+        // those. When none has, the decision waits for the first one (or, with ArriveChordsOldest, the oldest goes as
+        // it always did). Decided before the dice of the root, so a decision that waits draws nothing.
+        bool onlyArrived = false;
+        if ( p.arriving( BrainParams::ArriveChords ) )
+        {
+            int    first = -1;
+            double firstAge = -1.0;
+            for ( int i = 0; i < Slots; ++i )
+                if ( m_slots[i].m_note >= 0 && arrived( m_slots[i], p ) && m_slots[i].m_remaining > firstAge )
+                {
+                    firstAge = m_slots[i].m_remaining;
+                    first = i;
+                }
+            if ( first >= 0 )
+            {
+                oldest = first;   // the oldest of the voices that have arrived
+                onlyArrived = true;
+            }
+            else if ( ( p.m_arrive & BrainParams::ArriveChordsOldest ) == 0 )
+            {
+                m_timer = std::min( m_timer, untilArrival( p ) );
+                return;
+            }
         }
         // The root may travel with the chord, which is what turns a voicing change into a
         // progression; without it the harmony circles one centre for ever. The same chance as
@@ -2337,8 +2819,9 @@ private:
                 wanderRoot( low, high, freqOf, p );
         }
 
-        int moving = oldest, arriving = -1;
-        if ( p.m_smooth > 0.0f )
+        int        moving = oldest, arriving = -1;
+        const bool oldestGoes = p.arriving( BrainParams::ArriveChords ) && !onlyArrived;   // none arrived, Oldest
+        if ( p.m_smooth > 0.0f && !oldestGoes )
         {
             // Try them all and keep the exchange that moves the chord least for what it gains.
             // The distance a chord travels is the sum of what its voices move under the cheapest
@@ -2349,7 +2832,7 @@ private:
             double bestQ = -1.0;
             for ( int i = 0; i < Slots; ++i )
             {
-                if ( m_slots[i].m_note < 0 ) continue;
+                if ( m_slots[i].m_note < 0 || ( onlyArrived && !arrived( m_slots[i], p ) ) ) continue;
                 const int was = m_slots[i].m_note;
                 // Out of its slot so that it does not vote on its successor -- but still heard by
                 // the rules, since it sounds for the overlap beside whatever replaces it. Unheard,
@@ -2415,18 +2898,23 @@ private:
                 if ( l.m_note < 0 )
                 {
                     l.m_note = leaving;
-                    l.m_in = stepRubs( arriving, leaving, p, freqOf )
-                                 ? std::min( static_cast<double>( p.m_overlap ), 2.0 )
-                                 : static_cast<double>( p.m_overlap );
+                    const bool rubs = stepRubs( arriving, leaving, p, freqOf );
+                    l.m_in = rubs ? std::min( static_cast<double>( p.m_overlap ), 2.0 )
+                                  : static_cast<double>( p.m_overlap );
+                    l.m_why = rubs && p.m_overlap > 2.0f ? "steprub"
+                                                          : ( moving == oldest ? "exchange" : "exchange_smooth" );
+                    l.m_age = m_slots[moving].m_remaining;
                     parked = true;
                     break;
                 }
         if ( !parked )
         {
+            traceOff( leaving, moving == oldest ? "exchange" : "exchange_smooth", m_slots[moving].m_remaining );
             emit( BrainEvent{ BrainEvent::TypeE::NOTE_OFF, leaving, 0.0f } );
             if ( leaving >= 0 && leaving < 128 ) m_pitchOffAt[static_cast<size_t>( leaving )] = m_now;
             m_sinceOff = 0.0;
         }
+        cutRubbingOverlaps( arriving, p, freqOf );
         m_recent[m_recentHead] = leaving;   // it has had its turn
         m_recentHead = ( m_recentHead + 1 ) % Recent;
         m_slots[moving].m_note = arriving;
@@ -2440,7 +2928,9 @@ private:
             rememberChord( chordKey( -1, freqOf, true ) );
         }
         m_sinceOn = 0.0;
-        emit( BrainEvent{ BrainEvent::TypeE::NOTE_ON, arriving, velocityFor( arriving, low, high, p ) } );
+        const float vel = velocityFor( arriving, low, high, p );
+        m_slots[moving].m_arrival = p.attackFor( vel );   // its m_vel is left as it was: a crossfade adopts that
+        emit( BrainEvent{ BrainEvent::TypeE::NOTE_ON, arriving, vel } );
     }
 
     /**
@@ -2467,10 +2957,42 @@ private:
                 // here -- the pivot tone of a changeover -- is a voice like any other. At nought it
                 // expired at once and went ten seconds later: every changeover ended with a note-off.
                 s.m_remaining = p.m_mode == BrainModeE::CHORDS ? 0.0 : holdFor( note, lo, hi, p, isLowest( note ) );
+                s.m_why = m_holdWhy;
                 m_sinceOn = 0.0;
                 s.m_vel = velocityFor( note, lo, hi, p );
+                s.m_age = 0.0;
+                s.m_arrival = p.attackFor( s.m_vel );
+                if ( p.m_mode != BrainModeE::CHORDS )
+                {
+                    s.m_remaining = keepArrival( s.m_remaining, s.m_vel, p );
+                    s.m_why = m_holdWhy;
+                }
                 emit( BrainEvent{ BrainEvent::TypeE::NOTE_ON, note, s.m_vel } );
                 return;
+            }
+    }
+
+    /**
+     * @brief Chords mode: every voice still sounding out its Overlap that stands a minor second or ninth from a note
+     *        just begun goes within two seconds, as the voice that note replaced does (stepRubs(); 20.11.2026).
+     *
+     * Only the voice replaced was asked. An exchange inside another's Overlap could bring a note a semitone from the
+     * voice before that, still sounding out its thirty seconds: Free mode compares every voice due with the newest note
+     * and Chords mode did not. It came out once exchanges stopped landing on the pitch they replaced (a voice beside a
+     * successor a semitone away for 5.7 s, testConductorOwnVoices).
+     * @param[in] arriving  the note just begun, MIDI
+     * @param[in] p         the knobs
+     * @param[in] freqOf    frequency of a MIDI note in the engine's current scale
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    void cutRubbingOverlaps( int arriving, const BrainParams &p, FreqFnT &&freqOf )
+    {
+        for ( auto &l : m_leaving )
+            if ( l.m_note >= 0 && stepRubs( arriving, l.m_note, p, freqOf ) )
+            {
+                if ( l.m_in > 2.0 ) l.m_why = "cutrub";   // for M_OffWhy only
+                l.m_in = std::min( l.m_in, 2.0 );
             }
     }
 
@@ -2983,6 +3505,8 @@ private:
     {
         const float hmin = std::min( p.m_holdMin, p.m_holdMax ), hmax = std::max( p.m_holdMin, p.m_holdMax );
         double      hold = hmin + p.shaped( m_rng.uniform() ) * ( hmax - hmin );
+        m_holdWhy = "hold";   // for M_OffWhy only
+        m_holdDrawn = hold;   // for keepArrival(): the hold before Layers scaled it
         // The foundation lies while what stands on it moves: the lowest voice keeps its note for
         // Bass Hold times everyone else's, which at 6 is table 2's three to twenty minutes. The
         // other roles have their own times under Layers -- a second foundation voice four times
@@ -2994,8 +3518,251 @@ private:
             const double t = static_cast<double>( clampv( note, low, high ) - low ) / static_cast<double>( high - low );
             const double role = t < 0.15 ? 4.0 : ( t < 0.55 ? 1.0 : ( t < 0.85 ? 0.5 : 0.25 ) );
             hold *= 1.0 + static_cast<double>( p.m_layers ) * ( role - 1.0 );
+            if ( role < 1.0 ) m_holdWhy = "hold_layers";
         }
         return hold;
+    }
+
+    /**
+     * @brief Arrival, Layers (BrainParams::ArriveLayers): a hold Layers shortened for an upper role is kept at least as
+     *        long as the voice's attack -- but never longer than the hold drawn before Layers scaled it.
+     *
+     * Called where a Free-mode note is placed, once its velocity (and so its attack) is known, right after holdFor().
+     * Draws nothing: with the bit off, or where Layers lengthened or left the hold, it returns the hold unchanged. A hold
+     * it lengthens is labelled "hold" for M_OffWhy (the caller copies m_holdWhy after it).
+     * @param[in] hold  the hold holdFor() returned
+     * @param[in] vel   the velocity the note starts with
+     * @param[in] p     the knobs: Arrive, Attack, Vel to Attack
+     * @return the hold to use, seconds
+     */
+    double keepArrival( double hold, float vel, const BrainParams &p )
+    {
+        if ( !p.arriving( BrainParams::ArriveLayers ) || hold >= m_holdDrawn ) return hold;
+        const double kept = std::max( hold, std::min( m_holdDrawn, p.attackFor( vel ) ) );
+        if ( kept > hold ) m_holdWhy = "hold";   // for M_OffWhy only: what is left short is the draw's own doing
+        return kept;
+    }
+
+    /**
+     * @brief Whether a voice has arrived: it has sounded at least as long as its attack takes (Slot::m_arrival).
+     * @param[in] s  the slot, sounding
+     * @param[in] p  the knobs: the mode says where the slot keeps its age
+     * @return true once its attack is over, or when its attack is unknown
+     */
+    static bool arrived( const Slot &s, const BrainParams &p )
+    {
+        return ( p.m_mode == BrainModeE::CHORDS ? s.m_remaining : s.m_age ) >= s.m_arrival;
+    }
+
+    /**
+     * @brief Seconds until the first sounding voice that has not arrived will have: when a decision that waits for an
+     *        arrival can be made.
+     * @param[in] p  the knobs: the mode says where the slots keep their age
+     * @return seconds, at least a hundredth; a large number when nothing sounds
+     */
+    double untilArrival( const BrainParams &p ) const
+    {
+        double soonest = 1.0e9;
+        for ( const auto &s : m_slots )
+            if ( s.m_note >= 0 )
+                soonest = std::min( soonest, s.m_arrival - ( p.m_mode == BrainModeE::CHORDS ? s.m_remaining : s.m_age ) );
+        return std::max( soonest, 0.01 );
+    }
+
+    /**
+     * @brief Free mode's weight of a candidate that passed the vetoes: its consonance with the root and the other
+     *        conductor's notes, the register, doubling, Spacing, Smooth, the rules, Harmonic, Series, Follow Light, Key,
+     *        Even, the foundation and the homeostat's lean -- the draw of update(), moved here unchanged (plan B1) so that
+     *        the ear's log (M_Ear) can ask what a candidate a veto struck would have weighed.
+     *
+     * Pure: reads the slots and the knobs, draws nothing from the stream.
+     * @param[in] c             the candidate, MIDI
+     * @param[in] fc            its frequency, Hz
+     * @param[in] rootFreq      the root's frequency, Hz
+     * @param[in] rootSounding  a voice sounds the root's pitch class
+     * @param[in] mid           the middle of the register, MIDI
+     * @param[in] half          half its width, at least 1
+     * @param[in] lean          the homeostat's lean as of the last decision
+     * @param[in] key           the key found (Key), or none
+     * @param[in] low           bottom of the register, MIDI
+     * @param[in] high          top of the register, MIDI
+     * @param[in] p             the knobs
+     * @param[in] freqOf        frequency of a MIDI note in the engine's current scale
+     * @return the weight, >= 0; -1 when the register and interval rules veto the candidate
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    float freeWeight( int c, double fc, double rootFreq, bool rootSounding, double mid, double half, float lean,
+                      const KeyEstimate &key, int low, int high, const BrainParams &p, FreqFnT &&freqOf ) const
+    {
+        const double cons = p.consonanceOf( fc, rootFreq );
+        float        w = static_cast<float>( std::pow( cons, p.m_consonance * 3.0f ) );
+        // the other conductor's notes, weighed as the root is (listenTo())
+        for ( int k = 0; k < m_otherCount; ++k )
+            w *= static_cast<float>( std::pow( p.consonanceOf( fc, m_otherHz[k] ), p.m_consonance * 3.0f ) );
+        w *= 0.6f + 0.4f * static_cast<float>( 1.0 - std::fabs( c - mid ) / half );
+        // Octave doubling is rare -- but the two rules disagree here, and the disagreement is
+        // real rather than a wrinkle to be smoothed over. "A doubling is not a new colour" is a
+        // matter of taste; harmonicity says an octave is the strongest relation two tones can
+        // have, harmonics one and two of the same series. Harmonic is what settles it: at zero
+        // the old taste rule stands untouched, and as it rises the veto softens to a
+        // preference.
+        {
+            float doubling = 0.15f + 0.6f * clampv( p.m_harmonic, 0.0f, 1.0f );
+            // Under Layers the taste rule yields to the rule book, whose table has the octave
+            // and the unison at 0.18, "always allowed, low as well"; the ceiling per octave
+            // and the spacing keep them in check. Without it the octave came out at 0.06.
+            doubling += ( 1.0f - doubling ) * clampv( p.m_layers, 0.0f, 1.0f );
+            for ( auto &s : m_slots )
+                if ( s.m_note >= 0 && pitchClassEqual( freqOf( s.m_note ), fc ) ) w *= doubling;
+        }
+        if ( p.m_spacing != 0.0f )
+            for ( auto &s : m_slots )
+                if ( s.m_note >= 0 ) w *= p.crowding( fc, freqOf( s.m_note ) );
+        // How far this note may stand from the one chosen before it. In Chords mode Smooth is
+        // the voice-leading distance of an exchange; in Free mode -- the mode nearly every
+        // preset uses -- it did nothing at all, although the same idea is what a line is made
+        // of: a voice that wanders steps far more often than it leaps. A weight rather than a
+        // rule, so a leap stays possible, and short-circuited at zero so a conductor that was
+        // never asked for it draws exactly what it always drew. At 0.5 a neighbour is about
+        // ten times as likely as a note an octave away.
+        if ( p.m_smooth > 0.0f && m_lastNote >= 0 )
+        {
+            const double steps = std::fabs( posOf( c, p, freqOf ) - posOf( m_lastNote, p, freqOf ) );
+            w *= static_cast<float>(
+                std::pow( 1.0 / ( 1.0 + steps / 3.0 ), 3.0 * static_cast<double>( p.m_smooth ) ) );
+        }
+        // The register and interval rules -- roles, spacing, the third floor, the leading note,
+        // the interval colours, a swapped degree -- as one weight, shared with chooseNote().
+        w *= ruleWeight( c, low, high, rootSounding, p, freqOf );
+        if ( w <= 0.0f ) return -1.0f;   // a veto: the candidate is out, and weights[c] stays at nought
+        // Free mode weighs a candidate against the ROOT alone, which is a weaker test than
+        // the chord mode's: a note can sit well on the root and still pull the chord away
+        // from having one. Harmonic is where that is caught, and it belongs here at least as
+        // much as it belongs there -- this is the mode nearly every preset uses.
+        if ( p.m_harmonic > 0.0f )
+        {
+            double set[Slots + 1];
+            int    m = 0;
+            for ( const auto &s : m_slots )
+                if ( s.m_note >= 0 && m < Slots ) set[m++] = freqOf( s.m_note );
+            set[m++] = fc;
+            if ( m >= 2 )
+                w *= static_cast<float>( std::pow( std::max( harmonicityOf( set, m, p ), 1.0e-4 ),
+                                                   5.0 * static_cast<double>( p.m_harmonic ) ) );
+        }
+        if ( p.m_series > 0.0f ) w *= static_cast<float>( seriesWeight( fc, rootFreq, p ) );
+        if ( p.m_light != nullptr ) w *= p.m_light[c];   // Follow Light: where the landscape is bright
+        if ( p.m_key > 0.0f ) w *= static_cast<float>( keyWeightOf( fc, key, p.m_key, modalProfile() ) );
+        if ( p.m_even > 0.0f )
+        {
+            double set[Slots + 1];
+            int    m = 0;
+            for ( const auto &s : m_slots )
+                if ( s.m_note >= 0 && m < Slots ) set[m++] = freqOf( s.m_note );
+            set[m++] = fc;
+            w *= static_cast<float>(
+                std::pow( std::max( chordEvenness( set, m ), 1.0e-3 ), 5.0 * static_cast<double>( p.m_even ) ) );
+        }
+        if ( pitchClassEqual( fc, rootFreq ) ) w *= rootSounding ? 0.25f : 3.0f;   // keep a foundation
+        // Sharpening needs far more than flattening: the untouched draw is already within
+        // two per cent of the maximum entropy twelve interval classes allow (measured:
+        // 3.52 of 3.58 bits), so there is almost nowhere to go upwards and a long way down.
+        if ( lean != 0.0f ) w = std::pow( w, lean > 0.0f ? 1.0f / ( 1.0f + 2.0f * lean ) : 1.0f - 6.0f * lean );
+        return w;
+    }
+
+    /**
+     * @brief chooseNote()'s score of a candidate that passed the vetoes, before the little life of its noise: the mean
+     *        consonance with the root and the voices that stay, raised by Tension; the other conductor's notes; the
+     *        travel; the recent notes; Key, Even, Harmonic, Series, Follow Light; doublings, the root, the rules and the
+     *        lean -- moved here unchanged (plan B1) so that the ear's log (M_Ear) can score a candidate a veto struck.
+     *
+     * Pure: reads the slots and the knobs, draws nothing from the stream.
+     * @param[in] c         the candidate, MIDI
+     * @param[in] fc        its frequency, Hz
+     * @param[in] from      the note being replaced, or -1
+     * @param[in] rootFreq  the root's frequency, Hz
+     * @param[in] key       the key found (Key), or none
+     * @param[in] lead      the voice-leading allowance in semitones, at least 0.5
+     * @param[in] lean      the homeostat's lean
+     * @param[in] rule      ruleWeight() of the candidate, > 0
+     * @param[in] p         the knobs
+     * @param[in] freqOf    frequency of a MIDI note in the engine's current scale
+     * @return the score, >= 0; -1 when the candidate lies beyond the allowance
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    double chordScore( int c, double fc, int from, double rootFreq, const KeyEstimate &key, float lead, float lean,
+                       float rule, const BrainParams &p, FreqFnT &&freqOf ) const
+    {
+        // How it sits against the voices that stay, and against the root.
+        double fit = p.consonanceOf( fc, rootFreq );
+        int    n = 1;
+        for ( const auto &s : m_slots )
+            if ( s.m_note >= 0 )
+            {
+                fit += p.consonanceOf( fc, freqOf( s.m_note ) );
+                ++n;
+            }
+        fit /= n;
+        double score = std::pow( fit, 1.0 + 2.5 * ( 1.0 - clampv( p.m_chordTension, 0.0f, 1.0f ) ) );
+        // the other conductor's notes, weighed as Free mode weighs the root (listenTo()): each by itself, not in the
+        // mean, where a semitone to one of them counted half against a consonance to the root
+        for ( int k = 0; k < m_otherCount; ++k )
+            score *= std::pow( p.consonanceOf( fc, m_otherHz[k] ), static_cast<double>( p.m_consonance ) * 3.0 );
+        // Voice leading: the further this voice has to travel, the worse, and beyond the
+        // allowance it is not considered at all.
+        if ( from >= 0 )
+        {
+            // In semitones -- which a MIDI step is only when the keys snap to the scale (F6).
+            const double steps = std::fabs( posOf( c, p, freqOf ) - posOf( from, p, freqOf ) );
+            if ( steps > lead ) return -1.0;
+            score *= 1.0 - 0.75 * ( steps / lead );
+        }
+        // What left recently is worth less. Without this the harmony keeps picking up the note
+        // it has just put down -- it is the nearest candidate and it fitted a moment ago, so
+        // it wins again -- and a run with little room to move (a pinned root and a narrow
+        // allowance) circles a handful of chords for ever instead of going somewhere. The
+        // penalty fades with age, so nothing is banned, only postponed.
+        for ( int i = 0; i < Recent; ++i )
+            if ( m_recent[i] == c )
+            {
+                const int age = ( m_recentHead - 1 - i + 2 * Recent ) % Recent;   // 0 = just left
+                score *= 0.12 + 0.11 * static_cast<double>( age );
+            }
+        if ( p.m_key > 0.0f ) score *= keyWeightOf( fc, key, p.m_key, modalProfile() );
+        if ( p.m_even > 0.0f )
+        {
+            double set[Slots + 1];
+            int    m = 0;
+            for ( const auto &s : m_slots )
+                if ( s.m_note >= 0 && m < Slots ) set[m++] = freqOf( s.m_note );
+            set[m++] = fc;
+            score *= std::pow( std::max( chordEvenness( set, m ), 1.0e-3 ), 5.0 * static_cast<double>( p.m_even ) );
+        }
+        // And how the WHOLE chord would sit, if the conductor has been told to listen for it.
+        // The pairwise score above cannot hear this: it asks how each pair sounds, never
+        // whether the set has one root.
+        if ( p.m_harmonic > 0.0f )
+        {
+            double set[Slots + 1];
+            int    m = 0;
+            for ( const auto &s : m_slots )
+                if ( s.m_note >= 0 && m < Slots ) set[m++] = freqOf( s.m_note );
+            set[m++] = fc;
+            const double h = harmonicityOf( set, m, p );
+            score *= std::pow( std::max( h, 1.0e-4 ), 5.0 * static_cast<double>( p.m_harmonic ) );
+        }
+        if ( p.m_series > 0.0f ) score *= seriesWeight( fc, rootFreq, p );
+        if ( p.m_light != nullptr ) score *= p.m_light[c];   // Follow Light: where the landscape is bright
+        // An octave of something already sounding is a doubling, not a new colour.
+        for ( const auto &s : m_slots )
+            if ( s.m_note >= 0 && pitchClassEqual( freqOf( s.m_note ), fc ) ) score *= 0.2;
+        if ( pitchClassEqual( fc, rootFreq ) ) score *= 0.5;
+        score *= rule;
+        if ( lean < 0.0f ) score = std::pow( score, 1.0 - 6.0 * static_cast<double>( lean ) );
+        return score;
     }
 
     /**
@@ -3043,89 +3810,24 @@ private:
             // and being at zero distance it always won: the chord never moved once until this
             // line existed. The self test found it, the descriptors never would have.
             if ( from >= 0 && c == from ) continue;
+            // Nor may a key the tuning plays as the same pitch (20.11.2026): in a just scale whose keys snap the
+            // neighbouring key can stand two cents from the note replaced (JI 7-limit on C#: 49 at 138.59 Hz, 50 at
+            // 138.75), and being the smallest move it won -- the old voice let go and the same note struck again,
+            // 103 of 447 exchanges in that scale (testChordsExchangeMoves).
+            if ( from >= 0 && std::fabs( 1200.0 * std::log2( freqOf( c ) / freqOf( from ) ) ) < 25.0 ) continue;
             // What Free mode asks of every candidate, asked here too: a pitch is resting after its
             // release (R7.4), a constellation was heard lately (R6.6), and the register and interval
             // rules as one weight -- a veto ends the candidate.
-            if ( p.m_retrigger > 0.0f &&
-                 m_now - m_pitchOffAt[static_cast<size_t>( c )] < static_cast<double>( p.m_retrigger ) )
-                continue;
+            if ( resting( c, p, freqOf ) ) continue;
             if ( constellationHeard( c, p, freqOf ) ) continue;
             const float rule = ruleWeight( c, low, high, rootSounding, p, freqOf );
             if ( rule <= 0.0f ) continue;
             const double fc = freqOf( c );
             if ( againstOther( fc, p ) ) continue;      // the other conductor's notes (listenTo())
             if ( rubsOwn( fc, p, freqOf ) ) continue;   // its own, a minor second or ninth
-            bool duplicate = false;
-            for ( const auto &s : m_slots )
-                if ( s.m_note >= 0 && std::fabs( std::log2( freqOf( s.m_note ) / fc ) ) * 1200.0 < 1.0 )
-                    duplicate = true;
-            if ( duplicate ) continue;
-            // How it sits against the voices that stay, and against the root.
-            double fit = p.consonanceOf( fc, rootFreq );
-            int    n = 1;
-            for ( const auto &s : m_slots )
-                if ( s.m_note >= 0 )
-                {
-                    fit += p.consonanceOf( fc, freqOf( s.m_note ) );
-                    ++n;
-                }
-            fit /= n;
-            double score = std::pow( fit, 1.0 + 2.5 * ( 1.0 - clampv( p.m_chordTension, 0.0f, 1.0f ) ) );
-            // the other conductor's notes, weighed as Free mode weighs the root (listenTo()): each by itself, not in the
-            // mean, where a semitone to one of them counted half against a consonance to the root
-            for ( int k = 0; k < m_otherCount; ++k )
-                score *= std::pow( p.consonanceOf( fc, m_otherHz[k] ), static_cast<double>( p.m_consonance ) * 3.0 );
-            // Voice leading: the further this voice has to travel, the worse, and beyond the
-            // allowance it is not considered at all.
-            if ( from >= 0 )
-            {
-                // In semitones -- which a MIDI step is only when the keys snap to the scale (F6).
-                const double steps = std::fabs( posOf( c, p, freqOf ) - posOf( from, p, freqOf ) );
-                if ( steps > lead ) continue;
-                score *= 1.0 - 0.75 * ( steps / lead );
-            }
-            // What left recently is worth less. Without this the harmony keeps picking up the note
-            // it has just put down -- it is the nearest candidate and it fitted a moment ago, so
-            // it wins again -- and a run with little room to move (a pinned root and a narrow
-            // allowance) circles a handful of chords for ever instead of going somewhere. The
-            // penalty fades with age, so nothing is banned, only postponed.
-            for ( int i = 0; i < Recent; ++i )
-                if ( m_recent[i] == c )
-                {
-                    const int age = ( m_recentHead - 1 - i + 2 * Recent ) % Recent;   // 0 = just left
-                    score *= 0.12 + 0.11 * static_cast<double>( age );
-                }
-            if ( p.m_key > 0.0f ) score *= keyWeightOf( fc, key, p.m_key, modalProfile() );
-            if ( p.m_even > 0.0f )
-            {
-                double set[Slots + 1];
-                int    m = 0;
-                for ( const auto &s : m_slots )
-                    if ( s.m_note >= 0 && m < Slots ) set[m++] = freqOf( s.m_note );
-                set[m++] = fc;
-                score *= std::pow( std::max( chordEvenness( set, m ), 1.0e-3 ), 5.0 * static_cast<double>( p.m_even ) );
-            }
-            // And how the WHOLE chord would sit, if the conductor has been told to listen for it.
-            // The pairwise score above cannot hear this: it asks how each pair sounds, never
-            // whether the set has one root.
-            if ( p.m_harmonic > 0.0f )
-            {
-                double set[Slots + 1];
-                int    m = 0;
-                for ( const auto &s : m_slots )
-                    if ( s.m_note >= 0 && m < Slots ) set[m++] = freqOf( s.m_note );
-                set[m++] = fc;
-                const double h = harmonicityOf( set, m, p );
-                score *= std::pow( std::max( h, 1.0e-4 ), 5.0 * static_cast<double>( p.m_harmonic ) );
-            }
-            if ( p.m_series > 0.0f ) score *= seriesWeight( fc, rootFreq, p );
-            if ( p.m_light != nullptr ) score *= p.m_light[c];   // Follow Light: where the landscape is bright
-            // An octave of something already sounding is a doubling, not a new colour.
-            for ( const auto &s : m_slots )
-                if ( s.m_note >= 0 && pitchClassEqual( freqOf( s.m_note ), fc ) ) score *= 0.2;
-            if ( pitchClassEqual( fc, rootFreq ) ) score *= 0.5;
-            score *= rule;
-            if ( lean < 0.0f ) score = std::pow( score, 1.0 - 6.0 * static_cast<double>( lean ) );
+            if ( holdsPitch( fc, freqOf ) ) continue;   // its own pitch under another key, which snapped keys give
+            double score = chordScore( c, fc, from, rootFreq, key, lead, lean, rule, p, freqOf );
+            if ( score < 0.0 ) continue;   // beyond the voice-leading allowance
             score *= lean > 0.0f ? ( 0.85 - 0.7 * static_cast<double>( lean ) ) +
                                        ( 0.3 + 1.4 * static_cast<double>( lean ) ) * m_rng.uniform()
                                  : 0.85 + 0.3 * m_rng.uniform();   // a little life, so it is not a machine
@@ -3135,6 +3837,7 @@ private:
                 best = c;
             }
         }
+        if ( M_Ear ) earChoose( from, best, bestScore, outScore != nullptr, low, high, p, freqOf );   // B1 log
         if ( outScore != nullptr ) *outScore = best >= 0 ? bestScore : 0.0;
         return best;
     }
@@ -3368,6 +4071,7 @@ private:
             m_pivotOld = m_root;
             m_pivotLeft = static_cast<double>( p.m_pivot );
             m_pivotAnnounced = false;
+            m_pivotTone = -1;
             return;
         }
         setRoot( best, p );
@@ -3526,8 +4230,374 @@ public:
      * One pointer for every conductor in the process.
      */
     static inline void ( *M_Trace )( const char *what, int note, uint32_t key ) = nullptr;
+    /**
+     * @brief A hook for the audit tool: why a note ended, given just before its NoteOff is emitted (20.11.2026, plan
+     *        F1, the notes that end before their attack has swelled in).
+     *
+     * Off unless set; nothing in the instrument sets it, and the reasons are kept whether or not it is, a pointer
+     * written where a note's end is decided, so the conductor plays the same either way. `why` names the path that
+     * decided the end: "hold" (its hold ran out), "hold_layers" (a hold that Layers shortened for its role), "silence"
+     * (a planned silence), "changeover" (the end of a changeover asked it to go; "changeover_pivot" when it was the
+     * changeover's own pivot tone), "retire" and "retire_harmonic" (the
+     * room was full: the voice ending soonest, or the one whose leaving helps the chord most), "density" (Density
+     * came down), "exchange" (Chords: the oldest voice exchanged), "exchange_smooth" (Smooth chose it), "shed" (Chords:
+     * above the density), "steprub" and "cutrub" (its Overlap cut to two seconds beside a note a minor second or
+     * ninth away, at its exchange or later), "off" (the conductor switched off, or a crossfade's adopt()). `age` is
+     * the seconds it had sounded when the voice left its slot (Chords; -1 in Free mode, where the hold is the clock).
+     * Tools/render/brain_audit.cpp prints it under AMBIENT_BRAIN_OFFWHY. One pointer for every conductor.
+     */
+    static inline void ( *M_OffWhy )( int note, const char *why, double age ) = nullptr;
+
+    /**
+     * @name The ear's log (plan B1, step 1, 20.11.2026)
+     *
+     * Every decision the conductor takes about a note, reported with both verdicts: which candidates today's vetoes
+     * struck and by which rule, and the tension of each candidate against what sounds (noteTension()), so the two can
+     * be compared over the library before the vetoes are replaced by one threshold. Off unless M_Ear is set; nothing in
+     * the instrument sets it. The report recomputes what it needs with the pure helpers the draws use (freeWeight(),
+     * chordScore(), the vetoes themselves) and changes nothing, so a conductor plays the same with it as without, down
+     * to the random stream. Tools/render/brain_audit.cpp prints it under AMBIENT_BRAIN_EAR.
+     * @{ */
+    static constexpr unsigned EarSounding = 1;        ///< sounding(): a voice of this conductor holds the key
+    static constexpr unsigned EarResting = 2;         ///< resting(): the pitch rests after its release (Retrigger)
+    static constexpr unsigned EarOtherUnison = 4;     ///< againstOther(): the other conductor's pitch, within 25 cents
+    static constexpr unsigned EarOtherRub = 8;        ///< againstOther(): a semitone, major seventh or tritone to it
+    static constexpr unsigned EarOwnRub = 16;         ///< rubsOwn(): a minor second or ninth from a voice that stays
+    static constexpr unsigned EarOwnPitch = 32;       ///< holdsPitch(): its own pitch under another key
+    static constexpr unsigned EarRules = 64;          ///< the register and interval rules veto it (ruleWeight, admissible)
+    static constexpr unsigned EarHeard = 128;         ///< Chords: the constellation was heard lately
+    static constexpr unsigned EarFromPitch = 256;     ///< Chords: the note replaced, or its pitch under another key
+    static constexpr unsigned EarLead = 512;          ///< Chords: beyond the voice-leading allowance
+    static constexpr unsigned EarPerfect = 1024;      ///< pivot: a perfect consonance to both roots (the first tier)
+    static constexpr unsigned EarConsonant = 2048;    ///< pivot: a consonance to both roots (the second tier)
+    /** @brief Which decision a report is about. */
+    enum class EarKindE : int
+    {
+        FREE_DRAW = 0,
+        CHOOSE,
+        TRIAL,
+        PIVOT,
+        DEJAVU
+    };
+    /** @var EarKindE::FREE_DRAW
+     *  @brief Free mode's weighted draw (update()); weight is the draw's weight. */
+    /** @var EarKindE::CHOOSE
+     *  @brief chooseNote(): Chords' exchange or fill, a Blend note; weight is the score before its noise. */
+    /** @var EarKindE::TRIAL
+     *  @brief chooseNote() asked by Smooth for one voice of several; the exchange made is one of them. */
+    /** @var EarKindE::PIVOT
+     *  @brief The pivot tone of a changeover: the first candidate in search order that fits; weight unused. */
+    /** @var EarKindE::DEJAVU
+     *  @brief The deja vu ring offers a past note: one candidate, taken or not. */
+    /** @brief One candidate of a decision, with both verdicts. */
+    struct EarCandidate
+    {
+        int          m_note = -1;     ///< MIDI
+        double       m_hz = 0.0;      ///< as the tuning plays it
+        unsigned     m_struck = 0;    ///< the Ear* bits of every rule that strikes it, each asked by itself
+        double       m_weight = 0.0;  ///< its weight (Free) or score before noise (Chords) as the decision had it, 0 when struck
+        double       m_would = 0.0;   ///< the same as if none of the bits EarOtherUnison .. EarOwnPitch had struck it
+        double       m_own = 0.0;     ///< noteTension() against this conductor's voices that stay
+        double       m_left = 0.0;    ///< against its voices on their way out (due, Overlap, the one being exchanged)
+        double       m_other = 0.0;   ///< against the other conductor's notes (listenTo())
+        TensionParts m_worst;         ///< the parts of the worst pair, staying voices and the other's together
+        int          m_order = 0;     ///< pivot: the place in the search, from 0
+        double       m_ownAt = 0.0;   ///< the staying voice m_own was measured against, Hz; 0 when none sounds
+        double       m_otherAt = 0.0; ///< the other conductor's note m_other was measured against, Hz; 0 when none
+    };
+    /** @brief The decision a run of EarCandidate reports belongs to. */
+    struct EarDecision
+    {
+        const ClusterBrain *m_who = nullptr;           ///< which conductor
+        EarKindE            m_kind = EarKindE::FREE_DRAW;   ///< which decision
+        const BrainParams  *m_params = nullptr;        ///< the knobs it was taken under
+        int                 m_from = -1;               ///< the note replaced (Chords), avoided (deja vu), or -1
+        int                 m_chosen = -1;             ///< what the decision chose, -1 for nothing
+        double              m_best = 0.0;              ///< Chords: the winner's score with its noise
+        int                 m_root = -1;               ///< the root, MIDI
+        int                 m_ownCount = 0;            ///< voices that stay
+        int                 m_leftCount = 0;           ///< voices on their way out
+        int                 m_otherCount = 0;          ///< the other conductor's notes
+        double              m_own[Slots] = {};         ///< their frequencies, Hz
+        double              m_left[2 * Slots + 1] = {};   ///< Hz
+        double              m_other[OtherMax] = {};    ///< Hz
+    };
+    /**
+     * @brief The ear's log: called once with a decision and no candidate, then once per candidate of it.
+     *
+     * Single-threaded tools only; one pointer for every conductor.
+     */
+    static inline void ( *M_Ear )( const EarDecision &d, const EarCandidate *c ) = nullptr;
+    /**
+     * @brief The ear's log of stepRubs(): every time a new note and the voice it follows are compared, the verdict and
+     *        the tension of the pair (Free mode asks once per tick while the voice waits; a reader keeps the first).
+     */
+    static inline void ( *M_EarStep )( const ClusterBrain *who, int arriving, int leaving, bool rubs,
+                                       const TensionParts &t ) = nullptr;
+    /** @} */
 
 private:
+    /**
+     * @brief Tells M_OffWhy why a note ends, when it is set.
+     * @param[in] note  the MIDI note whose NoteOff follows
+     * @param[in] why   the path that decided it (see M_OffWhy)
+     * @param[in] age   seconds it had sounded when it left its slot, or -1
+     */
+    static void traceOff( int note, const char *why, double age )
+    {
+        if ( M_OffWhy ) M_OffWhy( note, why, age );
+    }
+
+    /**
+     * @name The ear's log, the reporting side (see M_Ear)
+     * @{ */
+    /**
+     * @brief Fills a decision's header: who, the knobs, the root and the three sets of what sounds.
+     * @param[out] d       the decision
+     * @param[in]  kind    which decision
+     * @param[in]  p       the knobs
+     * @param[in]  freqOf  frequency of a MIDI note in the engine's current scale
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    void earHeader( EarDecision &d, EarKindE kind, const BrainParams &p, FreqFnT &&freqOf ) const
+    {
+        d.m_who = this;
+        d.m_kind = kind;
+        d.m_params = &p;
+        d.m_root = m_root;
+        for ( const auto &s : m_slots )
+        {
+            if ( s.m_note < 0 ) continue;
+            if ( s.m_remaining >= 0.0 )
+                d.m_own[d.m_ownCount++] = freqOf( s.m_note );   // the set rubsOwn() reads
+            else
+                d.m_left[d.m_leftCount++] = freqOf( s.m_note );   // Free: due, on its way out
+        }
+        for ( const auto &l : m_leaving )
+            if ( l.m_note >= 0 ) d.m_left[d.m_leftCount++] = freqOf( l.m_note );
+        if ( m_extraHeard >= 0 ) d.m_left[d.m_leftCount++] = freqOf( m_extraHeard );
+        for ( int k = 0; k < m_otherCount; ++k ) d.m_other[d.m_otherCount++] = m_otherHz[k];
+    }
+    /**
+     * @brief The candidate's verdicts under the vetoes that every decision shares, and its tensions.
+     * @param[out] e       the candidate; m_note set by the caller
+     * @param[in]  d       its decision, header filled
+     * @param[in]  p       the knobs
+     * @param[in]  freqOf  frequency of a MIDI note in the engine's current scale
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    void earJudge( EarCandidate &e, const EarDecision &d, const BrainParams &p, FreqFnT &&freqOf ) const
+    {
+        const int c = e.m_note;
+        e.m_hz = freqOf( c );
+        if ( sounding( c ) ) e.m_struck |= EarSounding;
+        if ( resting( c, p, freqOf ) ) e.m_struck |= EarResting;
+        bool unison = false;
+        for ( int k = 0; k < m_otherCount; ++k )
+            if ( std::fabs( 1200.0 * std::log2( e.m_hz / m_otherHz[k] ) ) < 25.0 ) unison = true;
+        if ( unison ) e.m_struck |= EarOtherUnison;
+        if ( !unison && againstOther( e.m_hz, p ) ) e.m_struck |= EarOtherRub;
+        if ( rubsOwn( e.m_hz, p, freqOf ) ) e.m_struck |= EarOwnRub;
+        if ( holdsPitch( e.m_hz, freqOf ) ) e.m_struck |= EarOwnPitch;
+        const BrainSpectrum pure;
+        const BrainSpectrum &sp = p.m_spectrum != nullptr ? *p.m_spectrum : pure;
+        TensionParts         a, b;
+        // noteTension() by hand, to know which note the worst pair is with
+        auto worstOf = [&]( const double *set, int n, TensionParts &parts, double &at )
+        {
+            double best = 0.0;
+            parts = TensionParts{};
+            at = 0.0;
+            for ( int k = 0; k < n; ++k )
+            {
+                TensionParts tp;
+                const double t = pairTension( e.m_hz, set[k], sp, &tp );
+                if ( at == 0.0 || t > best )
+                {
+                    best = t;
+                    parts = tp;
+                    at = set[k];
+                }
+            }
+            return best;
+        };
+        e.m_own = worstOf( d.m_own, d.m_ownCount, a, e.m_ownAt );
+        e.m_left = noteTension( e.m_hz, d.m_left, d.m_leftCount, sp );
+        e.m_other = worstOf( d.m_other, d.m_otherCount, b, e.m_otherAt );
+        e.m_worst = e.m_other > e.m_own ? b : a;
+    }
+    /**
+     * @brief Reports Free mode's draw (M_Ear): every key of the register with its verdicts and weights.
+     * @param[in] chosen        the draw's note before the deja vu ring, -1 when it found none
+     * @param[in] rootSounding  as the draw had it
+     * @param[in] mid           the middle of the register, MIDI
+     * @param[in] half          half its width
+     * @param[in] lean          the homeostat's lean
+     * @param[in] key           the key found, or none
+     * @param[in] low           bottom of the register, MIDI
+     * @param[in] high          top of the register, MIDI
+     * @param[in] p             the knobs
+     * @param[in] freqOf        frequency of a MIDI note in the engine's current scale
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    void earFree( int chosen, bool rootSounding, double mid, double half, float lean, const KeyEstimate &key, int low,
+                  int high, const BrainParams &p, FreqFnT &&freqOf ) const
+    {
+        EarDecision d;
+        earHeader( d, EarKindE::FREE_DRAW, p, freqOf );
+        d.m_chosen = chosen;
+        M_Ear( d, nullptr );
+        const double rootFreq = freqOf( m_root );
+        for ( int c = low; c <= high && c < 128; ++c )
+        {
+            EarCandidate e;
+            e.m_note = c;
+            earJudge( e, d, p, freqOf );
+            const float w = freeWeight( c, e.m_hz, rootFreq, rootSounding, mid, half, lean, key, low, high, p, freqOf );
+            if ( w < 0.0f ) e.m_struck |= EarRules;
+            e.m_would = w > 0.0f ? static_cast<double>( w ) : 0.0;
+            e.m_weight = ( e.m_struck & ( EarSounding | EarResting | EarOtherUnison | EarOtherRub | EarOwnRub | EarOwnPitch |
+                                          EarRules ) ) == 0
+                             ? e.m_would
+                             : 0.0;
+            M_Ear( d, &e );
+        }
+    }
+    /**
+     * @brief Reports a chooseNote() (M_Ear): every key of the register with its verdicts and scores before noise.
+     * @param[in] from    the note being replaced, or -1
+     * @param[in] best    the winner, or -1
+     * @param[in] score   the winner's score with its noise
+     * @param[in] trial   asked by Smooth for one voice of several
+     * @param[in] low     bottom of the register, MIDI
+     * @param[in] high    top of the register, MIDI
+     * @param[in] p       the knobs
+     * @param[in] freqOf  frequency of a MIDI note in the engine's current scale
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    void earChoose( int from, int best, double score, bool trial, int low, int high, const BrainParams &p,
+                    FreqFnT &&freqOf ) const
+    {
+        EarDecision d;
+        earHeader( d, trial ? EarKindE::TRIAL : EarKindE::CHOOSE, p, freqOf );
+        d.m_from = from;
+        d.m_chosen = best;
+        d.m_best = best >= 0 ? score : 0.0;
+        M_Ear( d, nullptr );
+        const double      rootFreq = freqOf( m_root );
+        const KeyEstimate key = p.m_key > 0.0f ? findKey( m_pcWeight, modalProfile() ) : KeyEstimate{};
+        const float       lead = std::max( p.m_voiceLead, 0.5f );
+        const float       lean = leanOf( p );
+        bool              rootSounding = false;
+        for ( const auto &s : m_slots )
+            if ( s.m_note >= 0 && pitchClassEqual( freqOf( s.m_note ), rootFreq ) ) rootSounding = true;
+        for ( int c = low; c <= high && c < 128; ++c )
+        {
+            EarCandidate e;
+            e.m_note = c;
+            earJudge( e, d, p, freqOf );
+            if ( from >= 0 && ( c == from || std::fabs( 1200.0 * std::log2( e.m_hz / freqOf( from ) ) ) < 25.0 ) )
+                e.m_struck |= EarFromPitch;
+            if ( constellationHeard( c, p, freqOf ) ) e.m_struck |= EarHeard;
+            const float rule = ruleWeight( c, low, high, rootSounding, p, freqOf );
+            if ( rule <= 0.0f )
+                e.m_struck |= EarRules;
+            else
+            {
+                const double sc = chordScore( c, e.m_hz, from, rootFreq, key, lead, lean, rule, p, freqOf );
+                if ( sc < 0.0 ) e.m_struck |= EarLead;
+                e.m_would = sc > 0.0 ? sc : 0.0;
+            }
+            e.m_weight = ( e.m_struck & ( EarSounding | EarResting | EarOtherUnison | EarOtherRub | EarOwnRub | EarOwnPitch |
+                                          EarRules | EarHeard | EarFromPitch | EarLead ) ) == 0
+                             ? e.m_would
+                             : 0.0;
+            M_Ear( d, &e );
+        }
+    }
+    /**
+     * @brief Reports the pivot tone's search (M_Ear): every key of the register in search order, with the tiers it fits.
+     * @param[in] from    where the search began, MIDI
+     * @param[in] lo      bottom of the register, MIDI
+     * @param[in] hi      top of the register, MIDI
+     * @param[in] found   the pivot tone found, or -1
+     * @param[in] p       the knobs
+     * @param[in] freqOf  frequency of a MIDI note in the engine's current scale
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    void earPivot( int from, int lo, int hi, int found, const BrainParams &p, FreqFnT &&freqOf ) const
+    {
+        EarDecision d;
+        earHeader( d, EarKindE::PIVOT, p, freqOf );
+        d.m_chosen = found;
+        M_Ear( d, nullptr );
+        const int span = std::max( 1, hi - lo + 1 );
+        for ( int i = 0; i < span; ++i )
+        {
+            const int c = lo + ( ( from - lo + i ) % span );
+            if ( c < 0 || c > 127 ) continue;
+            EarCandidate e;
+            e.m_note = c;
+            e.m_order = i;
+            earJudge( e, d, p, freqOf );
+            const int a = icOf( c, m_pivotOld, p, freqOf ), b = icOf( c, m_pivotTo, p, freqOf );
+            if ( perfectTo( a ) && perfectTo( b ) ) e.m_struck |= EarPerfect;
+            if ( consonantTo( a ) && consonantTo( b ) ) e.m_struck |= EarConsonant;
+            if ( !admissible( c, lo, hi, p, freqOf, true ) ) e.m_struck |= EarRules;
+            M_Ear( d, &e );
+        }
+    }
+    /**
+     * @brief Reports the deja vu ring's offer (M_Ear): one candidate, the past note, taken or not.
+     * @param[in] old     the note the ring offered, MIDI
+     * @param[in] avoid   the note being replaced, or -1
+     * @param[in] out     what the ring returns: old when taken
+     * @param[in] low     one end of the register
+     * @param[in] high    the other end
+     * @param[in] p       the knobs
+     * @param[in] freqOf  frequency of a MIDI note in the engine's current scale
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    void earDejavu( int old, int avoid, int out, int low, int high, const BrainParams &p, FreqFnT &&freqOf ) const
+    {
+        EarDecision d;
+        earHeader( d, EarKindE::DEJAVU, p, freqOf );
+        d.m_from = avoid;
+        d.m_chosen = out;
+        M_Ear( d, nullptr );
+        EarCandidate e;
+        e.m_note = old;
+        earJudge( e, d, p, freqOf );
+        if ( avoid >= 0 && ( old == avoid || std::fabs( 1200.0 * std::log2( e.m_hz / freqOf( avoid ) ) ) < 25.0 ) )
+            e.m_struck |= EarFromPitch;
+        if ( !admissible( old, low, high, p, freqOf ) ) e.m_struck |= EarRules;
+        M_Ear( d, &e );
+    }
+    /**
+     * @brief Reports stepRubs()'s verdict (M_EarStep) with the tension of the pair.
+     * @param[in] arriving  the new note, MIDI
+     * @param[in] leaving   the voice it follows, MIDI
+     * @param[in] rubs      stepRubs()'s verdict
+     * @param[in] p         the knobs
+     * @param[in] freqOf    frequency of a MIDI note in the engine's current scale
+     * @tparam FreqFnT  callable `double(int note)`
+     */
+    template <class FreqFnT>
+    void earStep( int arriving, int leaving, bool rubs, const BrainParams &p, FreqFnT &&freqOf ) const
+    {
+        const BrainSpectrum  pure;
+        const BrainSpectrum &sp = p.m_spectrum != nullptr ? *p.m_spectrum : pure;
+        TensionParts         t;
+        pairTension( freqOf( arriving ), freqOf( leaving ), sp, &t );
+        M_EarStep( this, arriving, leaving, rubs, t );
+    }
+    /** @} */
     /**
      * @brief How long until the next event.
      *
@@ -3654,13 +4724,13 @@ private:
     bool admissible( int c, int low, int high, const BrainParams &p, FreqFnT &&freqOf, bool pivotal = false ) const
     {
         if ( c < std::min( low, high ) || c > std::max( low, high ) || c < 0 || c > 127 ) return false;
-        if ( p.m_retrigger > 0.0f &&
-             m_now - m_pitchOffAt[static_cast<size_t>( c )] < static_cast<double>( p.m_retrigger ) )
-            return false;
+        if ( resting( c, p, freqOf ) ) return false;
         if ( constellationHeard( c, p, freqOf ) ) return false;
-        bool rootSounding = false;
+        // Whether the root sounds, as the draws ask it: by the pitch class the tuning plays, not by key (20.11.2026).
+        bool         rootSounding = false;
+        const double rootFreq = freqOf( m_root );
         for ( const auto &s : m_slots )
-            if ( s.m_note >= 0 && ( ( s.m_note - m_root ) % 12 + 12 ) % 12 == 0 ) rootSounding = true;
+            if ( s.m_note >= 0 && pitchClassEqual( freqOf( s.m_note ), rootFreq ) ) rootSounding = true;
         return ruleWeight( c, std::min( low, high ), std::max( low, high ), rootSounding, p, freqOf, pivotal ) > 0.0f;
     }
 
@@ -3676,7 +4746,8 @@ private:
      * the stream when Deja Vu is up.
      * @param[in] fresh   the note the draw chose, MIDI, or -1 (returned unchanged)
      * @param[in] p       the knobs: Deja Vu and Loop
-     * @param[in] avoid   Chords: the note being replaced, which the ring may not offer back; -1 in Free mode
+     * @param[in] avoid   Chords: the note being replaced, which the ring may not offer back, nor any key the tuning
+     *                    plays within 25 cents of it; -1 in Free mode
      * @param[in] low     one end of the register, for admissible()
      * @param[in] high    the other end
      * @param[in] freqOf  frequency of a MIDI note in the engine's current scale
@@ -3693,17 +4764,23 @@ private:
         if ( m_ring[m_ringPos] >= 0 && m_rng.uniform() < p.m_dejavu )
         {
             const int old = m_ring[m_ringPos];
-            if ( old != avoid && !sounding( old ) && admissible( old, low, high, p, freqOf ) &&
+            const bool again =   // the pitch of the note being replaced, under another key
+                avoid >= 0 && std::fabs( 1200.0 * std::log2( freqOf( old ) / freqOf( avoid ) ) ) < 25.0;
+            if ( old != avoid && !again && !sounding( old ) && !holdsPitch( freqOf( old ), freqOf ) &&
+                 admissible( old, low, high, p, freqOf ) &&
                  !againstOther( freqOf( old ), p ) && !rubsOwn( freqOf( old ), p, freqOf ) )
                 out = old;
+            if ( M_Ear ) earDejavu( old, avoid, out, low, high, p, freqOf );   // B1 log
         }
         m_ring[m_ringPos] = out;
         return out;
     }
 
     Slot   m_slots[Slots];          ///< the cluster: one voice per slot, note -1 when empty
-    double m_otherHz[Slots] = {};   ///< the other conductor's notes as they sound, Hz (listenTo())
+    double m_otherHz[OtherMax] = {};   ///< the other conductor's notes as they sound, Hz (listenTo()): slots and Overlap,
+                                       ///< then another instrument's (hearAlso())
     int    m_otherCount = 0;        ///< how many of them (0: it hears no other)
+    int    m_heardCount = 0;        ///< of them, the last ones another instrument sounds (hearAlso()); 0 without
     mutable Rng
         m_rng;   ///< the conductor's own random stream, seeded by reset(); mutable so that chooseNote() can add its little life while const
     static constexpr int Ring = 16;   ///< places in the deja-vu ring; Loop may use fewer
@@ -3760,6 +4837,9 @@ private:
     bool   m_settled = false;          ///< the cluster has once stood at its density: the exposition is over
     int    m_extraHeard =
         -1;   ///< Chords: the voice being exchanged, out of its slot for the vote, still heard by the rules
+    const char *m_holdWhy = "hold";   ///< what the last holdFor() did, "hold" or "hold_layers", for M_OffWhy only
+    double      m_holdDrawn = 0.0;    ///< the last holdFor()'s draw before Layers scaled it, for keepArrival()
+    int m_pivotTone = -1;   ///< the pivot tone the running changeover began, for BrainParams::ArrivePivot; -1 when none
     /**
      * @brief Chords: a voice that has been exchanged keeps sounding until the one replacing it has been
      * in the air for Overlap seconds (R5.4), and only then is let go.
@@ -3769,8 +4849,10 @@ private:
      */
     struct Leaving
     {
-        int    m_note = -1;   ///< the MIDI note sounding out its overlap, -1 for an empty place
-        double m_in = 0.0;    ///< seconds until it may be let go
+        int         m_note = -1;            ///< the MIDI note sounding out its overlap, -1 for an empty place
+        double      m_in = 0.0;             ///< seconds until it may be let go
+        const char *m_why = "exchange";     ///< why it left its slot, for M_OffWhy only
+        double      m_age = 0.0;            ///< seconds it had sounded when it left its slot, for M_OffWhy only
     };
     Leaving m_leaving[Slots];   ///< the voices on their way out, one place per slot at most
     float   m_degreeBias[12] = {

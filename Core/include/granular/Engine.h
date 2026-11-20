@@ -285,9 +285,37 @@ public:
     /** @return of them, the ones on a note a conductor sounds */
     int figureChordTones() const { return m_figTones.load( std::memory_order_relaxed ); }
     /**
+     * @brief Of the figures' notes since prepare, those that would have begun on a pitch a figure still sounded and
+     *        were moved to the nearest free note that fits the chord, or left out where none did (20.11.2026, Empyrean
+     *        d9c2fc3). Any thread.
+     * @param[out] left  receives the ones left out
+     * @return the ones moved
+     */
+    int figureMoved( int &left ) const
+    {
+        left = m_figLeft.load( std::memory_order_relaxed );
+        return m_figMoved.load( std::memory_order_relaxed );
+    }
+    /**
+     * @brief Which of the conductors' arrival repairs are on (plan F1b, 20.11.2026; ClusterBrain's BrainParams::m_arrive,
+     *        a sum of its Arrive bits): 0 the conductors as they were. Taken at the next block; no parameter, no preset
+     *        sets it.
+     * @param[in] mask  the bits
+     */
+    void setArriveMask( int mask ) { m_arriveMask.store( mask, std::memory_order_relaxed ); }
+    /** @return the arrival repairs in force (setArriveMask) */
+    int arriveMask() const { return m_arriveMask.load( std::memory_order_relaxed ); }
+    /**
+     * @brief Seeds the conductors and the figures as prepare() does, without the GPU (20.11.2026): what
+     *        granular_brain_audit calls before auditConductor() on an engine that is never prepared. prepare() calls it,
+     *        so an audit and a render with the same seed begin from the same dice.
+     * @param[in] seed  the dice (EngineConfig::m_seed)
+     */
+    void seedConductors( std::uint64_t seed );
+    /**
      * @brief The conductors on their own clock with nothing rendered (Phase 7.5, as Noctuary's): an hour of their notes
      *        in a second, the way the selftest measures how they choose. Reads the parameters as set, unmodulated; not
-     *        while the engine renders.
+     *        while the engine renders. A requestFill() before it is taken at the first step, as a render takes it.
      * @param[in] seconds  how long
      * @param[in] dt       the step, seconds
      * @param[in] sink     receives the time, the conductor (1 the first, 2 the second, 3 the figures) and the event
@@ -554,6 +582,9 @@ private:
     std::atomic<int>                m_figPlayed{ 0 };       ///< notes they played since prepare
     std::atomic<int>                m_figClash{ 0 };        ///< of them, the ones that rubbed against a conductor's
     std::atomic<int>                m_figTones{ 0 };        ///< of them, the ones on a conductor's note
+    std::atomic<int>                m_figMoved{ 0 };        ///< notes moved off a pitch a figure still sounded
+    std::atomic<int>                m_figLeft{ 0 };         ///< notes left out because nothing near was free
+    std::atomic<int>                m_arriveMask{ 0 };      ///< the conductors' arrival repairs (setArriveMask)
     GrainLeveler                 m_leveler;              ///< the grains' level toward its long average (Leveler.h)
     float                        m_levGain = 1.0f;       ///< the leveler's gain at the last block's end
     Svf    m_tameSplit[4];         ///< the tamer's measures: high passes at 1425 and 5700 Hz, L and R

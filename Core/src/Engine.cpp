@@ -242,17 +242,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_highWater = 0;
     m_genLive[0].store( 0 );
     m_genLive[1].store( 0 );
-    m_rng.seed( config.m_seed );
-    m_brain.reset( m_rng.fork(), 48 + std::clamp( static_cast<int>( m_cur[ParamIdE::ROOT] ), 0, 11 ) );
-    // the second conductor's dice from the seed alone: switching it on moves nothing else (Phase 7.5)
-    m_brain2.reset( ( static_cast<std::uint64_t>( config.m_seed ) * 0x9E3779B97F4A7C15ull ) ^ 0x2B2A1Full,
-                    36 + std::clamp( static_cast<int>( m_cur[ParamIdE::ROOT] ), 0, 11 ) );
-    // the figures' dice from the seed alone as well (Phase 7.5)
-    m_figRng.seed( ( static_cast<std::uint64_t>( config.m_seed ) * 0xD1B54A32D192ED03ull ) ^ 0xF16Full );
-    clearFigures();
-    m_figPlayed.store( 0 );
-    m_figClash.store( 0 );
-    m_figTones.store( 0 );
+    seedConductors( config.m_seed );
     for ( auto &v : m_voices ) v = Voice{};
     for ( float &w : m_globalWalk ) w = 0.0f;
     m_dropUntil = 0.0;
@@ -747,12 +737,34 @@ double Engine::frequencyOf( int note ) const
     return scaleFrequency( m_scale, note, 60 + m_rootPc, 440.0 );
 }
 
+void Engine::seedConductors( std::uint64_t seed )
+{
+    m_rng.seed( seed );
+    m_brain.reset( m_rng.fork(), 48 + std::clamp( static_cast<int>( m_cur[ParamIdE::ROOT] ), 0, 11 ) );
+    // the second conductor's dice from the seed alone: switching it on moves nothing else (Phase 7.5)
+    m_brain2.reset( ( static_cast<std::uint64_t>( seed ) * 0x9E3779B97F4A7C15ull ) ^ 0x2B2A1Full,
+                    36 + std::clamp( static_cast<int>( m_cur[ParamIdE::ROOT] ), 0, 11 ) );
+    // the figures' dice from the seed alone as well (Phase 7.5)
+    m_figRng.seed( ( static_cast<std::uint64_t>( seed ) * 0xD1B54A32D192ED03ull ) ^ 0xF16Full );
+    clearFigures();
+    m_figPlayed.store( 0 );
+    m_figClash.store( 0 );
+    m_figTones.store( 0 );
+    m_figMoved.store( 0 );
+    m_figLeft.store( 0 );
+}
+
 void Engine::auditConductor( double seconds, double dt,
                              const std::function<void( double, int, const BrainEvent & )> &sink )
 {
     for ( int i = 0; i < NumParams; ++i ) m_cur.m_v[i] = m_params[i].load( std::memory_order_relaxed );
     refreshTuning();
     readBrainParams();
+    if ( m_fillAsked.exchange( false ) )
+    {   // as the block takes it (granular_brain_audit asks, as zodi_render does; the selftests do not)
+        if ( m_bp.m_on ) m_brain.requestFill();
+        if ( m_bp2.m_on ) m_brain2.requestFill();
+    }
     auto       freqOf = [this]( int note ) { return frequencyOf( note ); };
     double     t = 0.0;
     const long steps = static_cast<long>( seconds / dt );
