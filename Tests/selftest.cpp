@@ -24,6 +24,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace granular;
@@ -1568,6 +1569,58 @@ void testFigureNotes()
 }
 
 /**
+ * @brief A pitch let go rests before its conductor strikes it again (Empyrean cd1bad8; Engine::readBrainParams,
+ *        21.11.2026).
+ *
+ * Without the card: both conductors, Chords and Free, at a rate of 10 s (the first) and 12 s (the second) -- a rest of
+ * thirty seconds each -- half an hour each. No conductor begins a note within 25 cents of a pitch it let go less than
+ * 30 s before, as the tuning plays them; and they still play.
+ */
+void testPitchRest()
+{
+    int onsets = 0, restrikes = 0;
+    for ( const float mode : { 0.0f, 1.0f } )
+    {
+        auto e = std::make_unique<Engine>();
+        e->setParam( ParamIdE::AUTO, 1.0f );
+        e->setParam( ParamIdE::AUTO_MODE, mode );
+        e->setParam( ParamIdE::AUTO_RATE, 10.0f );
+        e->setParam( ParamIdE::AUTO_NOTES, 4.0f );
+        e->setParam( ParamIdE::BRAIN2_ON, 1.0f );
+        e->setParam( ParamIdE::BRAIN2_RATE, 12.0f );
+        e->seedConductors( 2111 );
+        e->requestFill();
+        std::map<std::pair<int, int>, double>            on;    // (conductor, note) -> when it began
+        std::vector<std::tuple<int, double, double>>     gone;  // (conductor, when let go, Hz)
+        e->auditConductor( 1800.0, 128.0 / 48000.0,
+                           [&]( double t, int which, const BrainEvent &ev )
+                           {
+                               if ( which != 1 && which != 2 ) return;
+                               const double hz = e->frequencyOf( ev.m_note );
+                               const auto   key = std::make_pair( which, ev.m_note );
+                               if ( ev.m_type == BrainEvent::TypeE::NOTE_ON )
+                               {
+                                   ++onsets;
+                                   for ( const auto &[w, when, f] : gone )
+                                       if ( w == which && t - when < 30.0 &&
+                                            std::fabs( 1200.0 * std::log2( hz / f ) ) < 25.0 )
+                                       {
+                                           ++restrikes;
+                                           break;
+                                       }
+                                   on[key] = t;
+                               }
+                               else if ( on.erase( key ) )
+                                   gone.emplace_back( which, t, hz );
+                           } );
+    }
+    std::printf( "  [probe] conductors, an hour: %d onsets, %d on a pitch the same conductor let go under 30 s before\n",
+                 onsets, restrikes );
+    check( onsets > 200 && restrikes == 0, "conductors: a pitch let go rests 30 s before it is struck again (" +
+                                               std::to_string( restrikes ) + " of " + std::to_string( onsets ) + ")" );
+}
+
+/**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
  * @param[in] argv  the program and that part: only the tests whose name holds it run
@@ -1587,7 +1640,8 @@ int main( int argc, char **argv )
         { "Modulation", testModulation }, { "Floor", testFloor },     { "GroundHarmonics", testGroundHarmonics },
         { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Leveler", testLeveler },
         { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors },
-        { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes }
+        { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
+        { "PitchRest", testPitchRest }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

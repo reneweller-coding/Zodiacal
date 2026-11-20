@@ -431,9 +431,14 @@ conductor on), an hour each, stepped by one GPU block, seed 0x5EED; parameters a
   median x1.38). The figures' onsets rose 3.4 % (Empyrean: -1.7 %): where the old fall-back sank onto one chord tone
   the figures now play lines. Selftest `FigureNotes` (no card): 3,933 notes, 0 / 0.
 - **Not carried:** the jam (E3) -- Zodiacal has the role in Frame's settings but no Jam.h/Jam.cpp transport, so
-  there is nothing to hear a leader with; Empyrean's pitch rest after release (cd1bad8, `pitchRest()` into
-  m_retrigger): Zodiacal sets no Retrigger, and 41 % of its conductor onsets strike a pitch it let go less than 30 s
-  before -- the biggest fault left in the table, and a one-line engine change, not asked for here.
+  there is nothing to hear a leader with.
+- **The pitch rest after release** (21.11.2026, the user: "JA bitte"; Empyrean cd1bad8): Zodiacal set no Retrigger, so
+  41 % of the conductors' onsets struck a pitch the same conductor had let go less than 30 s before.
+  Engine::readBrainParams now gives each conductor Empyrean's `pitchRest()` (nine tenths of its rate, 30 s at the
+  least unless that is more than four of its decisions, 120 s at the most). Audit, same 400 presets: restrike 36,384
+  -> 0, onsets 89,288 -> 88,693 (-0.7 %), silence 3,818 -> 4,253 s over the 400 hours, rub 0.00 % / 0.00 %, figures
+  85,954 -> 85,710 (moved 6,884 -> 8,188, left out 402 -> 646), still none on a sounding pitch or short. Selftest
+  `PitchRest` (no card): 268 of 462 onsets on the code before, 0 of 470 after.
 - Tests at each commit: granular_selftest on the card (all parts), ctest doccheck and brain_in_sync; pluginval at the
   end (23.7 s, passed). The listening page (both versions, same seeds, six presets and a control that renders
   bit-identical): G:\Tools\VRAudio\plan_tools_2026-11-20\listen_zodiacal\page.
@@ -447,7 +452,7 @@ conductor on), an hour each, stepped by one GPU block, seed 0x5EED; parameters a
   7.4 (the bank as played: its levels, map and journeys; the fourteen hours of GPU need the user's go -- "Später").
   hoerprobe11 passed (20.11.2026): 7.5 is closed.
 - **The siblings' changes of 20.11.2026** (section above): the user to listen (listen_zodiacal). Open from it: the
-  pitch rest after release (41 % restrikes within 30 s; Empyrean cd1bad8), the jam transport, Cinder Thread plays
+  jam transport, Cinder Thread plays
   3.7 LU louder after the port (not levelled), a music-audit golden as a ctest (the tools exist now).
 - Listening (the user): hoerprobe6 - 11 passed (19./20.11.2026; hoerprobe11, the figures: "Passt"); hoerprobe7b (the
   chord mask) not answered.

@@ -724,6 +724,13 @@ void Engine::readBrainParams()
     m_bp.m_arrive = m_arriveMask.load( std::memory_order_relaxed );
     m_bp.m_attack = m_cur[ParamIdE::ATTACK];
     m_bp.m_velAttack = 0.0f;
+    // The rest a pitch keeps after it is let go before the conductor may take it again (21.11.2026, Empyrean cd1bad8).
+    // Zodiacal had no knob for it and kept none, so a note let go could be struck again at the next decision: 41 % of
+    // the conductors' onsets over the audit's 400 presets struck a pitch let go less than 30 s before. Nine tenths of
+    // the rate and thirty seconds at the least, two minutes at the most -- but for a conductor that hurries no more than
+    // four of its decisions, or a narrow register would empty. The second conductor by its own rate, below.
+    auto pitchRest = []( float rate ) { return std::min( std::max( 0.9f * rate, std::min( 30.0f, 4.0f * rate ) ), 120.0f ); };
+    m_bp.m_retrigger = pitchRest( m_bp.m_rateSeconds );
 
     m_brain2On = m_cur[ParamIdE::BRAIN2_ON] >= 0.5f;
     m_brain2Interval = static_cast<int>( std::lround( m_cur[ParamIdE::BRAIN2_INTERVAL] ) );
@@ -732,6 +739,7 @@ void Engine::readBrainParams()
     m_bp2.m_mode = BrainModeE::FREE;
     m_bp2.m_density = std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::BRAIN2_NOTES] ) ), 1, 6 );
     m_bp2.m_rateSeconds = m_cur[ParamIdE::BRAIN2_RATE];
+    m_bp2.m_retrigger = pitchRest( m_bp2.m_rateSeconds );
     m_bp2.m_holdMin = 2.0f * m_bp.m_holdMin;
     m_bp2.m_holdMax = 2.0f * m_bp.m_holdMax;
     const int lo = std::min( m_bp.m_low, m_bp.m_high ), hi = std::max( m_bp.m_low, m_bp.m_high );
