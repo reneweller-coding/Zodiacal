@@ -61,6 +61,17 @@ constexpr float  PlaneDb = 2.0f;           ///< a near voice this much over the 
 constexpr float  NearPanKeep = 0.85f;      ///< a near voice's grains' pan spread and clip stereo taken away at Depth 1
 constexpr float  PanOut = 0.3f;            ///< the voices' places this much further apart at Depth 1 (0.6 of the side)
 constexpr int Brain2Lowest = 48;   ///< Phase 7.5: the second conductor's lowest note (C3; the ground holds C2's octave)
+constexpr float  FigureOverlap = 4.0f;     ///< Phase 7.5: a figure note's grains overlapping
+constexpr float  FigureGrain = 0.45f;      ///< its grains this share of a pace long ...
+constexpr float  FigureGrainMin = 0.12f;   ///< ... and no shorter ...
+constexpr float  FigureGrainMax = 0.7f;    ///< ... nor longer
+constexpr float  FigureSustain = 0.55f;    ///< a held figure note falls to this after its attack (Empyrean's)
+constexpr float  FigureDecay = 1.5f;       ///< over these seconds
+/// The figures' level against the chord, 20.11.2026 (+6 dB): at Empyrean's scale (a note as loud as the chord's voices
+/// together times Level) they stood some 10 dB under the rest -- the voices' grains go through the blur, the ensemble
+/// and the hall, the bed carries the chord with them, a figure is dry and near -- and added 0.4 LU in the median of
+/// the set's nine presets with figures (Choir Psalm none, work/audit/probe75f)
+constexpr float FigureLift = 2.0f;
 constexpr float  GroundOverlap = 4.0f;     ///< the ground's grains overlapping at once
 constexpr int    GroundLow = 36;           ///< the ground's octave begins at C2
 constexpr double GroundHold = 4.0;         ///< seconds the ground stays before it follows the lowest voice
@@ -236,6 +247,12 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     // the second conductor's dice from the seed alone: switching it on moves nothing else (Phase 7.5)
     m_brain2.reset( ( static_cast<std::uint64_t>( config.m_seed ) * 0x9E3779B97F4A7C15ull ) ^ 0x2B2A1Full,
                     36 + std::clamp( static_cast<int>( m_cur[ParamIdE::ROOT] ), 0, 11 ) );
+    // the figures' dice from the seed alone as well (Phase 7.5)
+    m_figRng.seed( ( static_cast<std::uint64_t>( config.m_seed ) * 0xD1B54A32D192ED03ull ) ^ 0xF16Full );
+    clearFigures();
+    m_figPlayed.store( 0 );
+    m_figClash.store( 0 );
+    m_figTones.store( 0 );
     for ( auto &v : m_voices ) v = Voice{};
     for ( float &w : m_globalWalk ) w = 0.0f;
     m_dropUntil = 0.0;
@@ -746,8 +763,393 @@ void Engine::auditConductor( double seconds, double dt,
         m_brain2.setRoot( std::clamp( m_brain.root() + m_brain2Interval, 0, 127 ) );
         m_brain2.listenTo( &m_brain, freqOf );
         m_brain2.update( dt, m_bp2, -1, freqOf, [&]( const BrainEvent &e ) { sink( t, 2, e ); } );
+        stepFigures(
+            dt,
+            [&]( int note, float vel, int )
+            {
+                sink( t, 3, BrainEvent{ BrainEvent::TypeE::NOTE_ON, note, vel } );
+                return true;
+            },
+            [&]( int note ) { sink( t, 3, BrainEvent{ BrainEvent::TypeE::NOTE_OFF, note, 0.0f } ); } );
         t += dt;
     }
+}
+
+// ---- the figures (Phase 7.5, Empyrean's of 11.11.2026): the near tones
+
+/**
+ * @brief The conductors' notes as they sound, the second's after the first's.
+ * @param[out] notes  receives up to ClusterBrain::Slots notes
+ * @return how many
+ */
+int Engine::conductorsSounding( int *notes ) const
+{
+    float vels[ClusterBrain::Slots];
+    int   n = m_brain.soundingNotes( notes, vels );
+    if ( m_brain2On )
+    {
+        int       more[ClusterBrain::Slots];
+        const int m = m_brain2.soundingNotes( more, vels );
+        for ( int k = 0; k < m && n < ClusterBrain::Slots; ++k )
+            if ( std::find( notes, notes + n, more[k] ) == notes + n ) notes[n++] = more[k];
+    }
+    return n;
+}
+
+/**
+ * @brief Two notes' distance as the tuning plays them, folded into the octave.
+ * @param[in] a  MIDI note
+ * @param[in] b  MIDI note
+ * @return cents, 0 .. 600
+ */
+double Engine::centsApart( int a, int b ) const
+{
+    const double c = std::fmod( std::fabs( 1200.0 * std::log2( frequencyOf( a ) / frequencyOf( b ) ) ), 1200.0 );
+    return std::min( c, 1200.0 - c );
+}
+
+/**
+ * @brief Whether two notes rub: a semitone, a major seventh or a tritone apart, as the tuning plays them.
+ * @param[in] a  MIDI note
+ * @param[in] b  MIDI note
+ * @return true when they rub
+ */
+bool Engine::rubs( int a, int b ) const
+{
+    const double c = centsApart( a, b );
+    return ( c > 25.0 && c < 150.0 ) || c > 550.0;
+}
+
+/**
+ * @brief How well a note fits the chord, in cents of what the tuning plays (not in keys: where a just scale's keys
+ *        snap, a key is not the interval its number says).
+ * @param[in] note   MIDI note
+ * @param[in] chord  the conductors' notes
+ * @param[in] n      how many
+ * @return 3 on a chord tone, 1 consonant, 0.5 a whole tone or minor seventh from one, 0 rubbing
+ */
+float Engine::figureFit( int note, const int *chord, int n ) const
+{
+    for ( int k = 0; k < n; ++k )
+        if ( centsApart( note, chord[k] ) <= 25.0 ) return 3.0f;
+    float w = 1.0f;
+    for ( int k = 0; k < n; ++k )
+    {
+        const double c = centsApart( note, chord[k] );
+        if ( c < 150.0 || c > 550.0 ) return 0.0f;   // a semitone, a major seventh, a tritone
+        if ( c < 250.0 ) w = 0.5f;                   // a whole tone, a minor seventh
+    }
+    return w;
+}
+
+/**
+ * @brief A figure's next note: steps before leaps, near its centre, fitting the chord.
+ * @param[in] around     the note before (or the centre)
+ * @param[in] avoid      the note it must not repeat, -1 none
+ * @param[in] chordTone  it must be a chord tone (a figure begins and ends on one)
+ * @param[in] centre     the figure's register
+ * @param[in] chord      the conductors' notes
+ * @param[in] n          how many
+ * @return MIDI note
+ */
+int Engine::drawFigureNote( int around, int avoid, bool chordTone, int centre, const int *chord, int n )
+{
+    // by the size of the step, 0 .. 7 semitones: seconds and thirds, a fourth less, the tritone hardly, a fifth
+    static const float Step[8] = { 0.6f, 1.0f, 1.0f, 0.8f, 0.8f, 0.5f, 0.15f, 0.35f };
+    float              weight[15];
+    float              total = 0.0f;
+    // a key the tuning plays as the note before is that note again (keys snap in a just scale)
+    const double avoidHz = avoid >= 0 ? frequencyOf( avoid ) : -1.0;
+    for ( int d = -7; d <= 7; ++d )
+    {
+        const int  c = around + d;
+        float      w = 0.0f;
+        const bool again =
+            c == avoid || ( avoidHz > 0.0 && std::fabs( std::log2( frequencyOf( c ) / avoidHz ) ) < 0.001 );
+        if ( !again && std::abs( c - centre ) <= 9 && c >= 24 && c <= 108 )
+        {
+            const float fit = figureFit( c, chord, n );
+            w = ( chordTone ? ( fit >= 3.0f ? 1.0f : 0.0f ) : fit ) * Step[std::abs( d )];
+        }
+        weight[d + 7] = w;
+        total += w;
+    }
+    if ( total <= 0.0f )
+    {   // nothing fits there: the chord tone nearest to it, in whatever octave
+        int best = around, bestDist = 999;
+        for ( int k = 0; k < n; ++k )
+        {
+            const int c =
+                chord[k] + 12 * static_cast<int>( std::lround( static_cast<float>( around - chord[k] ) / 12.0f ) );
+            const int dist = std::abs( c - around ) + ( c == avoid ? 12 : 0 );
+            if ( dist < bestDist )
+            {
+                bestDist = dist;
+                best = c;
+            }
+        }
+        return std::clamp( best, 24, 108 );
+    }
+    float u = m_figRng.uniform() * total;
+    for ( int d = -7; d <= 7; ++d )
+    {
+        u -= weight[d + 7];
+        if ( u < 0.0f ) return around + d;
+    }
+    return around;
+}
+
+/**
+ * @brief A figure's register: a fifth over the middle of the conductor's, each figure a little apart.
+ * @param[in] i  the figure
+ * @return MIDI note
+ */
+int Engine::figureCentre( int i ) const
+{
+    static const int Offset[MaxFigures] = { 0, 7, -5, 12 };
+    const int        lo = std::min( m_bp.m_low, m_bp.m_high ), hi = std::max( m_bp.m_low, m_bp.m_high );
+    const int        reg = static_cast<int>( std::lround( m_cur[ParamIdE::FIGURE_REGISTER] ) );
+    return std::clamp( std::min( ( lo + hi ) / 2 + 7 + Offset[std::clamp( i, 0, MaxFigures - 1 )], 79 ) + reg, 33, 99 );
+}
+
+/**
+ * @brief Composes a figure anew: begun and ended on a chord tone, an arch of strengths, a pace now and then held.
+ * @param[in] i      the figure
+ * @param[in] chord  the conductors' notes
+ * @param[in] n      how many
+ */
+void Engine::composeFigure( int i, const int *chord, int n )
+{
+    Figure   &f = m_figs[static_cast<size_t>( i )];
+    const int centre = figureCentre( i );
+    const int most = std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::FIGURE_NOTES] ) ), 1, FigureNotes );
+    f.m_most = most;
+    f.m_centre = centre;
+    // The first figure is the long one; the others draw their length.
+    f.m_count =
+        i == 0 ? most : 1 + std::min( most - 1, static_cast<int>( m_figRng.uniform() * static_cast<float>( most ) ) );
+    int   prev = -1;
+    float at = 0.0f;
+    for ( int k = 0; k < f.m_count; ++k )
+    {
+        const size_t s = static_cast<size_t>( k );
+        const bool   edge = k == 0 || k == f.m_count - 1;   // it begins and ends on a chord tone
+        prev = drawFigureNote( prev < 0 ? centre : prev, prev, edge, centre, chord, n );
+        f.m_note[s] = prev;
+        // an arch: the middle of a figure is its strongest
+        f.m_vel[s] = ( 0.55f + 0.35f * std::sin( 3.14159265f * ( static_cast<float>( k ) + 0.5f ) /
+                                                 static_cast<float>( f.m_count ) ) ) *
+                     ( 0.88f + 0.12f * m_figRng.uniform() );
+        f.m_at[s] = at;
+        // a pace to the next, now and then two (a held note), never quite even
+        at += ( m_figRng.uniform() < 0.25f ? 2.0f : 1.0f ) * ( 1.0f + 0.1f * m_figRng.bipolar() );
+    }
+    // its place: the figures stand apart, left and right in turn, like players
+    f.m_pan = ( 0.2f + 0.4f * m_figRng.uniform() ) * ( ( i % 2 == 0 ) == ( m_figRng.uniform() < 0.5f ) ? -1.0f : 1.0f );
+    f.m_clock = 0.0;
+    f.m_next = 0;
+}
+
+/**
+ * @brief The figures by a block: their notes due, to the chord as both conductors sound it now (Empyrean's
+ *        stepFigures). They rest when the conductor does.
+ * @param[in] dt   seconds in the block
+ * @param[in] on   plays a note (note, strength, figure); false when no voice is free -- the note is left out
+ * @param[in] off  lets a note go
+ */
+void Engine::stepFigures( double dt, const std::function<bool( int, float, int )> &on,
+                          const std::function<void( int )> &off )
+{
+    // What has sounded its length is let go (its release rings on).
+    for ( FigureHeld &h : m_figHeld )
+        if ( h.m_note >= 0 && ( h.m_left -= static_cast<float>( dt ) ) <= 0.0f )
+        {
+            off( h.m_note );
+            h.m_note = -1;
+        }
+    const int want =
+        m_bp.m_on ? std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::FIGURES] ) ), 0, MaxFigures ) : 0;
+    if ( want <= 0 )
+    {
+        if ( m_figActive > 0 )
+        {   // switched off: what sounds is let go, and they are composed anew the next time
+            for ( FigureHeld &h : m_figHeld )
+                if ( h.m_note >= 0 )
+                {
+                    off( h.m_note );
+                    h.m_note = -1;
+                }
+            for ( Figure &f : m_figs ) f.m_count = 0;
+            m_figActive = 0;
+        }
+        return;
+    }
+    // The chord they play to: both conductors' notes as they sound. They enter once there is one.
+    int       chord[ClusterBrain::Slots];
+    const int n = conductorsSounding( chord );
+    if ( n < 2 && m_figActive == 0 ) return;
+    m_figActive = want;
+    // The loops' lengths against the first's: in no simple ratio (the fourth root of two, three less the golden
+    // ratio, the golden ratio), so the figures never meet the same way twice.
+    static const double Ratio[MaxFigures] = { 1.0, 1.1892071, 1.3819660, 1.6180340 };
+    const double        every = std::max( m_cur[ParamIdE::FIGURE_EVERY], 1.0f );
+    const double        pace = std::max( m_cur[ParamIdE::FIGURE_PACE], 0.05f );
+    const int   most = std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::FIGURE_NOTES] ) ), 1, FigureNotes );
+    const float attack = std::max( m_cur[ParamIdE::FIGURE_ATTACK], 0.001f );
+    for ( int i = 0; i < MaxFigures; ++i )
+    {
+        Figure &f = m_figs[static_cast<size_t>( i )];
+        if ( i >= want )
+        {
+            f.m_count = 0;
+            continue;
+        }
+        if ( f.m_count == 0 )
+        {
+            if ( n < 2 ) continue;
+            composeFigure( i, chord, n );
+            // they enter one after the other, the first soon
+            f.m_wait = every * ( 0.1 + 0.37 * i + 0.15 * static_cast<double>( m_figRng.uniform() ) );
+        }
+        else if ( ( f.m_most != most || std::abs( figureCentre( i ) - f.m_centre ) > 4 ) && n >= 2 )
+        {   // the Notes knob moved, or the register: composed anew, where its loop stands
+            const double clock = f.m_clock;
+            composeFigure( i, chord, n );
+            f.m_clock = clock;
+            while ( f.m_next < f.m_count &&
+                    static_cast<double>( f.m_at[static_cast<size_t>( f.m_next )] ) * pace < clock )
+                ++f.m_next;   // what would have sounded already is not played late
+        }
+        if ( f.m_wait > 0.0 )
+        {
+            f.m_wait -= dt;
+            continue;
+        }
+        f.m_clock += dt;
+        while ( f.m_next < f.m_count &&
+                f.m_clock >= static_cast<double>( f.m_at[static_cast<size_t>( f.m_next )] ) * pace )
+        {
+            const size_t k = static_cast<size_t>( f.m_next++ );
+            int          note = f.m_note[k];
+            if ( n > 0 && figureFit( note, chord, n ) <= 0.0f )
+            {   // the harmony has moved under it: to the nearest note that fits (a chord tone first), and it stays
+                int best = note;
+                for ( int pass = 0; pass < 2 && best == note; ++pass )
+                    for ( int d : { -1, 1, -2, 2, -3, 3 } )   // three: a key that snaps onto its neighbour is no move
+                        if ( figureFit( note + d, chord, n ) >= ( pass == 0 ? 3.0f : 0.5f ) )
+                        {
+                            best = note + d;
+                            break;
+                        }
+                f.m_note[k] = note = best;
+            }
+            if ( !on( note, f.m_vel[k], i ) ) continue;   // a figure never takes a sounding voice
+            // held for most of a pace (its attack at the least), then let go
+            FigureHeld *slot = &m_figHeld[0];
+            for ( FigureHeld &h : m_figHeld )
+            {
+                if ( h.m_note < 0 )
+                {
+                    slot = &h;
+                    break;
+                }
+                if ( h.m_left < slot->m_left ) slot = &h;
+            }
+            if ( slot->m_note >= 0 ) off( slot->m_note );
+            slot->m_note = note;
+            slot->m_left = std::clamp( 0.8f * static_cast<float>( pace ), 0.2f, 4.0f ) + attack;
+            m_figPlayed.fetch_add( 1, std::memory_order_relaxed );
+            {   // what both conductors sound against it, as the tuning sounds it: the selftest's count (a chord tone
+                // does not count -- a cluster's chord holds seconds of its own)
+                int       all[ClusterBrain::Slots];
+                const int na = conductorsSounding( all );
+                bool      tone = false, rub = false;
+                for ( int c = 0; c < na; ++c )
+                {
+                    tone = tone || centsApart( note, all[c] ) <= 25.0;
+                    rub = rub || rubs( note, all[c] );
+                }
+                if ( rub && !tone ) m_figClash.fetch_add( 1, std::memory_order_relaxed );
+                if ( tone ) m_figTones.fetch_add( 1, std::memory_order_relaxed );
+            }
+        }
+        // The loop: as long as the knob says times the figure's own factor -- and as the figure itself at the least.
+        const double period = std::max(
+            every * Ratio[i], ( static_cast<double>( f.m_at[static_cast<size_t>( f.m_count - 1 )] ) + 1.5 ) * pace );
+        if ( f.m_clock >= period )
+        {
+            f.m_clock -= period;
+            f.m_next = 0;
+            if ( n >= 2 && m_figRng.uniform() < m_cur[ParamIdE::FIGURE_CHANGE] )
+            {   // it comes round changed: one note drawn anew, between its neighbours
+                const int k =
+                    std::min( f.m_count - 1, static_cast<int>( m_figRng.uniform() * static_cast<float>( f.m_count ) ) );
+                const size_t s = static_cast<size_t>( k );
+                const int    centre = figureCentre( i );
+                const int    around = k > 0 ? f.m_note[s - 1] : f.m_count > 1 ? f.m_note[1] : centre;
+                f.m_note[s] = drawFigureNote( around, f.m_note[s], k == 0 || k == f.m_count - 1, centre, chord, n );
+            }
+        }
+    }
+}
+
+/**
+ * @brief Plays a figure's note on a voice of the figures' own: a free one, else the quietest letting go.
+ * @param[in] note    MIDI note
+ * @param[in] vel     its strength
+ * @param[in] figure  the figure (its place)
+ * @return false when every voice still holds its note
+ */
+bool Engine::startFigureVoice( int note, float vel, int figure )
+{
+    Voice *slot = nullptr;
+    for ( auto &v : m_figVoices )
+        if ( v.m_note < 0 )
+        {
+            slot = &v;
+            break;
+        }
+    if ( slot == nullptr )
+        for ( auto &v : m_figVoices )
+            if ( v.m_releasing && ( slot == nullptr || v.m_env < slot->m_env ) ) slot = &v;
+    if ( slot == nullptr ) return false;
+    Voice &v = *slot;
+    v = Voice{};
+    v.m_note = note;
+    v.m_source = 5;
+    v.m_vel = vel;
+    v.m_age = ++m_voiceClock;
+    v.m_plane = 0;
+    v.m_pan = std::clamp( m_figs[static_cast<size_t>( std::clamp( figure, 0, MaxFigures - 1 ) )].m_pan +
+                              0.05f * m_figRng.bipolar(),
+                          -1.0f, 1.0f );
+    v.m_untilNext = 0.0;   // its first grain at once: a line's note begins when it is played
+    for ( float &w : v.m_walk ) w = m_figRng.bipolar();
+    return true;
+}
+
+/**
+ * @brief Lets a figure's note go into its release.
+ * @param[in] note  MIDI note
+ */
+void Engine::stopFigureVoice( int note )
+{
+    for ( auto &v : m_figVoices )
+        if ( v.m_note == note && !v.m_releasing )
+        {
+            v.m_releasing = true;
+            return;
+        }
+}
+
+/** @brief Forgets the figures: composed anew, nothing held, their voices silent. */
+void Engine::clearFigures()
+{
+    for ( Figure &f : m_figs ) f = Figure{};
+    for ( FigureHeld &h : m_figHeld ) h = FigureHeld{};
+    for ( Voice &v : m_figVoices ) v = Voice{};
+    m_figActive = 0;
+    m_figMatch = 1.0f;
 }
 
 /** @brief Remakes the scale when Scale or Root changed. */
@@ -1292,14 +1694,20 @@ void Engine::pushRequest( const GrainRequest &r, int gen, int voice, float pan, 
  * @param[in]     bed     a bed voice: long, calm grains on its chord tone, wide and far, its envelope moving to the
  *                        level the voices leave room for (13.11.2026)
  * @param[in]     side    a ground voice's half: -1 left, 1 right (Phase 7.3), 0 the rest
+ * @param[in]     figure  a figure's note (Phase 7.5): its own envelope, short tonal grains on its pitch, a point near
+ *                        the ear, as loud as the chord's voices together times Figure Level
  */
-void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, bool bed, int side )
+void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, bool bed, int side, bool figure )
 {
     const ParamValues &p = m_cur;
     const float        fdt = static_cast<float>( dt );
     // the envelope: linear rise, exponential fall (-60 dB over Release); the ground's slower, it carries
-    const float attack = ground ? std::max( p[ParamIdE::ATTACK], 2.0f ) : p[ParamIdE::ATTACK];
-    const float release = ground ? std::max( p[ParamIdE::RELEASE], 4.0f ) : p[ParamIdE::RELEASE];
+    const float attack = ground   ? std::max( p[ParamIdE::ATTACK], 2.0f )
+                         : figure ? p[ParamIdE::FIGURE_ATTACK]
+                                  : p[ParamIdE::ATTACK];
+    const float release = ground   ? std::max( p[ParamIdE::RELEASE], 4.0f )
+                          : figure ? p[ParamIdE::FIGURE_RELEASE]
+                                   : p[ParamIdE::RELEASE];
     if ( bed )
     {   // the bed's envelope moves to its aim, slower down than up
         const float aim = v.m_releasing ? 0.0f : v.m_aim;
@@ -1307,8 +1715,13 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     }
     else if ( v.m_releasing )
         v.m_env *= std::exp( -6.9f * fdt / std::max( release, 0.01f ) );
+    else if ( figure && v.m_peaked )   // a figure's note past its attack falls to its sustain (Empyrean's)
+        v.m_env += ( FigureSustain - v.m_env ) * ( 1.0f - std::exp( -fdt / FigureDecay ) );
     else
+    {
         v.m_env = std::min( 1.0f, v.m_env + fdt / std::max( attack, 0.005f ) );
+        v.m_peaked = v.m_env >= 1.0f;
+    }
     if ( v.m_releasing && v.m_env < 0.001f )
     {
         v.m_note = -1;
@@ -1328,22 +1741,28 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         ( SwarmOwnCents * v.m_walk[2] + std::sqrt( 1.0f - SwarmOwnCents * SwarmOwnCents ) * m_globalWalk[2] );
     const float densFactor = std::exp( swarm * 0.7f * sw[3] );
 
-    const float length = ground ? p[ParamIdE::GROUND_LENGTH] : bed ? p[ParamIdE::BED_LENGTH] : p[ParamIdE::LENGTH];
-    const float density = ground ? GroundOverlap / length
-                          : bed  ? BedOverlap / length
-                                 : p[ParamIdE::DENSITY] * densFactor * std::max( v.m_env, 0.05f );
-    const float overlap = ground ? GroundOverlap
-                          : bed  ? BedOverlap
-                                 : std::max( 1.0f, p[ParamIdE::DENSITY] * densFactor * length );
+    const float length = ground   ? p[ParamIdE::GROUND_LENGTH]
+                         : bed    ? p[ParamIdE::BED_LENGTH]
+                         : figure ? std::clamp( FigureGrain * p[ParamIdE::FIGURE_PACE], FigureGrainMin, FigureGrainMax )
+                                  : p[ParamIdE::LENGTH];
+    const float density = ground   ? GroundOverlap / length
+                          : bed    ? BedOverlap / length
+                          : figure ? FigureOverlap / length
+                                   : p[ParamIdE::DENSITY] * densFactor * std::max( v.m_env, 0.05f );
+    const float overlap = ground   ? GroundOverlap
+                          : bed    ? BedOverlap
+                          : figure ? FigureOverlap
+                                   : std::max( 1.0f, p[ParamIdE::DENSITY] * densFactor * length );
     const float velGain = 1.0f - p[ParamIdE::VELOCITY] + p[ParamIdE::VELOCITY] * v.m_vel;
     // Phase 7.3: the voice's plane, Depth apart -- a near voice over the middle, a far one under it; the ground in two
     // halves, each at half the power
     const float planes = p[ParamIdE::PLANE_DEPTH];
     const int   plane = ground || bed ? 1 : v.m_plane;
     const float planeGain = dbToGain( planes * PlaneDb * static_cast<float>( 1 - plane ) );
-    const float level = ( ground ? GroundLevel * ( side != 0 ? 0.70710678f : 1.0f )
-                          : bed  ? BedLevel
-                                 : VoiceLevel * velGain * planeGain ) *
+    const float level = ( ground   ? GroundLevel * ( side != 0 ? 0.70710678f : 1.0f )
+                          : bed    ? BedLevel
+                          : figure ? VoiceLevel * velGain * FigureLift * p[ParamIdE::FIGURE_LEVEL] * m_figMatch
+                                   : VoiceLevel * velGain * planeGain ) *
                         std::sqrt( v.m_env ) / std::sqrt( overlap );
     const float farAt = p[ParamIdE::DISTANCE] + planes * PlaneSpan * static_cast<float>( plane - 1 );
     const float farSpread = 0.15f + ( PlaneSpread - 0.15f ) * planes;
@@ -1353,14 +1772,14 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     const float panSpread = nearVoice ? 1.0f - NearPanKeep * planes : 1.0f;
 
     float tmpl[12];
-    makeTemplate( v.m_note, ground ? 0.15f : bed ? 0.6f : p[ParamIdE::CHORD], tmpl );
+    makeTemplate( v.m_note, ground || figure ? 0.15f : bed ? 0.6f : p[ParamIdE::CHORD], tmpl );
     std::uint32_t h = 2166136261u;
     for ( float t : tmpl ) h = ( h ^ static_cast<std::uint32_t>( std::lround( t * 64.0f ) ) ) * 16777619u;
     const bool newChord = h != v.m_tmplHash;
     v.m_tmplHash = h;
 
-    const float        pulse = bed ? 0.0f : p[ParamIdE::PULSE];   // the bed neither pulses nor bursts
-    const float        branch = bed ? 0.0f : 0.9f * p[ParamIdE::BURST];
+    const float pulse = bed || figure ? 0.0f : p[ParamIdE::PULSE];   // the bed and a figure neither pulse nor burst
+    const float branch = bed || figure ? 0.0f : 0.9f * p[ParamIdE::BURST];
     const float base = density * ( 1.0f - branch );
     const float fs = static_cast<float>( m_cfg.m_sampleRate );
     const float tune = centsOf( v.m_note );
@@ -1487,6 +1906,44 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             if ( ( r.m_flags & REQ_FOLLOW ) && !anchorLive ) r.m_flags &= ~REQ_FOLLOW;
             r.m_gen = ( r.m_flags & REQ_FOLLOW ) ? v.m_anchorGen : birthGen();
             pushRequest( r, r.m_gen, index, bp, r.m_centre, r.m_length / fs, gain );
+        }
+        else if ( figure )
+        {   // a figure's note (Phase 7.5): its pitch held, tonal by Figure Pure, short grains, a point near the ear
+            const float pure = p[ParamIdE::FIGURE_PURE];
+            r.m_centre = static_cast<float>( v.m_note );
+            r.m_harmony = std::max( p[ParamIdE::HARMONY], 0.6f + 0.35f * pure );
+            r.m_bright = std::clamp( p[ParamIdE::BRIGHT] - 0.15f * pure + 0.5f * brightOff + 0.03f * m_rng.bipolar() -
+                                         BrightPerOctave * std::max( 0.0f, ( r.m_centre - 60.0f ) / 12.0f ),
+                                     0.0f, 1.0f );
+            r.m_noise = p[ParamIdE::NOISE] * ( 1.0f - pure );
+            // a struck line's note begins on a strike of the recordings: its first grain asks for an onset, and is
+            // let ring twice as long
+            const bool strike = births == 1 && v.m_anchor < 0 && p[ParamIdE::FIGURE_ATTACK] < 0.1f;
+            r.m_onset = strike ? 1.0f : 0.0f;
+            r.m_onsetWeight = strike ? 2.0f : 2.0f * std::max( p[ParamIdE::CALM], 0.5f );
+            r.m_focus = std::max( p[ParamIdE::FOCUS], 0.5f * pure );
+            r.m_temperature = ( 0.005f + 0.25f * variety * variety ) * ( 1.0f - 0.8f * pure );
+            r.m_cents = tune + centsOff + p[ParamIdE::DETUNE] * g * ( 1.0f - pure );
+            r.m_length =
+                std::max( 16.0f, length * ( strike ? 2.0f : 1.0f ) * std::exp( 0.15f * m_rng.bipolar() ) * fs );
+            const float fp =
+                std::clamp( v.m_pan + 0.15f * ( 1.0f - pure ) * m_rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
+            const float ft = ( fp + 1.0f ) * 0.78539816f;
+            r.m_gainL = std::cos( ft ) * 1.41421356f * gain;
+            r.m_gainR = std::sin( ft ) * 1.41421356f * gain;
+            r.m_far = std::clamp( p[ParamIdE::FIGURE_DEPTH] + 0.04f * m_rng.bipolar(), 0.0f, 1.0f );
+            r.m_bus =
+                m_rng.uniform() < 1.0f - p[ParamIdE::FIGURE_DEPTH] ? 2 : 0;   // near: past the blur, as a near voice
+            r.m_shape = 0.0f;
+            r.m_flat = 0.3f;
+            r.m_sourceWidth = p[ParamIdE::SOURCE_WIDTH] * ( 1.0f - 0.9f * pure );
+            r.m_flags = REQ_OCTAVE;
+            if ( v.m_anchor >= 0 && !( newChord && births == 1 ) &&
+                 m_rng.uniform() < std::max( p[ParamIdE::COHERENCE], 0.7f ) )
+                r.m_flags |= REQ_FOLLOW;
+            if ( ( r.m_flags & REQ_FOLLOW ) && !anchorLive ) r.m_flags &= ~REQ_FOLLOW;
+            r.m_gen = ( r.m_flags & REQ_FOLLOW ) ? v.m_anchorGen : birthGen();
+            pushRequest( r, r.m_gen, index, fp, r.m_centre, r.m_length / fs, gain );
         }
         else
         {
@@ -2039,6 +2496,8 @@ void Engine::maskPartials( int n )
         if ( b.m_note >= 0 ) add( b.m_note );
     for ( const auto &g : m_ground )
         if ( g.m_note >= 0 ) add( g.m_note );
+    for ( const auto &f : m_figVoices )   // the figures' notes (Phase 7.5): their hall is theirs too
+        if ( f.m_note >= 0 ) add( f.m_note );
     if ( m_dropLeft > 0.0 && m_dropNote >= 0 )
     {
         add( m_dropNote );
@@ -2917,6 +3376,7 @@ void Engine::renderBlock()
         for ( auto &g : m_ground ) g = Voice{};
         for ( auto &g : m_groundR ) g = Voice{};
         for ( auto &b : m_bed ) b = Voice{};
+        clearFigures();
         m_leveler.reset();
         m_levGain = 1.0f;
         m_groundNote = -1;
@@ -3011,6 +3471,10 @@ void Engine::renderBlock()
                          else
                              stopVoice( e.m_note, 4 );
                      } );
+    // the figures (Phase 7.5), to the chord as both conductors sound it now
+    stepFigures(
+        dt, [this]( int note, float vel, int fig ) { return startFigureVoice( note, vel, fig ); },
+        [this]( int note ) { stopFigureVoice( note ); } );
     m_rootView.store( m_brain.root(), std::memory_order_relaxed );
 
     // 3. The voices and the drops: this block's births.
@@ -3061,6 +3525,32 @@ void Engine::renderBlock()
             b.m_env *= std::exp( -static_cast<float>( dt ) / BedFall );
             if ( b.m_env < 0.001f ) b.m_note = -1;
         }
+    }
+    for ( int k = 0; k < FigureVoices; ++k )
+    {   // the figures' voices (Phase 7.5): near, on streams of their own
+        Voice &f = m_figVoices[static_cast<size_t>( k )];
+        if ( f.m_note < 0 ) continue;
+        if ( haveCorpus )
+            scheduleVoice( FigureStream + k, f, n, dt, false, false, 0, true );
+        else
+        {
+            f.m_env *=
+                std::exp( -6.9f * static_cast<float>( dt ) / std::max( m_cur[ParamIdE::FIGURE_RELEASE], 0.05f ) );
+            if ( f.m_env < 0.001f ) f.m_note = -1;
+        }
+    }
+    {   // the figures stand against the chord's voices together (Empyrean's): a note of theirs as loud as all of them
+        // times Level -- not under half a voice (a line over a chord still arriving is heard), not over three
+        const float vg = m_cur[ParamIdE::VELOCITY];
+        float       power = 0.0f;
+        for ( const auto &v : m_voices )
+            if ( v.m_note >= 0 )
+            {
+                const float g = 1.0f - vg + vg * v.m_vel;
+                power += v.m_env * g * g;
+            }
+        m_figMatch += ( std::clamp( std::sqrt( power ), 0.5f, 3.0f ) - m_figMatch ) *
+                      ( 1.0f - std::exp( -static_cast<float>( dt ) / 4.0f ) );
     }
 
     // 4. The GPU.

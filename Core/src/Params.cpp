@@ -311,7 +311,7 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::BRAIN_SURPRISE, "brain_surprise", "Surprise", "Character", 0.f, 1.f, 0.5f, 1.f, "" ),
     F( P::BRAIN_HOMEOSTAT, "brain_homeostat", "Homeostat", "Character", 0.f, 1.f, 0.f, 1.f, "" ),
     F( P::BRAIN_DEJAVU, "brain_dejavu", "Deja Vu", "Character", 0.f, 1.f, 0.f, 1.f, "" ),
-    I( P::BRAIN_LOOP, "brain_loop", "Figure", "Character", 1.f, 16.f, 8.f, "" ),
+    I( P::BRAIN_LOOP, "brain_loop", "Ring", "Character", 1.f, 16.f, 8.f, "" ),
     F( P::BRAIN_SPREAD, "brain_spread", "Spread", "Character", 0.f, 1.f, 0.5f, 1.f, "" ),
     F( P::BRAIN_BIAS, "brain_bias", "Bias", "Character", -1.f, 1.f, 0.f, 1.f, "" ),
     F( P::BRAIN_LAYERS, "brain_layers", "Layers", "Voicing", 0.f, 1.f, 0.f, 1.f, "" ),
@@ -330,6 +330,17 @@ constexpr ParamDesc Table[NumParams] = {
     I( P::BRAIN2_INTERVAL, "brain2_interval", "Interval", "Conductor", -24.f, 24.f, -12.f, "st" ),
     I( P::BRAIN2_NOTES, "brain2_notes", "Notes 2", "Conductor", 1.f, 6.f, 2.f, "" ),
     F( P::BRAIN2_RATE, "brain2_rate", "Rate 2", "Conductor", 2.f, 300.f, 60.f, 0.5f, "s" ),
+    I( P::FIGURES, "figures", "Figures", "Figures", 0.f, 4.f, 0.f, "" ),
+    F( P::FIGURE_EVERY, "figure_every", "Loop", "Figures", 6.f, 120.f, 22.f, 0.5f, "s" ),
+    I( P::FIGURE_NOTES, "figure_notes", "Notes", "Figures", 1.f, 6.f, 3.f, "" ),
+    F( P::FIGURE_PACE, "figure_pace", "Pace", "Figures", 0.15f, 6.f, 1.2f, 0.5f, "s" ),
+    F( P::FIGURE_CHANGE, "figure_change", "Change", "Figures", 0.f, 1.f, 0.25f, 1.f, "" ),
+    I( P::FIGURE_REGISTER, "figure_register", "Register", "Figures", -24.f, 24.f, 0.f, "st" ),
+    F( P::FIGURE_LEVEL, "figure_level", "Level", "Figures", 0.f, 1.f, 0.7f, 1.f, "" ),
+    F( P::FIGURE_ATTACK, "figure_attack", "Attack", "Figures", 0.005f, 5.f, 0.08f, 0.4f, "s" ),
+    F( P::FIGURE_RELEASE, "figure_release", "Release", "Figures", 0.2f, 30.f, 5.f, 0.5f, "s" ),
+    F( P::FIGURE_DEPTH, "figure_depth", "Depth", "Figures", 0.f, 1.f, 0.2f, 1.f, "" ),
+    F( P::FIGURE_PURE, "figure_pure", "Pure", "Figures", 0.f, 1.f, 0.7f, 1.f, "" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

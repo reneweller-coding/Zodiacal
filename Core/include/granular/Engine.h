@@ -72,7 +72,11 @@ constexpr int GroundStream = MaxVoices + 1;   ///< the ground voices' streams (t
 constexpr int BedVoices = 6;                  ///< the bed's voices: three notes, three fading
 constexpr int GroundStreamR = MaxVoices + 3;         ///< the ground's right halves' streams (Phase 7.3)
 constexpr int BedStream = MaxVoices + 5;             ///< the bed's first stream
-constexpr int Streams = MaxVoices + 5 + BedVoices;   ///< streams the GPU remembers
+constexpr int FigureVoices = 8;                      ///< the figures' voices (Phase 7.5): never a chord voice
+constexpr int FigureStream = MaxVoices + 5 + BedVoices;             ///< the figures' first stream
+constexpr int Streams = MaxVoices + 5 + BedVoices + FigureVoices;   ///< streams the GPU remembers
+constexpr int MaxFigures = 4;                                       ///< figures at most (Phase 7.5, Empyrean's)
+constexpr int FigureNotes = 6;                                      ///< notes a figure has at most
 
 /** @brief How an engine is laid out; fixed between prepare() and release(). */
 struct EngineConfig
@@ -274,13 +278,19 @@ public:
     int sounding( int *notes, float *gains ) const;
     /** @return the conductor's root (MIDI) */
     int conductorRoot() const { return m_rootView.load( std::memory_order_relaxed ); }
+    /** @return the figures' notes played since prepare (Phase 7.5) */
+    int figureNotes() const { return m_figPlayed.load( std::memory_order_relaxed ); }
+    /** @return of them, the ones that began a semitone, a major seventh or a tritone from a conductor's note */
+    int figureClashes() const { return m_figClash.load( std::memory_order_relaxed ); }
+    /** @return of them, the ones on a note a conductor sounds */
+    int figureChordTones() const { return m_figTones.load( std::memory_order_relaxed ); }
     /**
      * @brief The conductors on their own clock with nothing rendered (Phase 7.5, as Noctuary's): an hour of their notes
      *        in a second, the way the selftest measures how they choose. Reads the parameters as set, unmodulated; not
      *        while the engine renders.
      * @param[in] seconds  how long
      * @param[in] dt       the step, seconds
-     * @param[in] sink     receives the time, the conductor (1 the first, 2 the second) and the event
+     * @param[in] sink     receives the time, the conductor (1 the first, 2 the second, 3 the figures) and the event
      */
     void auditConductor( double seconds, double dt,
                          const std::function<void( double, int, const BrainEvent & )> &sink );
@@ -365,6 +375,7 @@ private:
         int           m_source = 0;   ///< 0 played, 1 the conductor, 2 the ground, 3 the bed, 4 the second conductor
         float  m_vel = 1.0f;         ///< its velocity
         float         m_aim = 0.0f;         ///< a bed voice: the level its envelope moves to
+        bool          m_peaked = false;     ///< a figure's note: its attack is over (Phase 7.5)
         bool   m_releasing = false;  ///< let go
         float  m_env = 0.0f;         ///< its envelope, 0 .. 1
         double m_untilNext = 0.0;    ///< samples to its next birth
@@ -404,7 +415,20 @@ private:
     void requestCorpus();
     void requestRoom( float level );
     void loadRoom( int index, const std::string &library );
-    void scheduleVoice( int index, Voice &v, int n, double dt, bool ground = false, bool bed = false, int side = 0 );
+    void scheduleVoice( int index, Voice &v, int n, double dt, bool ground = false, bool bed = false, int side = 0,
+                        bool figure = false );
+    int conductorsSounding( int *notes ) const;
+    double centsApart( int a, int b ) const;
+    bool rubs( int a, int b ) const;
+    float figureFit( int note, const int *chord, int n ) const;
+    int drawFigureNote( int around, int avoid, bool chordTone, int centre, const int *chord, int n );
+    int figureCentre( int i ) const;
+    void composeFigure( int i, const int *chord, int n );
+    void stepFigures( double dt, const std::function<bool( int, float, int )> &on,
+                      const std::function<void( int )> &off );
+    bool startFigureVoice( int note, float vel, int figure );
+    void stopFigureVoice( int note );
+    void clearFigures();
     void updateGround( double dt );
     void updateBed( double dt );
     void renderSub( int n );
@@ -499,6 +523,37 @@ private:
 
     // the bed, the leveler, the tamed highs (13.11.2026)
     std::array<Voice, BedVoices> m_bed;                  ///< the bed's voices
+
+    // the figures (Phase 7.5, Empyrean's of 11.11.2026): the near tones
+    /** @brief A figure: a short motif on a loop of its own length. */
+    struct Figure
+    {
+        int                            m_count = 0;     ///< its notes (0: not composed)
+        int                            m_most = 0;      ///< the Notes knob it was composed with
+        int                            m_centre = 60;   ///< the register it was composed in
+        std::array<int, FigureNotes>   m_note{};        ///< their pitches, MIDI
+        std::array<float, FigureNotes> m_vel{};         ///< their strengths, 0 .. 1
+        std::array<float, FigureNotes> m_at{};          ///< where each begins, in paces from the loop's start
+        double                         m_clock = 0.0;   ///< seconds into its loop
+        double                         m_wait = 0.0;    ///< seconds before it enters
+        int                            m_next = 0;      ///< its next note
+        float                          m_pan = 0.0f;    ///< where it stands
+    };
+    /** @brief A figure's note sounding until it is let go. */
+    struct FigureHeld
+    {
+        int   m_note = -1;     ///< MIDI, -1 none
+        float m_left = 0.0f;   ///< seconds until it is let go
+    };
+    std::array<Figure, MaxFigures>  m_figs;                 ///< the figures
+    std::array<FigureHeld, 12>      m_figHeld;              ///< their notes held
+    std::array<Voice, FigureVoices> m_figVoices;            ///< the voices that play them, near
+    int                             m_figActive = 0;        ///< how many play (0: none composed)
+    float                           m_figMatch = 1.0f;      ///< the chord's voices together (their power's root)
+    Rng                             m_figRng;               ///< their dice, from the seed alone
+    std::atomic<int>                m_figPlayed{ 0 };       ///< notes they played since prepare
+    std::atomic<int>                m_figClash{ 0 };        ///< of them, the ones that rubbed against a conductor's
+    std::atomic<int>                m_figTones{ 0 };        ///< of them, the ones on a conductor's note
     GrainLeveler                 m_leveler;              ///< the grains' level toward its long average (Leveler.h)
     float                        m_levGain = 1.0f;       ///< the leveler's gain at the last block's end
     Svf    m_tameSplit[4];         ///< the tamer's measures: high passes at 1425 and 5700 Hz, L and R

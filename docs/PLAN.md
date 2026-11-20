@@ -380,16 +380,29 @@ unbedingt so hier übernehmen!" -- before 7.4, whose measure waits ("Später"). 
 - Selftest `Conductors`: 0.0 % rubbing across the two in three hours, none inside one at Consonance 0.95.
 - The audit: balance, width and range as 7.3 left them; the harmony rows unmoved (0.5 moves a minute) -- the figures'.
 
+## Phase 7.5, session two (20.11.2026): Empyrean's figures as the near tones (docs/PLAN_SOUND.md 5.5)
+
+After hoerprobe10 ("Passt, Sitzung zwei"):
+
+- Eleven knobs on a "Figures" page; up to four motifs on loops of unequal length, each note fitted against both
+  conductors' sounding notes, played by eight figure voices on GPU streams of their own, near, short tonal grains, a
+  struck note beginning on an onset of the recordings; their level the chord's voices together times Level, +6 dB.
+- The bank: figures in 3,152 presets -- lines of bells where the palette is struck, single sung notes where it sings,
+  none over a field or where the conductor is off.
+- Selftest `Figures`: an hour, 6,784 figure notes, none rubbing against either conductor.
+- The audit: balance, width and range as before; Cloud Bowl's bells 9.9 LU over its 30 s (limit 9); the harmony
+  rows hardly moved (0.5 -> 0.7 moves a minute).
+
 ## Open
 
 - **The sound plan, Phase 7 (docs/PLAN_SOUND.md, 18.11.2026):** the user on 0.6.0 -- still far too little bass, too
-  bright, hardly harmonic, no epic width and depth. 7.0-7.3 done (7.3: wide lows, planes, the slow form); next 7.5,
-  the conductors (the user, 19.11.2026: "Die sollten wir auch unbedingt so hier übernehmen!"; Noctuary's ClusterBrain
-  rounds, Brain 2, Empyrean's figures as the near tones; docs/PLAN_SOUND.md 5.5), then 7.4 (the bank as played: its
-  levels, map and journeys; the fourteen hours of GPU need the user's go -- "Später").
-- Listening (the user): hoerprobe10 (work/renders/hoerprobe10, Phase 7.5 session one: the conductors; Brain 2 in 04, 07,
-  13 and the ten minutes of Choir Psalm as 16). hoerprobe6, 7, 8 and 9 passed (19.11.2026); hoerprobe7b (the chord
-  mask) not answered.
+  bright, hardly harmonic, no epic width and depth. 7.0-7.3 done (7.3: wide lows, planes, the slow form); 7.5, the
+  conductors (the user, 19.11.2026: "Die sollten wir auch unbedingt so hier übernehmen!"), done in two sessions
+  (Noctuary's ClusterBrain rounds and Brain 2; Empyrean's figures as the near tones; docs/PLAN_SOUND.md 5.5); next
+  7.4 (the bank as played: its levels, map and journeys; the fourteen hours of GPU need the user's go -- "Später").
+- Listening (the user): hoerprobe11 (work/renders/hoerprobe11, Phase 7.5 session two: the figures in 01, 02, 04, 05,
+  06, 07 and the ten minutes of Cloud Bowl as 16). hoerprobe10 passed (20.11.2026), 6 - 9 passed (19.11.2026);
+  hoerprobe7b (the chord mask) not answered.
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
 - Rich's measured conductor carried to Noctuary's Sleep Concert pack and Empyrean's Sleep Concert group (the user asked).
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had

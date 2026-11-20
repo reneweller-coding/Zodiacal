@@ -722,6 +722,43 @@ the bank's levels must be measured on the conductors it will play with.
 3. Selftest (no figure note rubs against a conductor's, each begins on a chord tone), audit (the harmony rows, the
    intervals, ticks), pluginval, `work/renders/hoerprobe11`. Commit. **Stop.** Then 7.4.
 
+**Session two done 20.11.2026** (the set `work/audit/p75c` against session one's `work/audit/p75`):
+- **Eleven knobs** on a page of their own, "Figures" (`figures`, `figure_every`, `figure_notes`, `figure_pace`,
+  `figure_change`, `figure_register`; `figure_level`, `figure_attack`, `figure_release`, `figure_depth`,
+  `figure_pure`), Empyrean's ranges and defaults. Brain 1's "Loop" is called "Ring" now (two knobs of one name). An
+  older state keeps them off (setState).
+- **The engine** as Empyrean's 11.11.2026: up to four motifs on loops of unequal length (1, 1.19, 1.38, 1.62 times
+  Figure Every), each note fitted in cents of the tuning against both conductors' sounding notes (`figureFit`: no
+  semitone, major seventh or tritone to one unless it is one of theirs), arch velocities, now and then a held pace.
+  Eight figure voices of their own on own GPU streams (`FigureStream`): a figure never takes a chord voice. Their
+  envelope: the attack, a decay to 0.55 over 1.5 s, the release. Their grains short (0.45 of the pace, 0.12 - 0.7 s),
+  tonal by Figure Pure, near by Figure Depth (plus or minus 0.04; the clear bus by chance 1 - depth); a struck note's
+  first grain asks the corpus for an onset and is twice as long. Their level is the chord's voices together
+  (`m_figMatch`, followed over 4 s) times Figure Level times `FigureLift` 2 (+6 dB: at Empyrean's scale they stood
+  some 10 dB under the rest -- the chord's grains go through the blur, the ensemble and the hall and the bed carries
+  the chord, a figure is dry; work/audit/probe75f added 0.4 LU in the median of nine presets with figures). Their
+  partials go into the chord mask; the panic clears them.
+- **Selftest** `Figures`: both conductors (the second on the fifth, chords of its own), four figures that change,
+  chords every 15 s, an hour: 6,784 figure notes, **none** rubbing against a conductor's, 5,262 on one of their notes;
+  as played, 15 notes in 30 s, 1,286 grains on the figure streams, the farthest at 0.14.
+- **The bank** (`figure_rule`): figures in 3,152 presets -- none where the conductor is off or the palette is a
+  field; lines of two to five notes where the palette is struck (Bowls & Bells, Glass & Ice, Keys & Mallets,
+  Plucked: chance 0.7, attack 8 - 50 ms), single sung notes, seldom two, where it sings or holds and in the slow and
+  night moods (1,183 presets, attack 1.2 - 4 s, level 0.6 - 0.95: at 0.3 - 0.5 they were not heard,
+  work/audit/probe75g), 0.15 over a noisy texture, 0.6 elsewhere; the sparse archetypes (Pulse, Lattice, Burst, Rain,
+  Cinder) at a third of the level (Pulse Harp's line stood 4.3 LU over the rest); 916 with the figures a fourth,
+  fifth or octave off.
+- **Results** (session one -> two): balance, width and lows as they were (bass -6.06 -> -6.09, presence -23.58 ->
+  -23.58, its loud tenth -17.65 -> -18.05, presence outliers 3 -> 1 of 24); the long four's range 9.7 -> 9.4 LU; the
+  outliers over their 30 s 5.15 -> 5.15 in the median, but **Cloud Bowl 9.9 LU** (the limit 9, Rich's upper quartile
+  7.9): three lines of bells at a pace of 2.4 s over a quiet chord; ticks 230 -> 239 (15 of 24 over 216); thirds 0.29
+  -> 0.30, fifths 0.36 -> 0.37. **The harmony moved little: 0.5 -> 0.7 moves a minute** (Rich 7 - 15), stands
+  9.9 -> 9.8 s. 78 % of the figure notes stand on a conductor's note, the rest on a fitted neighbour, and a near note
+  over the held chord, the bed and the ground does not turn a two-second chroma frame's correlation under 0.8. That
+  row asks for chords that change, not for notes over them; it stays open for the user's ear.
+- Listening set `work/renders/hoerprobe11`: figures in 01 Cloud Bowl, 02 Mosaic Chime, 04 Choir Psalm, 05 Scan
+  Bow, 06 Haze Drone and 07 Pulse Harp; the ten minutes of Cloud Bowl as 16.
+
 ### 5.4 Phase 7.4 -- the bank as played (one session and a night)
 
 1. `make_presets.py` with everything 7.1-7.3 added (planes, chord mask, form rows, the lower brightness, the tonal
@@ -764,6 +801,7 @@ the bank's levels must be measured on the conductors it will play with.
 
 9. The conductors (19.11.2026): **"Die sollten wir auch unbedingt so hier übernehmen!"** -- Phase 7.5 (5.5), before
    7.4; 7.4's measure: **"Später"**.
+10. hoerprobe10 (Phase 7.5, session one): **"Passt, Sitzung zwei"** (20.11.2026) -- the conductors stand.
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3), and the go-ahead for the bank measure's fourteen hours of GPU (5.4).

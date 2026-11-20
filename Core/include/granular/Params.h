@@ -252,6 +252,17 @@ enum class ParamIdE : int
     BRAIN2_INTERVAL,    ///< its root and register against the first one's, semitones
     BRAIN2_NOTES,       ///< its notes at once
     BRAIN2_RATE,        ///< seconds between its events
+    FIGURES,            ///< 0 .. 4: the figures, motifs that come round on loops of unequal length (Empyrean's)
+    FIGURE_EVERY,       ///< s: the first figure's loop; the others' are longer by irrational factors
+    FIGURE_NOTES,       ///< 1 .. 6: the notes of the first figure (the others draw up to as many)
+    FIGURE_PACE,        ///< s: from one note of a figure to the next
+    FIGURE_CHANGE,      ///< 0 .. 1: how often a figure renews one of its notes when it has come round
+    FIGURE_REGISTER,    ///< semitones: the figures' register against the conductor's
+    FIGURE_LEVEL,       ///< 0 .. 1: their notes against the chord's voices together
+    FIGURE_ATTACK,      ///< s: their notes' attack (under 0.1 s a note begins on a strike of the recordings)
+    FIGURE_RELEASE,     ///< s: and release
+    FIGURE_DEPTH,       ///< 0 .. 1: where they stand, 0 at the ear
+    FIGURE_PURE,        ///< 0 .. 1: how tonal, narrow and in tune their grains are against the chord's
 
     COUNT   ///< the number of parameters
 };

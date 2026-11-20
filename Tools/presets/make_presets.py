@@ -317,6 +317,57 @@ def draw(r, v):
     return v
 
 
+#: Phase 7.5: palettes whose sound is struck or plucked -- a figure there is a line of bells
+FIGURE_STRUCK = {"Bowls & Bells", "Glass & Ice", "Keys & Mallets", "Plucked"}
+#: ... and those that sing or hold -- a figure there is a sung note, seldom two
+FIGURE_SUNG = {"Choir & Chant", "Pads & Drones", "Organs & Horns"}
+#: the sparse archetypes: a line stands out over them by itself (Pulse Harp's lines added 3.5 - 4.3 LU at the level
+#: the others needed to be heard at all) -- a third of the level
+FIGURE_SPARSE = {"Pulse", "Lattice", "Burst", "Rain", "Cinder"}
+#: the archetypes that are slow surfaces: sung as well
+FIGURE_SUNG_WORDS = {"Choir", "Canticle", "Lull", "Breathing", "Monolith", "Sediment", "Deep", "Veil", "Bloom"}
+
+
+def figure_rule(v, word, pal, field, mi, f):
+    """The figures (Phase 7.5, Empyrean's of 11.11.2026, the near tones): measured as played, the set's harmony moved
+    0.5 times a minute where Robert Rich's moves 7 - 15 -- four or five held voices, the bed and the ground change the
+    pitch picture of two seconds hardly at all when one note comes or goes. In a little more than half of the tonal
+    presets whose conductor plays, figures come round in front of the chord: lines of two to five notes where the
+    palette is struck (a strike of the recordings begins each note), single sung notes where it sings or holds, in the
+    slow and the night moods, and seldom over a noisy texture; none over a field palette. Empyrean's ranges, but the
+    sung notes 0.6 - 0.95 (0.3 - 0.5: over Choir Psalm and Haze Drone, sung from the same palette in the same register,
+    they added 0.2 LU and were not heard; work/audit/probe75g)."""
+    if int(v.get("auto", 1)) < 1 or field:
+        return
+    noisy = word == "Dust" or v["noise"] >= 0.45
+    struck = pal in FIGURE_STRUCK and not noisy
+    slow = MOODS[mi] in ("Slow", "Night")
+    sung = not struck and (noisy or slow or pal in FIGURE_SUNG or word in FIGURE_SUNG_WORDS)
+    chance = 0.15 if noisy else 0.3 if slow else 0.7 if struck else 0.4 if sung else 0.6
+    if f.random() >= chance:
+        return
+    if sung:
+        v.update(figures=f.choice([1, 2, 2, 3]), figure_notes=f.choice([1, 1, 2]),
+                 figure_every=math.exp(f.uniform(math.log(24), math.log(60))),
+                 figure_pace=math.exp(f.uniform(math.log(2.5), math.log(6.0))),
+                 figure_attack=math.exp(f.uniform(math.log(1.2), math.log(4.0))),
+                 figure_release=math.exp(f.uniform(math.log(7), math.log(16))), figure_level=f.uniform(0.6, 0.95),
+                 figure_depth=f.uniform(0.25, 0.5), figure_pure=f.uniform(0.4, 0.75), figure_change=f.uniform(0.05, 0.2))
+    else:
+        v.update(figures=f.choice([1, 2, 2, 3, 3, 4]), figure_notes=f.choice([2, 3, 3, 4, 4, 5]),
+                 figure_every=math.exp(f.uniform(math.log(14), math.log(38))),
+                 figure_pace=math.exp(f.uniform(math.log(0.5), math.log(2.4))),
+                 figure_attack=math.exp(f.uniform(math.log(0.008), math.log(0.05)) if struck
+                                        else f.uniform(math.log(0.04), math.log(0.6))),
+                 figure_release=math.exp(f.uniform(math.log(3.5) if struck else math.log(3), math.log(9))),
+                 figure_level=f.uniform(0.45, 0.8), figure_depth=f.uniform(0.08, 0.35), figure_pure=f.uniform(0.55, 0.9),
+                 figure_change=f.uniform(0.15, 0.4))
+    if f.random() < 0.3:
+        v["figure_register"] = f.choice([-12, -7, -5, 5, 7, 12])
+    if word in FIGURE_SPARSE:
+        v["figure_level"] *= 0.35
+
+
 def preset(group, gi, arch, ai, mi=0):
     gname, palettes, field, nouns = group
     word, values = arch
@@ -442,6 +493,7 @@ def preset(group, gi, arch, ai, mi=0):
         v["brain2_interval"] = c.choice([-12, -12, 7, 12])
         v["brain2_notes"] = c.choice([1, 2, 2, 3])
         v["brain2_rate"] = min(300.0, v["auto_rate"] * c.uniform(3.0, 6.0))
+    figure_rule(v, word, palettes[ai % len(palettes)], field, mi, rng_for("figures75/" + gname + "/" + name))
     # Phase 7.3, session two: the slow form -- Env 6 one swell over 90 - 240 s (Swell: 8 shape seconds a round), the
     # rows in mod_text; its octave rows, where a preset drew Env 6 for them, swell along
     v["env6_shape"] = 0

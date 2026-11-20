@@ -1360,6 +1360,80 @@ void testConductors()
 }
 
 /**
+ * @brief The figures (Phase 7.5, after Empyrean's test 114).
+ *
+ * Against both conductors in a tuning whose keys snap (JI 7-limit on D, the default), the second on the fifth with
+ * chords of its own, four figures that change, chords that move, an hour without audio: no figure note begins a
+ * semitone, a major seventh or a tritone from a note either conductor sounds unless it is one of their notes, and a
+ * good share of them stand on one. As played, their grains stand near the ear on streams of their own.
+ */
+void testFigures()
+{
+    {
+        auto e = conductorEngine( 1191ull );
+        if ( !e )
+        {
+            check( false, "an engine for the figures" );
+            return;
+        }
+        e->setParam( ParamIdE::AUTO, 1.0f );
+        e->setParam( ParamIdE::AUTO_MODE, 1.0f );
+        e->setParam( ParamIdE::AUTO_RATE, 15.0f );   // the chord moves
+        e->setParam( ParamIdE::BRAIN2_ON, 1.0f );
+        e->setParam( ParamIdE::BRAIN2_INTERVAL, 7.0f );
+        e->setParam( ParamIdE::BRAIN2_NOTES, 3.0f );
+        e->setParam( ParamIdE::BRAIN2_RATE, 12.0f );
+        e->setParam( ParamIdE::FIGURES, 4.0f );
+        e->setParam( ParamIdE::FIGURE_EVERY, 6.0f );
+        e->setParam( ParamIdE::FIGURE_NOTES, 5.0f );
+        e->setParam( ParamIdE::FIGURE_PACE, 0.6f );
+        e->setParam( ParamIdE::FIGURE_CHANGE, 0.5f );
+        e->auditConductor( 3600.0, 0.01, []( double, int, const BrainEvent & ) {} );
+        const int notes = e->figureNotes(), clashes = e->figureClashes(), tones = e->figureChordTones();
+        std::printf( "  [probe] %d figure notes in an hour, %d rubbing against a conductor's, %d on one\n", notes,
+                     clashes, tones );
+        check( notes > 1000 && clashes == 0, "figures: no note rubs against either conductor, in a tuning whose keys "
+                                             "snap (" +
+                                                 std::to_string( clashes ) + " of " + std::to_string( notes ) + ")" );
+        check( tones * 3 >= notes, "figures: a third of their notes or more on a conductor's note" );
+    }
+    {   // as played: near, on their own streams
+        auto         e = std::make_unique<Engine>();
+        EngineConfig cfg;
+        cfg.m_realtimeGpuClass = false;
+        cfg.m_maxGrains = 65536;
+        cfg.m_corpusBytes = 16u << 20;
+        e->setParam( ParamIdE::AUTO, 1.0f );
+        e->setParam( ParamIdE::AUTO_RATE, 8.0f );
+        e->setParam( ParamIdE::DROPS, 0.0f );
+        e->setParam( ParamIdE::FIGURES, 2.0f );
+        e->setParam( ParamIdE::FIGURE_EVERY, 6.0f );
+        e->setParam( ParamIdE::FIGURE_PACE, 0.5f );
+        e->setParam( ParamIdE::FIGURE_DEPTH, 0.1f );
+        if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( testCorpus() ) ) )
+        {
+            check( false, "an engine for the figures as played" );
+            return;
+        }
+        std::vector<float> L, R;
+        run( *e, 30.0, L, R );
+        std::vector<GrainDot> dots;
+        e->grainDots( dots, 0.0 );
+        float farMost = 0.0f;
+        int   count = 0;
+        for ( const GrainDot &d : dots )
+            if ( d.m_voice >= FigureStream && d.m_voice < FigureStream + FigureVoices )
+            {
+                farMost = std::max( farMost, d.m_far );
+                ++count;
+            }
+        check( e->figureNotes() > 5 && count > 10 && farMost <= 0.2f,
+               "figures as played: near, on their own streams (" + std::to_string( e->figureNotes() ) + " notes, " +
+                   std::to_string( count ) + " grains, far at most " + std::to_string( farMost ) + ")" );
+    }
+}
+
+/**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
  * @param[in] argv  the program and that part: only the tests whose name holds it run
@@ -1378,7 +1452,8 @@ int main( int argc, char **argv )
         { "Analysis", testAnalysis },     { "Gpu", testGpu },         { "Engine", testEngine },
         { "Modulation", testModulation }, { "Floor", testFloor },     { "GroundHarmonics", testGroundHarmonics },
         { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Leveler", testLeveler },
-        { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors }
+        { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors },
+        { "Figures", testFigures }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

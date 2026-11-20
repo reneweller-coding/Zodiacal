@@ -190,7 +190,10 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
             // parameter's neutral (0 for the first two, the default -- off, the old 240 s -- for the rest)
             for ( const ParamIdE id :
                   { ParamIdE::PLANE_DEPTH, ParamIdE::CHORD_MASK, ParamIdE::BRAIN_ROOT_EVERY, ParamIdE::BRAIN2_ON,
-                    ParamIdE::BRAIN2_INTERVAL, ParamIdE::BRAIN2_NOTES, ParamIdE::BRAIN2_RATE } )
+                    ParamIdE::BRAIN2_INTERVAL, ParamIdE::BRAIN2_NOTES, ParamIdE::BRAIN2_RATE, ParamIdE::FIGURES,
+                    ParamIdE::FIGURE_EVERY, ParamIdE::FIGURE_NOTES, ParamIdE::FIGURE_PACE, ParamIdE::FIGURE_CHANGE,
+                    ParamIdE::FIGURE_REGISTER, ParamIdE::FIGURE_LEVEL, ParamIdE::FIGURE_ATTACK,
+                    ParamIdE::FIGURE_RELEASE, ParamIdE::FIGURE_DEPTH, ParamIdE::FIGURE_PURE } )
             {
                 const auto        &d = granular::paramDesc( id );
                 const juce::String key = d.m_key;
