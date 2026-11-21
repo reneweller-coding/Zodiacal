@@ -191,6 +191,22 @@ public:
     const granular::JourneyPlayer &journey() const { return m_journey; }
     /** @return the built-in journey played, -1 none */
     int journeyIndex() const { return m_journeyIndex; }
+    /**
+     * @brief The presets the player never wants again (21.11.2026, the browser's ring; Empyrean ffdf8a8): the arrows
+     *        (stepPreset) and every journey pass them by; the map, the menu and the browser still reach them.
+     * @param[in] names  their names, as the bank spells them
+     */
+    void setNeverAgain( const juce::StringArray &names );
+    /**
+     * @brief The preset @p dir steps from the one chosen, passing the "never again" ones by (all of them marked: as
+     *        before, the next in the bank).
+     * @param[in] dir  +1 the next, -1 the previous
+     * @return the preset's index
+     */
+    int stepPreset( int dir );
+
+    /** @brief The bank's key in the settings (the browser's favourites, "never again", the recent ones). */
+    static constexpr const char *BankKey = "presets";
 
 private:
     /** @return the host's parameters, from the table */
@@ -221,6 +237,7 @@ private:
     int                     m_routeIndex = -1;                                ///< the built-in route, -1 none
     granular::JourneyPlayer m_journey;                                        ///< the journey played
     int                     m_journeyIndex = -1;                              ///< the built-in journey, -1 none
+    std::vector<bool>       m_never;   ///< per factory preset: never again (setNeverAgain)
     double                  m_lastTick = 0.0;                                 ///< the timer's last tick (ms)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( ZodiacalProcessor )

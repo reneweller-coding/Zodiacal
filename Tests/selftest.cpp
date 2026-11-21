@@ -1621,6 +1621,68 @@ void testPitchRest()
 }
 
 /**
+ * @brief A journey passes the presets marked "never again" by (Empyrean ffdf8a8, its selftest 125; JourneyPlayer::
+ *        setSkip, 21.11.2026).
+ *
+ * Without the card: a cyclic journey of eight steps, three of them marked. A thousand steps play none of the three and
+ * the other five in turn; a step marked while the journey runs is passed by from then on; every step marked plays all
+ * eight as written; a journey that does not cycle ends after the last unmarked step.
+ */
+void testNeverAgain()
+{
+    granular::Journey j;
+    for ( int i = 0; i < 8; ++i )
+    {
+        granular::JourneyStep st;
+        st.m_preset = "Step " + std::to_string( i );
+        st.m_dwellLo = st.m_dwellHi = 10.0;
+        st.m_fadeLo = st.m_fadeHi = 2.0;
+        j.m_steps.push_back( st );
+    }
+    auto run = [&]( granular::JourneyPlayer &p, int steps, std::map<std::string, int> &seen )
+    {
+        granular::JourneyStep st;
+        double                fade = 0.0;
+        for ( int k = 0; k < steps && p.running(); )
+            if ( p.advance( 10.0, st, fade ) )
+            {
+                ++seen[st.m_preset];
+                ++k;
+            }
+    };
+    granular::JourneyPlayer p;
+    p.setSkip( { "Step 1", "Step 4", "Step 6" } );
+    p.start( j, 7 );
+    std::map<std::string, int> seen;
+    run( p, 1000, seen );
+    const bool none = seen.count( "Step 1" ) == 0 && seen.count( "Step 4" ) == 0 && seen.count( "Step 6" ) == 0;
+    check( none && seen.size() == 5 && p.playedSteps() == 5,
+           "never again: a journey passes the marked steps by (" + std::to_string( seen.size() ) + " of 8 played)" );
+    p.setSkip( { "Step 1", "Step 4", "Step 6", "Step 0" } );   // marked while it runs
+    seen.clear();
+    run( p, 100, seen );
+    check( seen.count( "Step 0" ) == 0 && seen.size() == 4, "never again: a step marked while the journey runs is passed "
+                                                            "by from then on" );
+    granular::JourneyPlayer all;
+    std::vector<std::string> every;
+    for ( const auto &st : j.m_steps ) every.push_back( st.m_preset );
+    all.setSkip( every );
+    all.start( j, 7 );
+    seen.clear();
+    run( all, 80, seen );
+    check( seen.size() == 8, "never again: every step marked plays the journey as written" );
+    granular::Journey once = j;
+    once.m_cyclic = false;
+    granular::JourneyPlayer q;
+    q.setSkip( { "Step 7", "Step 6" } );
+    q.start( once, 7 );
+    seen.clear();
+    run( q, 100, seen );
+    check( !q.running() && seen.size() == 6 && seen.count( "Step 7" ) == 0,
+           "never again: a journey that does not cycle ends after its last unmarked step" );
+}
+
+/**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
  * @param[in] argv  the program and that part: only the tests whose name holds it run
@@ -1641,7 +1703,7 @@ int main( int argc, char **argv )
         { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Leveler", testLeveler },
         { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors },
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
-        { "PitchRest", testPitchRest }
+        { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

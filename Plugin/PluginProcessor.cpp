@@ -5,6 +5,7 @@
  */
 #include "PluginProcessor.h"
 
+#include "Frame.h"
 #include "PluginEditor.h"
 #include "granular/Presets.h"
 
@@ -56,7 +57,33 @@ ZodiacalProcessor::ZodiacalProcessor()
     for ( int i = 0; i < granular::NumParams; ++i )
         m_raw[static_cast<size_t>( i )] = m_state.getRawParameterValue( granular::paramDesc( static_cast<ParamIdE>( i ) ).m_key );
     setCurrentProgram( 0 );
+    setNeverAgain( frame::PresetBrowser::neverAgain( "Zodiacal", BankKey ) );
     startTimerHz( 10 );
+}
+
+void ZodiacalProcessor::setNeverAgain( const juce::StringArray &names )
+{
+    std::vector<std::string> skip;
+    m_never.assign( static_cast<size_t>( granular::numPresets() ), false );
+    for ( const juce::String &n : names )
+    {
+        skip.push_back( n.toStdString() );
+        const int i = granular::findPreset( skip.back() );
+        if ( i >= 0 && i < static_cast<int>( m_never.size() ) ) m_never[static_cast<size_t>( i )] = true;
+    }
+    m_journey.setSkip( std::move( skip ) );
+}
+
+int ZodiacalProcessor::stepPreset( int dir )
+{
+    const int n = granular::numPresets(), from = getCurrentProgram();
+    if ( n <= 0 ) return 0;
+    for ( int k = 1; k <= n; ++k )
+    {
+        const int i = ( ( from + dir * k ) % n + n ) % n;
+        if ( i >= static_cast<int>( m_never.size() ) || !m_never[static_cast<size_t>( i )] ) return i;
+    }
+    return ( ( from + dir ) % n + n ) % n;   // every one marked: the next in the bank, as before
 }
 
 ZodiacalProcessor::~ZodiacalProcessor()

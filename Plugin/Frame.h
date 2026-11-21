@@ -1990,6 +1990,17 @@ public:
      */
     static void played( const juce::String &app, const juce::String &key, const juce::String &name );
     /**
+     * @brief The presets of bank @p key the player never wants again (21.11.2026, Empyrean's "never again"): the ring
+     *        beside a row's star. They stay in the browser, dimmed; the instrument's arrows and journeys pass them by.
+     *        Kept in @p app's settings beside the favourites, one name a line.
+     * @param[in] app  the instrument
+     * @param[in] key  the bank's key
+     * @return their names (empty: none)
+     */
+    static juce::StringArray neverAgain( const juce::String &app, const juce::String &key );
+    /** @brief Called on the message thread whenever a preset is marked or unmarked "never again" (empty: nobody). */
+    std::function<void()> onNeverAgainChanged;
+    /**
      * @brief The dimmed window and the panel.
      * @param[in,out] g  the graphics context to draw into
      */
@@ -2009,11 +2020,11 @@ public:
     bool keyPressed( const juce::KeyPress &key ) override;
 
 private:
-    /** @brief One category on the left: All, Favourites, Recent, Yours, a section or a group. */
+    /** @brief One category on the left: All, Favourites, Never again, Recent, Yours, a section or a group. */
     struct Category
     {
         juce::String m_title;      ///< as listed
-        int          m_kind = 0;   ///< 0 all, 1 favourites, 2 recent, 3 yours, 4 a section, 5 a group
+        int          m_kind = 0;   ///< 0 all, 1 favourites, 2 recent, 3 yours, 4 a section, 5 a group, 6 never again
         juce::String m_which;      ///< the section's or the group's name
         juce::String m_section;    ///< a group's section (empty: the group wherever it is)
     };
@@ -2044,6 +2055,18 @@ private:
      * @param[in] on    true to star it
      */
     void setFavourite( const juce::String &name, bool on );
+    /**
+     * @brief Whether @p name is marked "never again".
+     * @param[in] name  the preset's name
+     * @return true when it is
+     */
+    bool never( const juce::String &name ) const;
+    /**
+     * @brief Marks @p name "never again" or takes the mark away (saved at once; onNeverAgainChanged).
+     * @param[in] name  the preset's name
+     * @param[in] on    true to mark it
+     */
+    void setNever( const juce::String &name, bool on );
     /**
      * @brief How many pass.
      * @return how many entries pass the filter
@@ -2080,6 +2103,7 @@ private:
     juce::String          m_app;            ///< whose settings
     Bank                  m_bank;           ///< the bank open
     juce::StringArray     m_favourites;     ///< its favourites (kept in the settings)
+    juce::StringArray     m_never;          ///< its "never again" (kept in the settings)
     std::vector<int>      m_shown;          ///< the entries that pass
     std::vector<Category> m_categories;     ///< the categories
     int                   m_category = 0;   ///< the one chosen

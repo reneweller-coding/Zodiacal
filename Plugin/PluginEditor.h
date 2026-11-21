@@ -9,6 +9,7 @@
 #include "Frame.h"
 #include "GrainView.h"
 #include "PluginProcessor.h"
+#include "Theme.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -138,6 +139,8 @@ private:
     void showPage( int index );
     /** @brief Fills the bank's menu, grouped. */
     void fillBank();
+    /** @brief Opens the preset browser on the factory bank (its groups as sections, the moods as groups). */
+    void openBrowser();
     /**
      * @param[in] index  a page
      * @return whether it takes the picture's place too (the map, the journeys)
@@ -152,6 +155,7 @@ private:
     juce::ComboBox                           m_bank;          ///< the factory presets
     juce::TextButton                         m_prev{ "<" };   ///< the previous preset
     juce::TextButton                         m_next{ ">" };   ///< the next
+    juce::TextButton                         m_browse{ "Browse" };   ///< opens the preset browser (21.11.2026)
     juce::ToggleButton                       m_auto{ "Autoplay" };   ///< the conductor
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_autoBinding;   ///< bound to Autoplay
     juce::TextButton                         m_fill{ "Fill" };     ///< the conductor fills its chord at once
@@ -167,4 +171,6 @@ private:
     int                                      m_shownProgram = -1;   ///< the program the menu shows
     juce::File                               m_shot;          ///< ZODIACAL_SHOT: the picture to write, then quit
     int                                      m_shotTicks = 0; ///< timer ticks since the shot mode began
+    frame::PresetBrowser m_browser{ zodiacalui::skin(), "Zodiacal" };   ///< the bank by name, group, star, never again
+    juce::TooltipWindow  m_tips{ this, 700 };                            ///< the tooltips (the browser's marks, Fill)
 };

@@ -271,10 +271,17 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         if ( i >= 0 && i != m_proc.getCurrentProgram() ) m_proc.setCurrentProgram( i );
     };
     addAndMakeVisible( m_bank );
-    m_prev.onClick = [this] { m_proc.setCurrentProgram( ( m_proc.getCurrentProgram() + m_proc.getNumPrograms() - 1 ) % m_proc.getNumPrograms() ); };
-    m_next.onClick = [this] { m_proc.setCurrentProgram( ( m_proc.getCurrentProgram() + 1 ) % m_proc.getNumPrograms() ); };
+    // the arrows pass the presets marked "never again" by (21.11.2026; ZodiacalProcessor::stepPreset)
+    m_prev.onClick = [this] { m_proc.setCurrentProgram( m_proc.stepPreset( -1 ) ); };
+    m_next.onClick = [this] { m_proc.setCurrentProgram( m_proc.stepPreset( +1 ) ); };
     addAndMakeVisible( m_prev );
     addAndMakeVisible( m_next );
+    m_browse.onClick = [this] { openBrowser(); };
+    m_browse.setTooltip( "Find a preset by name or group; star it, or mark it \"never again\"" );
+    addAndMakeVisible( m_browse );
+    m_browser.onNeverAgainChanged = [this]
+    { m_proc.setNeverAgain( frame::PresetBrowser::neverAgain( "Zodiacal", ZodiacalProcessor::BankKey ) ); };
+    addChildComponent( m_browser );
     m_autoBinding = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         proc.state(), ZodiacalProcessor::paramId( P::AUTO ), m_auto );
     addAndMakeVisible( m_auto );
@@ -325,11 +332,14 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     setResizable( true, true );
     setResizeLimits( 960, 700, 3000, 2000 );
     setSize( 1180, 880 );
-    // ZODIACAL_SHOT=<file.png>[;page]: a picture of the panel once the corpus plays, then the program ends (silent)
+    // ZODIACAL_SHOT=<file.png>[;page[;browser]]: a picture of the panel once the corpus plays, then the program ends
+    // (silent); "browser" opens the preset browser over it (21.11.2026)
     if ( const auto shot = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ); shot.isNotEmpty() )
     {
-        m_shot = juce::File( shot.upToFirstOccurrenceOf( ";", false, false ) );
-        showPage( shot.fromFirstOccurrenceOf( ";", false, false ).getIntValue() );
+        const juce::StringArray parts = juce::StringArray::fromTokens( shot, ";", "" );
+        m_shot = juce::File( parts[0] );
+        showPage( parts[1].getIntValue() );
+        if ( parts[2] == "browser" ) juce::MessageManager::callAsync( [this] { openBrowser(); } );
     }
     startTimerHz( 4 );
 }
@@ -380,6 +390,29 @@ void ZodiacalEditor::fillBank()
             moodMenu.addItem( i + 1, p.m_name );
     }
     closeGroup();
+}
+
+void ZodiacalEditor::openBrowser()
+{
+    // The bank writes its group as "Group/Mood": the group is the browser's section, the mood its group.
+    frame::PresetBrowser::Bank b;
+    b.m_title = "Presets";
+    b.m_key = ZodiacalProcessor::BankKey;
+    b.m_entries.reserve( static_cast<size_t>( granular::numPresets() ) );
+    for ( int i = 0; i < granular::numPresets(); ++i )
+    {
+        const auto              &p = granular::factoryPreset( i );
+        const juce::String       full( p.m_group );
+        frame::PresetBrowser::Entry e;
+        e.m_name = p.m_name;
+        e.m_section = full.upToFirstOccurrenceOf( "/", false, false );
+        e.m_group = full.contains( "/" ) ? full.fromFirstOccurrenceOf( "/", false, false ) : full;
+        e.m_index = i;
+        b.m_entries.push_back( e );
+    }
+    b.m_choose = [this]( const frame::PresetBrowser::Entry &e ) { m_proc.setCurrentProgram( e.m_index ); };
+    m_browser.setBounds( getLocalBounds() );
+    m_browser.open( std::move( b ) );
 }
 
 void ZodiacalEditor::showPage( int index )
@@ -433,6 +466,8 @@ void ZodiacalEditor::resized()
     m_prev.setBounds( header.removeFromLeft( 34 ).reduced( 2, 10 ) );
     m_bank.setBounds( header.removeFromLeft( std::min( 340, header.getWidth() - 40 ) ).reduced( 2, 10 ) );
     m_next.setBounds( header.removeFromLeft( 34 ).reduced( 2, 10 ) );
+    m_browse.setBounds( header.removeFromLeft( 72 ).reduced( 2, 10 ) );
+    if ( m_browser.isVisible() ) m_browser.setBounds( getLocalBounds() );
     m_error.setBounds( header.reduced( 8, 10 ) );
     r.removeFromTop( 6 );
     m_keyboard.setBounds( r.removeFromBottom( 64 ) );
