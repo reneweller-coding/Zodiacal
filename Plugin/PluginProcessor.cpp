@@ -57,8 +57,22 @@ ZodiacalProcessor::ZodiacalProcessor()
     for ( int i = 0; i < granular::NumParams; ++i )
         m_raw[static_cast<size_t>( i )] = m_state.getRawParameterValue( granular::paramDesc( static_cast<ParamIdE>( i ) ).m_key );
     setCurrentProgram( 0 );
-    setNeverAgain( frame::PresetBrowser::neverAgain( "Zodiacal", BankKey ) );
+    setNeverAgain( frame::PresetBrowser::neverAgain( App, BankKey ) );
+    m_jam.setRole( frame::Settings::of( App ).jamRole() );   // the family jam (Jam.h): Off by default
+    m_jam.setHear( frame::Settings::of( App ).jamHear() );   // "Hear leader" (plan E3): on by default
     startTimerHz( 10 );
+}
+
+void ZodiacalProcessor::setJamRole( frame::Settings::JamRoleE r )
+{
+    frame::Settings::of( App ).setJamRole( r );
+    m_jam.setRole( r );
+}
+
+void ZodiacalProcessor::setJamHear( bool on )
+{
+    frame::Settings::of( App ).setJamHear( on );
+    m_jam.setHear( on );
 }
 
 void ZodiacalProcessor::setNeverAgain( const juce::StringArray &names )
@@ -151,6 +165,38 @@ void ZodiacalProcessor::processBlock( juce::AudioBuffer<float> &buffer, juce::Mi
             m_engine.setPressure( m.getAfterTouchValue() / 127.0f );
     }
     midi.clear();
+    // The family jam (21.11.2026, as Empyrean): following, the leader's root and, with "Hear leader", its notes;
+    // leading, this conductor's root, scale and the notes both conductors sound. Off: nothing changes.
+    if ( m_jam.role() == frame::Settings::JamRoleE::FOLLOW )
+    {
+        const frame::JamState js = m_jam.stateAt( -1.0 );
+        m_engine.setJamRoot( js.m_root );
+        double    heard[frame::JamNotes::MaxNotes];
+        const int got = m_jam.leaderNotes( heard );
+        m_engine.setJamHeard( heard, got );
+        m_engine.setJamLead( false );
+    }
+    else
+    {
+        m_engine.setJamRoot( -1 );
+        m_engine.setJamHeard( nullptr, 0 );
+        m_engine.setJamLead( m_jam.role() == frame::Settings::JamRoleE::LEAD );
+        if ( m_jam.role() == frame::Settings::JamRoleE::LEAD )
+        {
+            float     notes[frame::JamNotes::MaxNotes];
+            const int got = m_engine.jamNotes( notes, frame::JamNotes::MaxNotes );
+            m_jam.postNotes( notes, got );
+            const int root = ( ( m_engine.conductorRoot() % 12 ) + 12 ) % 12;
+            const int scale = std::clamp( static_cast<int>( std::lround( m_raw[static_cast<size_t>( ParamIdE::SCALE )]->load() ) ),
+                                          0, granular::NumScaleChoices - 1 );
+            if ( root != m_jamPostedRoot || scale != m_jamPostedScale )
+            {
+                m_jam.postKey( root, granular::ScaleNames[scale] );
+                m_jamPostedRoot = root;
+                m_jamPostedScale = scale;
+            }
+        }
+    }
     const int n = buffer.getNumSamples();
     if ( buffer.getNumChannels() >= 2 )
         m_engine.process( buffer.getWritePointer( 0 ), buffer.getWritePointer( 1 ), n );

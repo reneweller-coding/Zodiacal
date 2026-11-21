@@ -996,6 +996,21 @@ void Settings::setJamRole( JamRoleE r )
     sendChangeMessage();
 }
 
+bool Settings::jamHear() const
+{
+    // FAMILY_JAM_HEAR=1|0 sets it for one process (a test aid, as FAMILY_JAM is the role's): 1 on, anything else off.
+    // On by default (Noctuary and Empyrean since 20.11.2026); a settings file that stores jamHear keeps what it stores.
+    if ( const char *e = std::getenv( "FAMILY_JAM_HEAR" ) ) return std::strcmp( e, "1" ) == 0;
+    return m_file->getBoolValue( "jamHear", true );
+}
+
+void Settings::setJamHear( bool on )
+{
+    m_file->setValue( "jamHear", on );
+    m_file->saveIfNeeded();
+    sendChangeMessage();
+}
+
 juce::String Settings::value( const juce::String &key, const juce::String &fallback ) const
 {
     return m_file->getValue( key, fallback );

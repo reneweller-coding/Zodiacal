@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -1569,6 +1570,92 @@ void testFigureNotes()
 }
 
 /**
+ * @brief The family jam in the engine (21.11.2026, as Empyrean's and Noctuary's; plan E3), on the card, without a corpus.
+ *
+ * A leader publishes the notes its conductors sound (jamNotes(); nothing while it does not lead). A follower keeps its
+ * conductor's root on the leader's pitch class (setJamRoot()). A follower that hears notes (setJamHeard()) rubs less
+ * against them -- a semitone, a major seventh or a tritone, within two octaves -- than one that does not; checked over
+ * two minutes, the sounding notes looked at every half second.
+ */
+void testJam()
+{
+    auto setUp = [&]( Engine &e )
+    {
+        e.setParam( ParamIdE::AUTO, 1.0f );
+        e.setParam( ParamIdE::AUTO_MODE, 0.0f );
+        e.setParam( ParamIdE::AUTO_RATE, 6.0f );
+        e.setParam( ParamIdE::AUTO_NOTES, 4.0f );
+    };
+    std::vector<float> L( 512 ), R( 512 );
+    auto               play = [&]( Engine &e, double seconds, const std::function<void( double )> &each )
+    {
+        const int blocks = static_cast<int>( seconds * DefaultSampleRate / 512.0 );
+        for ( int b = 0; b < blocks; ++b )
+        {
+            e.process( L.data(), R.data(), 512 );
+            if ( each ) each( ( b + 1 ) * 512.0 / DefaultSampleRate );
+        }
+    };
+    // the leader
+    auto lead = conductorEngine( 1171 );
+    if ( !lead )
+    {
+        check( false, "an engine for the jam" );
+        return;
+    }
+    setUp( *lead );
+    float hz[64];
+    play( *lead, 10.0, {} );
+    const int before = lead->jamNotes( hz, 64 );
+    lead->setJamLead( true );
+    play( *lead, 10.0, {} );
+    const int published = lead->jamNotes( hz, 64 );
+    bool      finite = published > 0;
+    for ( int k = 0; k < published; ++k ) finite = finite && std::isfinite( hz[k] ) && hz[k] > 20.0f;
+    check( before == 0 && finite, "jam: a leader publishes its conductors' notes (" + std::to_string( published ) +
+                                      "), nothing before it leads" );
+    // a follower on the leader's root
+    auto follow = conductorEngine( 1172 );
+    setUp( *follow );
+    play( *follow, 5.0, {} );
+    const int pc = ( ( follow->conductorRoot() % 12 ) + 12 + 5 ) % 12;   // a root it does not have
+    follow->setJamRoot( pc );
+    play( *follow, 10.0, {} );
+    check( ( ( follow->conductorRoot() % 12 ) + 12 ) % 12 == pc, "jam: a follower keeps its root on the leader's" );
+    // hearing the leader's notes
+    double rubs[2] = {};
+    for ( int hear = 0; hear < 2; ++hear )
+    {
+        auto e = conductorEngine( 1173 );
+        setUp( *e );
+        const double heard[3] = { e->frequencyOf( 61 ), e->frequencyOf( 66 ), e->frequencyOf( 70 ) };
+        double       next = 0.0;
+        play( *e, 120.0,
+              [&]( double t )
+              {
+                  if ( hear ) e->setJamHeard( heard, 3 );
+                  if ( t < next ) return;
+                  next = t + 0.5;
+                  int   notes[granular::MaxVoices];
+                  float gains[granular::MaxVoices];
+                  const int n = e->sounding( notes, gains );
+                  bool      r = false;
+                  for ( int i = 0; i < n; ++i )
+                      for ( const double h : heard )
+                      {
+                          const double f = e->frequencyOf( notes[i] );
+                          r = r || ( std::fabs( 1200.0 * std::log2( f / h ) ) < 2400.0 && rubbing( f, h ) );
+                      }
+                  if ( r ) rubs[hear] += 0.5;
+              } );
+    }
+    std::printf( "  [probe] two minutes against three heard notes: %.1f s rubbing deaf, %.1f s hearing them\n", rubs[0],
+                 rubs[1] );
+    check( rubs[1] < rubs[0] || ( rubs[0] == 0.0 && rubs[1] == 0.0 ),
+           "jam: a follower that hears the leader rubs less against its notes" );
+}
+
+/**
  * @brief A pitch let go rests before its conductor strikes it again (Empyrean cd1bad8; Engine::readBrainParams,
  *        21.11.2026).
  *
@@ -1703,7 +1790,7 @@ int main( int argc, char **argv )
         { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Leveler", testLeveler },
         { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors },
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
-        { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }
+        { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

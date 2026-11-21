@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include "Jam.h"
 #include "granular/Engine.h"
 #include "granular/Journey.h"
 #include "granular/PresetMap.h"
@@ -207,6 +208,20 @@ public:
 
     /** @brief The bank's key in the settings (the browser's favourites, "never again", the recent ones). */
     static constexpr const char *BankKey = "presets";
+    /** @brief The settings' and the family jam's name. */
+    static constexpr const char *App = "Zodiacal";
+    /**
+     * @brief The family jam (21.11.2026, Jam.h, as Noctuary and Empyrean): Off, Lead or Follow, kept in the settings.
+     * @param[in] r  the part
+     */
+    void setJamRole( frame::Settings::JamRoleE r );
+    /**
+     * @brief "Hear leader" (plan E3): a follower's conductors weigh the leader's notes too; kept in the settings.
+     * @param[in] on  true to hear them
+     */
+    void setJamHear( bool on );
+    /** @brief The family jam's line for the panel. @return who leads, who follows, what is heard */
+    juce::String jamStatus() const { return m_jam.status(); }
 
 private:
     /** @return the host's parameters, from the table */
@@ -239,6 +254,9 @@ private:
     int                     m_journeyIndex = -1;                              ///< the built-in journey, -1 none
     std::vector<bool>       m_never;   ///< per factory preset: never again (setNeverAgain)
     double                  m_lastTick = 0.0;                                 ///< the timer's last tick (ms)
+    frame::JamBus           m_jam{ App };            ///< the family jam's bus (Jam.h)
+    int                     m_jamPostedRoot = -1;    ///< audio thread, leading: the root posted last
+    int                     m_jamPostedScale = -1;   ///< audio thread, leading: the scale posted last
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( ZodiacalProcessor )
 };

@@ -288,6 +288,9 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     m_fill.onClick = [this] { m_proc.engine().requestFill(); };
     m_fill.setTooltip( "The conductor fills its chord at once" );
     addAndMakeVisible( m_fill );
+    m_jamButton.onClick = [this] { showJamMenu(); };
+    m_jamButton.setTooltip( "The family jam: lead the other instruments, or follow one (its root, and what it plays)" );
+    addAndMakeVisible( m_jamButton );
     m_panic.onClick = [this] { m_proc.engine().panic(); };
     m_panic.setTooltip( "Everything silent at once: voices, grains, hall, echo" );
     addAndMakeVisible( m_panic );
@@ -415,6 +418,25 @@ void ZodiacalEditor::openBrowser()
     m_browser.open( std::move( b ) );
 }
 
+void ZodiacalEditor::showJamMenu()
+{
+    using RT = frame::Settings::JamRoleE;
+    const frame::Settings &s = frame::Settings::of( ZodiacalProcessor::App );
+    const RT               role = s.jamRole();
+    juce::PopupMenu        m;
+    m.addSectionHeader( "Family jam: " + m_proc.jamStatus() );
+    m.addItem( "Off", true, role == RT::OFF, [this] { m_proc.setJamRole( RT::OFF ); } );
+    m.addItem( "Lead: the others follow this root and hear its notes", true, role == RT::LEAD,
+               [this] { m_proc.setJamRole( RT::LEAD ); } );
+    m.addItem( "Follow: keep the root on the leader's", true, role == RT::FOLLOW,
+               [this] { m_proc.setJamRole( RT::FOLLOW ); } );
+    m.addSeparator();
+    const bool hear = s.jamHear();
+    m.addItem( "Hear leader: when following, weigh the notes the leader sounds too", true, hear,
+               [this, hear] { m_proc.setJamHear( !hear ); } );
+    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &m_jamButton ) );
+}
+
 void ZodiacalEditor::showPage( int index )
 {
     m_page = index;
@@ -433,6 +455,12 @@ void ZodiacalEditor::timerCallback()
     {
         m_shownProgram = p;
         m_bank.setSelectedId( p + 1, juce::dontSendNotification );
+    }
+    {   // the jam's button says the part
+        using RT = frame::Settings::JamRoleE;
+        const RT           r = frame::Settings::of( ZodiacalProcessor::App ).jamRole();
+        const juce::String t = r == RT::LEAD ? "Jam: lead" : r == RT::FOLLOW ? "Jam: follow" : "Jam: off";
+        if ( m_jamButton.getButtonText() != t ) m_jamButton.setButtonText( t );
     }
     const std::string error = m_proc.engineError();
     m_error.setText( error.empty() ? juce::String() : "The GPU did not open: " + juce::String( error ), juce::dontSendNotification );
@@ -462,6 +490,7 @@ void ZodiacalEditor::resized()
     m_title.setBounds( header.removeFromLeft( 170 ) );
     m_panic.setBounds( header.removeFromRight( 70 ).reduced( 2, 10 ) );
     m_fill.setBounds( header.removeFromRight( 60 ).reduced( 2, 10 ) );
+    m_jamButton.setBounds( header.removeFromRight( 100 ).reduced( 2, 10 ) );
     m_auto.setBounds( header.removeFromRight( 100 ).reduced( 2, 10 ) );
     m_prev.setBounds( header.removeFromLeft( 34 ).reduced( 2, 10 ) );
     m_bank.setBounds( header.removeFromLeft( std::min( 340, header.getWidth() - 40 ) ).reduced( 2, 10 ) );

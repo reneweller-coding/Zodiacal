@@ -1695,6 +1695,26 @@ double Engine::grainDots( std::vector<GrainDot> &out, double since ) const
     return m_nowView.load();
 }
 
+void Engine::setJamHeard( const double *hz, int n )
+{
+    JamSet set;
+    set.m_count = hz != nullptr ? std::clamp( n, 0, ClusterBrain::HeardMax ) : 0;
+    for ( int k = 0; k < set.m_count; ++k ) set.m_hz[k] = static_cast<float>( hz[k] );
+    bool same = set.m_count == m_jamHeardPosted.m_count;
+    for ( int k = 0; k < set.m_count && same; ++k ) same = set.m_hz[k] == m_jamHeardPosted.m_hz[k];
+    if ( same && !m_jamHeardDirty ) return;
+    m_jamHeardPosted = set;
+    m_jamHeardDirty = !m_jamHeardRing.push( set );   // full: tried again with the next call
+}
+
+int Engine::jamNotes( float *hz, int cap )
+{
+    m_jamOutRing.popNewest( m_jamOutLast );
+    const int n = std::min( cap, m_jamOutLast.m_count );
+    for ( int k = 0; k < n; ++k ) hz[k] = m_jamOutLast.m_hz[k];
+    return n;
+}
+
 EngineStats Engine::stats() const
 {
     EngineStats s;
@@ -3627,6 +3647,15 @@ void Engine::renderBlock()
     // Phase 7.5: the two conductors hear each other (Noctuary 20fac56) -- each weighs its choices against the other's
     // notes and, from Consonance 0.5, refuses a semitone, a major seventh or a tritone to them
     m_brain.listenTo( m_brain2On ? &m_brain2 : nullptr, freqOf );
+    {   // the family jam's leader, when a follower hears it (plan E3): its notes as further notes of another
+        JamSet heard;
+        if ( m_jamHeardRing.popNewest( heard ) )
+        {
+            m_jamHeardCount = heard.m_count;
+            for ( int k = 0; k < heard.m_count; ++k ) m_jamHeard[k] = static_cast<double>( heard.m_hz[k] );
+        }
+    }
+    m_brain.hearAlso( m_jamHeard, m_jamHeardCount );
     m_brain.update( dt, m_bp, -1, freqOf,
                     [this]( const BrainEvent &e )
                     {
@@ -3635,8 +3664,24 @@ void Engine::renderBlock()
                         else
                             stopVoice( e.m_note, 1 );
                     } );
+    // The family jam: a follower's conductor keeps its root on the leader's pitch class, the nearest note of it
+    // (Noctuary's and Empyrean's way: its tuning stays its own).
+    if ( const int jr = m_jamRoot.load( std::memory_order_relaxed );
+         jr >= 0 && ( ( m_brain.root() % 12 ) + 12 ) % 12 != jr )
+    {
+        const int r = m_brain.root();
+        int       best = r, bestDist = 99;
+        for ( int d = -6; d <= 6; ++d )
+            if ( ( ( ( r + d ) % 12 ) + 12 ) % 12 == jr && std::abs( d ) < bestDist )
+            {
+                bestDist = std::abs( d );
+                best = r + d;
+            }
+        m_brain.setRoot( std::clamp( best, 0, 127 ) );
+    }
     m_brain2.setRoot( std::clamp( m_brain.root() + m_brain2Interval, 0, 127 ) );
     m_brain2.listenTo( &m_brain, freqOf );
+    m_brain2.hearAlso( m_jamHeard, m_jamHeardCount );
     m_brain2.update( dt, m_bp2, -1, freqOf,
                      [this]( const BrainEvent &e )
                      {
@@ -3645,6 +3690,25 @@ void Engine::renderBlock()
                          else
                              stopVoice( e.m_note, 4 );
                      } );
+    if ( m_jamLead.load( std::memory_order_relaxed ) )
+    {   // the family jam's leader (plan E3): what both conductors sound, for the plugin to send when it changed
+        JamSet set;
+        double one[2 * ClusterBrain::Slots];
+        auto   add = [&]( int got )
+        {
+            for ( int i = 0; i < got && set.m_count < ClusterBrain::HeardMax; ++i )
+                set.m_hz[set.m_count++] = static_cast<float>( one[i] );
+        };
+        add( m_brain.soundingHz( one, 2 * ClusterBrain::Slots, freqOf ) );
+        if ( m_brain2On ) add( m_brain2.soundingHz( one, 2 * ClusterBrain::Slots, freqOf ) );
+        bool same = set.m_count == m_jamOutPosted.m_count;
+        for ( int k = 0; k < set.m_count && same; ++k ) same = set.m_hz[k] == m_jamOutPosted.m_hz[k];
+        if ( !same || m_jamOutDirty )
+        {
+            m_jamOutPosted = set;
+            m_jamOutDirty = !m_jamOutRing.push( set );
+        }
+    }
     // the figures (Phase 7.5), to the chord as both conductors sound it now
     stepFigures(
         dt, [this]( int note, float vel, int fig ) { return startFigureVoice( note, vel, fig ); },

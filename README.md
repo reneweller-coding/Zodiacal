@@ -28,6 +28,11 @@ for, transposed as little as possible. Up to 262,144 grains sound at once.
 - **Map, routes, journeys** (after Empyrean): every preset a point from dark to bright and still to moving; a cursor
   that plays the blend of the presets round it, walks over the map, and 86 journeys -- presets in a row, each held for
   minutes and glided into the next, the grains moving over into the next corpus one by one.
+- **Family jam** (after Noctuary and Empyrean): **Jam** in the header -- lead the other instruments of the family on
+  the network, or follow one: a follower keeps its root on the leader's, and with "Hear leader" (on by default) its
+  conductors weigh the notes the leader sounds too. Off by default; off, nothing changes.
+- **Who plays**: in the cloud every grain wears the colour of who plays it -- the conductor, brain 2, the figures, a
+  key, the ground and the bed, the drops -- with a legend and a line counting the notes sounding.
 - **Floor**: a ground voice of long, slow grains on the lowest voice's pitch class in the octave from C2, and a sine
   under it, set by Noctuary's FloorMatch to the bass and sub of Robert Rich's masters.
 - **Space and mix** (Noctuary's whole chain): a near plane with the blur that wipes the grains' attacks into texture,

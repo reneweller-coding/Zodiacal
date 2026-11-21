@@ -250,6 +250,37 @@ public:
     void requestFill() { m_fillAsked.store( true ); }
 
     /**
+     * @brief The family jam, following (21.11.2026, as Empyrean and Noctuary): the leader's root, which the conductor's
+     *        root is held on (its nearest note of that pitch class); the tuning stays its own. Any thread.
+     * @param[in] pitchClass  0 .. 11, -1 when no leader is heard
+     */
+    void setJamRoot( int pitchClass ) { m_jamRoot.store( pitchClass, std::memory_order_relaxed ); }
+    /**
+     * @brief The family jam, following with "Hear leader" on (plan E3): the notes the leader sounds, weighed by both
+     *        conductors as each weighs the other's (ClusterBrain::hearAlso) from the next block on, until the next call
+     *        that changes them. The plugin's audio thread calls it every block; with @p n 0 the conductors choose as
+     *        they always did. Wait-free: a changed set goes through a small ring to the render thread (when that is
+     *        full, the next call tries again).
+     * @param[in] hz  the notes, Hz
+     * @param[in] n   how many (at most ClusterBrain::HeardMax are kept)
+     */
+    void setJamHeard( const double *hz, int n );
+    /**
+     * @brief The family jam, leading (plan E3): whether the render thread publishes what the conductors sound, for
+     *        jamNotes(). Any thread; off by default (nothing is published, nothing changes).
+     * @param[in] on  true while leading
+     */
+    void setJamLead( bool on ) { m_jamLead.store( on, std::memory_order_relaxed ); }
+    /**
+     * @brief The family jam, leading (plan E3): the notes both conductors sounded after the newest block the render
+     *        thread published (setJamLead()). Wait-free; for one reader, the plugin's audio thread.
+     * @param[out] hz   receives the notes, Hz
+     * @param[in]  cap  room in @p hz
+     * @return how many
+     */
+    int jamNotes( float *hz, int cap );
+
+    /**
      * @brief Renders n samples (audio thread).
      * @param[out] L  left
      * @param[out] R  right
@@ -551,6 +582,62 @@ private:
     Rng                          m_rng;             ///< the dice
     double                       m_dropUntil = 0.0; ///< samples to the next drop
     std::atomic<int>             m_rootView{ 48 };  ///< the conductor's root, for the panel
+
+    // the family jam (21.11.2026, as Empyrean's Engine; plan E3)
+    std::atomic<int> m_jamRoot{ -1 };   ///< the jam leader's root (pitch class), -1 none
+    /** @brief A set of notes for the jam's rings. */
+    struct JamSet
+    {
+        int   m_count = 0;                         ///< notes in m_hz
+        float m_hz[ClusterBrain::HeardMax] = {};   ///< Hz
+    };
+    /** @brief A wait-free ring of note sets for one writer and one reader; the reader keeps the newest. */
+    struct JamRing
+    {
+        std::array<JamSet, 4>      m_items{};     ///< the slots
+        std::atomic<std::uint32_t> m_head{ 0 };   ///< the next slot to write (the writer's)
+        std::atomic<std::uint32_t> m_tail{ 0 };   ///< the next slot to read (the reader's)
+        /**
+         * @brief Writes @p s; false when full.
+         * @param[in] s  the set
+         * @return false when the ring is full
+         */
+        bool push( const JamSet &s )
+        {
+            const std::uint32_t h = m_head.load( std::memory_order_relaxed );
+            if ( h - m_tail.load( std::memory_order_acquire ) >= m_items.size() ) return false;
+            m_items[h % m_items.size()] = s;
+            m_head.store( h + 1, std::memory_order_release );
+            return true;
+        }
+        /**
+         * @brief Reads every set waiting into @p s, so the newest stays; false when none was waiting.
+         * @param[out] s  receives the newest set
+         * @return false when the ring was empty
+         */
+        bool popNewest( JamSet &s )
+        {
+            bool any = false;
+            for ( std::uint32_t t = m_tail.load( std::memory_order_relaxed ); t != m_head.load( std::memory_order_acquire );
+                  ++t )
+            {
+                s = m_items[t % m_items.size()];
+                m_tail.store( t + 1, std::memory_order_release );
+                any = true;
+            }
+            return any;
+        }
+    };
+    JamRing           m_jamHeardRing;            ///< audio thread -> render thread: the leader's notes (setJamHeard)
+    JamSet            m_jamHeardPosted;          ///< audio thread: the set it posted last
+    bool              m_jamHeardDirty = false;   ///< audio thread: a set still to post (the ring was full)
+    double            m_jamHeard[ClusterBrain::HeardMax] = {};   ///< render thread: the leader's notes, Hz
+    int               m_jamHeardCount = 0;       ///< render thread: how many (0 unless a follower hears the leader)
+    std::atomic<bool> m_jamLead{ false };        ///< leading: the render thread publishes its notes (setJamLead)
+    JamRing           m_jamOutRing;              ///< render thread -> audio thread: the notes it sounds (jamNotes)
+    JamSet            m_jamOutPosted;            ///< render thread: the set it published last
+    bool              m_jamOutDirty = false;     ///< render thread: a set still to publish (the ring was full)
+    JamSet            m_jamOutLast;              ///< audio thread: the newest set taken (jamNotes)
 
     // the floor (12.11.2026)
     std::array<Voice, 2> m_ground;              ///< the ground voices: the one sounding, the one fading (left)

@@ -141,6 +141,8 @@ private:
     void fillBank();
     /** @brief Opens the preset browser on the factory bank (its groups as sections, the moods as groups). */
     void openBrowser();
+    /** @brief The family jam's menu: Off, Lead, Follow, "Hear leader", and what is heard (21.11.2026, Jam.h). */
+    void showJamMenu();
     /**
      * @param[in] index  a page
      * @return whether it takes the picture's place too (the map, the journeys)
@@ -160,6 +162,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_autoBinding;   ///< bound to Autoplay
     juce::TextButton                         m_fill{ "Fill" };     ///< the conductor fills its chord at once
     juce::TextButton                         m_panic{ "Panic" };   ///< everything silent
+    juce::TextButton                         m_jamButton{ "Jam: off" };   ///< the family jam's menu (21.11.2026)
     juce::Label                              m_error;         ///< why the engine did not open
     GrainView                                m_view;          ///< the picture of what plays
     frame::LiveRings                         m_live;          ///< where the knobs play after the matrix

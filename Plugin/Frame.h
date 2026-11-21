@@ -587,6 +587,18 @@ public:
      */
     void setJamRole( JamRoleE r );
     /**
+     * @brief Whether a follower hears the leader's notes ("Hear leader", plan E3): its conductors weigh their choices
+     *        against the notes the leader sounds too. On by default (a settings file that stores it keeps its value;
+     *        FAMILY_JAM_HEAR=1 or 0 overrides it for one process); no preset sets it.
+     * @return true when the leader's notes are heard
+     */
+    bool jamHear() const;
+    /**
+     * @brief Hears the leader's notes or stops; written at once.
+     * @param[in] on  true to hear them
+     */
+    void setJamHear( bool on );
+    /**
      * @brief The instrument's name, as given to of().
      * @return the instrument's name
      */

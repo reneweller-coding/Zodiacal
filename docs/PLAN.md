@@ -430,15 +430,42 @@ conductor on), an hour each, stepped by one GPU block, seed 0x5EED; parameters a
   Figure Attack at the least, a note held twice its attack (801 of the 3,152 presets with figures play them slower,
   median x1.38). The figures' onsets rose 3.4 % (Empyrean: -1.7 %): where the old fall-back sank onto one chord tone
   the figures now play lines. Selftest `FigureNotes` (no card): 3,933 notes, 0 / 0.
-- **Not carried:** the jam (E3) -- Zodiacal has the role in Frame's settings but no Jam.h/Jam.cpp transport, so
-  there is nothing to hear a leader with.
+- **Not carried that evening:** the jam (E3) -- Zodiacal had the role in Frame's settings but no Jam.h/Jam.cpp
+  transport (carried on 21.11., below).
 - **The pitch rest after release** (21.11.2026, the user: "JA bitte"; Empyrean cd1bad8): Zodiacal set no Retrigger, so
   41 % of the conductors' onsets struck a pitch the same conductor had let go less than 30 s before.
   Engine::readBrainParams now gives each conductor Empyrean's `pitchRest()` (nine tenths of its rate, 30 s at the
-  least unless that is more than four of its decisions, 120 s at the most). Audit, same 400 presets: restrike 36,384
-  -> 0, onsets 89,288 -> 88,693 (-0.7 %), silence 3,818 -> 4,253 s over the 400 hours, rub 0.00 % / 0.00 %, figures
-  85,954 -> 85,710 (moved 6,884 -> 8,188, left out 402 -> 646), still none on a sounding pitch or short. Selftest
+  least unless that is more than four of its decisions, 120 s at the most). Audit, same 400 presets, both stepped by
+  one GPU block (work/ueb/s3.json -> s4b.json): restrike 36,384 -> 0, onsets 89,288 -> 88,968 (-0.36 %), silence
+  3,818 -> 3,795 s over the 400 hours, rub 0.00 % / 0.00 %, figures 85,954 -> 85,768 (moved 6,884 -> 7,771, left
+  out 402 -> 588), still none on a sounding pitch or short. (The commit d69f0ce gives -0.7 % and 4,253 s: that "after"
+  was stepped by eight blocks, the "before" by one -- not comparable; the restrikes are 0 either way.) Selftest
   `PitchRest` (no card): 268 of 462 onsets on the code before, 0 of 470 after.
+
+## The rest of the siblings' changes (21.11.2026, night)
+
+The user: "Bitte baue die Optimierungen von Empyrean und Noctuary auch in Zodiacal ein." Done without agents (the
+user, 20.11. late: none until he says otherwise), one commit each:
+
+- **The music audit as a ctest** (df24d25, Empyrean e0efcc7): `music_audit.py --check/--update/--jobs`, golden
+  Tests/golden/music_audit.json (200 presets, an hour each, one block a step); ctest `music_audit` (slow, two
+  processes) 230 s. It bites: without the pitch rest restrike 0 -> 18,494, FAIL.
+- **Never again and a preset browser** (3704337, Empyrean ffdf8a8): "Browse" in the header opens Frame's
+  PresetBrowser (search, the corners as sections, the moods as groups, star, recent), with a ring beside the star;
+  the arrows (stepPreset) and every journey (JourneyPlayer::setSkip) pass a marked preset by. Frame.h/.cpp changed
+  here only -- the seven generators with the same Frame are untouched. Selftest `NeverAgain` red without the rule.
+- **Who plays** (3dcb721, Empyrean 31126a5): GrainDot::m_source, the cloud's grains in the colour of who plays them,
+  a legend, a line counting the notes; Empyrean's ticker not carried.
+- **The family jam** (Noctuary f652f6e, Empyrean dfe2f43/b566d4d): Jam.h, Jam.cpp, JamNotes.h as the siblings',
+  Settings::jamHear (on by default), "Jam" in the header (Off, Lead, Follow, Hear leader); the engine follows the
+  leader's root, hears its notes (hearAlso for both conductors) and, leading, publishes what both conductors sound.
+  The leader's section energy is not used (Zodiacal has none). Off it renders byte for byte as before (Cinder Thread,
+  90 s, ef9af23f...). Selftest `Jam` on the card: a leader publishes 4 notes and none before it leads; a follower's
+  root moves to the leader's pitch class; against three heard notes two minutes rub 73.0 s deaf, 0.0 s hearing.
+  pluginval green (22 s). Not tried: two running instruments on the network.
+- **Not carried:** the night director (D3) -- it needs the bank measured as played, the fourteen GPU hours of 7.4
+  the user put off ("Später"); the night guard (C3) -- Zodiacal has no near layer; the journeys reordered by measured
+  transitions (D2/D2b) -- Zodiacal's brain audit has no pairs mode yet.
 - Tests at each commit: granular_selftest on the card (all parts), ctest doccheck and brain_in_sync; pluginval at the
   end (23.7 s, passed). The listening page (both versions, same seeds, six presets and a control that renders
   bit-identical): G:\Tools\VRAudio\plan_tools_2026-11-20\listen_zodiacal\page.
@@ -451,9 +478,9 @@ conductor on), an hour each, stepped by one GPU block, seed 0x5EED; parameters a
   (Noctuary's ClusterBrain rounds and Brain 2; Empyrean's figures as the near tones; docs/PLAN_SOUND.md 5.5); next
   7.4 (the bank as played: its levels, map and journeys; the fourteen hours of GPU need the user's go -- "Später").
   hoerprobe11 passed (20.11.2026): 7.5 is closed.
-- **The siblings' changes of 20.11.2026** (section above): the user to listen (listen_zodiacal). Open from it: the
-  jam transport, Cinder Thread plays
-  3.7 LU louder after the port (not levelled), a music-audit golden as a ctest (the tools exist now).
+- **The siblings' changes of 20./21.11.2026** (sections above): the user to listen (listen_zodiacal). Open from
+  them: Cinder Thread plays 3.7 LU louder after the port (not levelled); a live jam with two running instruments; the
+  night director and the journeys by measured transitions (both need the bank measured).
 - Listening (the user): hoerprobe6 - 11 passed (19./20.11.2026; hoerprobe11, the figures: "Passt"); hoerprobe7b (the
   chord mask) not answered.
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
