@@ -104,6 +104,13 @@ if(GRANULAR_BUILD_TOOLS)
     if(Python3_Interpreter_FOUND)
         add_test(NAME brain_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Tools/family/sync_brain.py"
                  --check "${CMAKE_SOURCE_DIR}/Core/include/granular/ClusterBrain.h" --product granular)
+        # The music audit (Tools/audit/music_audit.py, 21.11.2026, Empyrean's e0efcc7): the conductors and the figures
+        # of 200 presets for an hour each, without the card (granular_brain_audit), against Tests/golden/
+        # music_audit.json. Labelled slow: about five minutes on two processes.
+        add_test(NAME music_audit COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Tools/audit/music_audit.py"
+                 --check "${CMAKE_SOURCE_DIR}/Tests/golden/music_audit.json" --exe "$<TARGET_FILE:granular_brain_audit>"
+                 --jobs 2)
+        set_tests_properties(music_audit PROPERTIES LABELS "slow" TIMEOUT 3600)
     endif()
 endif()
 

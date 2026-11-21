@@ -43,11 +43,20 @@ Usage:
 
   music_audit.py --sample 200 --seed 2011 [--hours 1] [--arrive 15] --out work/ueb/x.json
   music_audit.py --compare before.json after.json [--worst 12]
+  music_audit.py --check Tests/golden/music_audit.json   the stored sample against its bands; exit 1 outside
+  music_audit.py --update [--golden FILE]                 measure the golden sample afresh and write the file
 
 Workers run at below-normal priority, one process at a time by default (--jobs). --out writes every preset's row and
 the totals as JSON; --compare prints the totals side by side and the presets that changed most.
+
+--check is the ctest music_audit (label slow, 21.11.2026; Empyrean's e0efcc7): 200 presets with a conductor, drawn
+once with random.Random(2011) and stored by name, an hour each, stepped by one GPU block as a render steps. The
+conductors and the figures are deterministic per preset, so the totals come back exactly on the same code; the bands
+let activity move 15 % and give each fault room above its count (bands_for), so a fault that comes back -- a
+conductor on the other's pitch, a pitch struck again, a note let go before it arrives -- turns the test red.
 """
 import argparse
+import concurrent.futures
 import json
 import math
 import os
@@ -59,6 +68,10 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+GOLDEN = os.path.join(ROOT, "Tests", "golden", "music_audit.json")
+GOLDEN_SEED = 2011
+GOLDEN_N = 200
+BLOCK = 128.0 / 48000.0    # one GPU block: the step of a render, and of the golden
 EXES = [os.path.join(ROOT, "build", "msvc", "Release", "granular_brain_audit.exe"),
         os.path.join(ROOT, "bin", "msvc", "granular_brain_audit.exe")]
 REST_S = 30.0
@@ -341,8 +354,91 @@ def compare(a, b, worst):
     print("unchanged with a conductor playing: %d presets (first: %s)" % (len(same), ", ".join(same[:5])))
 
 
+def audit(exe, names, hours, dt, arrive, seed, chunk, jobs):
+    """Rows of the named presets, chunk presets per process, jobs processes at a time (each below normal)."""
+    parts = [names[i:i + chunk] for i in range(0, len(names), chunk)]
+    rows, t0, done = [], time.time(), 0
+    with concurrent.futures.ThreadPoolExecutor(max(1, jobs)) as pool:
+        for part in pool.map(lambda ns: run_chunk(exe, ns, hours, dt, arrive, seed), parts):
+            rows += part
+            done += len(part)
+            print("  %d of %d presets, %.0f s" % (done, len(names), time.time() - t0), flush=True)
+    return rows
+
+
+def bands_for(t):
+    """The tolerance bands stored with the golden totals: activity two-sided 15 %, a fault no lower bound and room
+    above (Empyrean's music_audit.py, less figure_repeat_in_round and mute, which Zodiacal does not count)."""
+    def act(v):
+        return [round(v * 0.85, 4), round(v * 1.15, 4)]
+
+    def fault(v, add, mul):
+        return [0, round(max(v * mul, v + add), 4)]
+    return {"ons": act(t["ons"]), "notes": act(t["notes"]), "changes_per_hour": act(t["changes_per_hour"]),
+            "figure_ons": act(t["figure_ons"]),
+            "restrike": fault(t["restrike"], 15, 2.0), "doubling": fault(t["doubling"], 15, 2.0),
+            "short": fault(t["short"], 40, 1.3), "self_unison": fault(t["self_unison"], 50, 1.3),
+            "own_rub": fault(t["own_rub"], 0.003, 2.0), "cross_rub": fault(t["cross_rub"], 0.01, 1.5),
+            "silence_s": fault(t["silence_s"], 1800, 1.5), "one_note": fault(t["one_note"], 2, 1.0),
+            "figure_same_as_previous": fault(t["figure_same_as_previous"], 50, 1.3),
+            "figure_restrike": fault(t["figure_restrike"], 15, 2.0),
+            "figure_rub": fault(t["figure_rub"], 30, 1.5),
+            "figure_shorter_than_attack": fault(t["figure_shorter_than_attack"], 50, 1.3)}
+
+
+def golden_check(exe, b, path, update, jobs):
+    """--check (exit 1 when a measure leaves its band) or --update (writes the golden file)."""
+    if update:
+        names = random.Random(GOLDEN_SEED).sample(sorted(n for n, f in b.items() if f["auto"]), GOLDEN_N)
+        hours, dt, seed = 1.0, BLOCK, 0x5EED
+    else:
+        with open(path, encoding="utf-8") as fh:
+            golden = json.load(fh)
+        names, hours, dt, seed = golden["presets"], golden["hours"], golden["dt"], golden["dice"]
+        missing = [n for n in names if n not in b]
+        if missing:
+            print("music_audit: %d golden presets are no longer in the bank (first: %s); run music_audit.py --update "
+                  "if that was meant" % (len(missing), missing[0]))
+            return 1
+    t0 = time.time()
+    t = totals(audit(exe, names, hours, dt, None, seed, 25, jobs))
+    show(t)
+    print("(%.0f s)" % (time.time() - t0))
+    if update:
+        doc = {"_about": ["Golden totals of Tools/audit/music_audit.py, checked by the ctest music_audit.",
+                          "Written by: python Tools/audit/music_audit.py --update (%s). %d presets with a conductor "
+                          "drawn with random.Random(%d) from the sorted bank, stored by name; each audited for %g h "
+                          "by granular_brain_audit, stepped by one GPU block, the engine's seed 0x5EED, parameters as "
+                          "set (the matrix not moving them)." % (time.strftime("%Y-%m-%d"), len(names), GOLDEN_SEED,
+                                                                 hours),
+                          "Bands (bands_for): activity (ons, notes, changes_per_hour, figure_ons) may move 15 % either "
+                          "way; faults have no lower bound (write the file again to tighten) and an upper one at a "
+                          "multiple of the count or a small floor above it."],
+               "hours": hours, "dt": dt, "dice": seed, "seed": GOLDEN_SEED, "presets": names, "totals": t,
+               "bands": bands_for(t)}
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(doc, fh, indent=1)
+            fh.write("\n")
+        print("music_audit: wrote %s" % path)
+        return 0
+    bad = 0
+    for key, (lo, hi) in golden["bands"].items():
+        v, g = t[key], golden["totals"].get(key)
+        if v < lo or v > hi:
+            print("music_audit: FAIL %s = %s outside [%s, %s] (golden %s)" % (key, v, lo, hi, g))
+            bad += 1
+        elif g is not None and lo == 0 and v < g:
+            print("music_audit: %s = %s, better than the golden %s (--update tightens the band)" % (key, v, g))
+    if bad:
+        print("music_audit: %d measure(s) outside their bands" % bad)
+        return 1
+    print("music_audit: all measures inside their bands")
+    return 0
+
+
 def main():
-    """Command line: --sample or --compare."""
+    """Command line: --sample, --compare, --check or --update."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sample", type=int)
     ap.add_argument("--seed", type=int, default=2011, help="the sample's draw")
@@ -355,6 +451,10 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"))
     ap.add_argument("--worst", type=int, default=12)
+    ap.add_argument("--check", metavar="GOLDEN", help="the golden sample against its bands; exit 1 outside")
+    ap.add_argument("--update", action="store_true", help="measure the golden sample and write --golden")
+    ap.add_argument("--golden", default=GOLDEN)
+    ap.add_argument("--jobs", type=int, default=1, help="audit processes at a time, each below normal")
     a = ap.parse_args()
     if a.compare:
         runs = []
@@ -365,20 +465,19 @@ def main():
             runs.append(d)
         compare(runs[0], runs[1], a.worst)
         return 0
-    if not a.sample:
-        ap.error("--sample N or --compare A B")
+    if not (a.sample or a.check or a.update):
+        ap.error("--sample N, --compare A B, --check GOLDEN or --update")
     exe = os.path.abspath(a.exe or next((e for e in EXES if os.path.exists(e)), ""))
     if not os.path.exists(exe):
         print("music_audit: no granular_brain_audit (build it, or pass --exe)")
         return 2
     b = bank(exe)
+    if a.check or a.update:
+        return golden_check(exe, b, a.check or a.golden, a.update, a.jobs)
     names = sorted(n for n, f in b.items() if f["auto"])
     names = random.Random(a.seed).sample(names, min(a.sample, len(names)))
     t0 = time.time()
-    rows = []
-    for i in range(0, len(names), a.chunk):
-        rows += run_chunk(exe, names[i:i + a.chunk], a.hours, a.dt, a.arrive, a.dice)
-        print("  %d of %d presets, %.0f s" % (len(rows), len(names), time.time() - t0), flush=True)
+    rows = audit(exe, names, a.hours, a.dt, a.arrive, a.dice, a.chunk, a.jobs)
     for r in rows:
         r.update({k: b[r["name"]][k] for k in ("group", "mode", "brain2", "figures")})
     t = totals(rows)
