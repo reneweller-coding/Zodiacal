@@ -2,8 +2,9 @@
  * @file GrainView.h
  * @brief The picture of what plays: on the left the corpus as a map (every unit by its noisiness and brightness, in
  *        its category's colour, lit where the GPU has just chosen it), on the right the cloud (every grain born, by
- *        its place in the stereo field and its pitch, fading as it ends; the drops in cold light), and a line on the
- *        corpus and the engine.
+ *        its place in the stereo field and its pitch, fading as it ends, in the colour of who plays it -- the
+ *        conductor, brain 2, the figures, a key, the ground and bed, the drops -- with a legend; 21.11.2026, plan E1),
+ *        a line on the corpus and the engine and one on the notes sounding by who began them.
  * @author Rene Weller
  */
 #pragma once
@@ -47,6 +48,7 @@ private:
     double                               m_now = 0.0;  ///< the engine's time
     double                               m_since = 0.0;   ///< the newest grain taken
     juce::String                         m_line;       ///< the corpus and the engine, in words
+    juce::String                         m_who;        ///< the notes sounding, by who plays them (plan E1)
     juce::Rectangle<int>                 m_mapArea;    ///< where the map is
     juce::Rectangle<int>                 m_cloudArea;  ///< where the cloud is
 };

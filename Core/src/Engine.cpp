@@ -1705,8 +1705,16 @@ EngineStats Engine::stats() const
     s.m_dropped = m_dropped.load();
     int voices = 0;
     for ( const auto &v : m_voices )
-        if ( v.m_note >= 0 ) ++voices;
+        if ( v.m_note >= 0 )
+        {
+            ++voices;
+            if ( v.m_source == GRAIN_CONDUCTOR ) ++s.m_conductor;
+            if ( v.m_source == GRAIN_SECOND ) ++s.m_second;
+            if ( v.m_source == GRAIN_PLAYED ) ++s.m_played;
+        }
     s.m_voices = voices;
+    for ( const auto &v : m_figVoices )
+        if ( v.m_note >= 0 && !v.m_releasing ) ++s.m_figures;
     return s;
 }
 
@@ -1835,6 +1843,17 @@ void Engine::pushRequest( const GrainRequest &r, int gen, int voice, float pan, 
     d.m_far = q.m_far;
     d.m_born = static_cast<double>( now + q.m_onsetSample ) / m_cfg.m_sampleRate;
     d.m_voice = voice;
+    // who plays it (plan E1): the chord's voices say so themselves; the other streams are their own layer
+    if ( voice >= 0 && voice < MaxVoices )
+        d.m_source = m_voices[static_cast<size_t>( voice )].m_source;
+    else if ( voice == DropStream )
+        d.m_source = GRAIN_DROP;
+    else if ( voice >= FigureStream )
+        d.m_source = GRAIN_FIGURE;
+    else if ( voice >= BedStream )
+        d.m_source = GRAIN_BED;
+    else
+        d.m_source = GRAIN_GROUND;
     m_born.push_back( d );
 }
 

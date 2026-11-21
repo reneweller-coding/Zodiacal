@@ -108,6 +108,19 @@ struct GrainDot
     int   m_unit = -1;       ///< its unit, -1 when it read on from its voice's last
     int   m_clip = -1;       ///< its clip
     int   m_voice = -1;      ///< its voice, DropStream for a drop
+    int   m_source = 0;      ///< who plays it (21.11.2026, plan E1): a GrainSourceE
+};
+
+/** @brief Who plays a grain (GrainDot::m_source; 21.11.2026, plan E1, after Empyrean's "who plays"). */
+enum GrainSourceE : int
+{
+    GRAIN_PLAYED = 0,      ///< a key played by hand or by the host
+    GRAIN_CONDUCTOR = 1,   ///< the conductor
+    GRAIN_GROUND = 2,      ///< the ground voice (and its sine's grains)
+    GRAIN_BED = 3,         ///< the bed under thin passages
+    GRAIN_SECOND = 4,      ///< the second conductor (Brain 2)
+    GRAIN_DROP = 5,        ///< a drop
+    GRAIN_FIGURE = 6       ///< a figure
 };
 
 /** @brief Where the corpus stands, for the panel. */
@@ -160,6 +173,10 @@ struct EngineStats
     int   m_underruns = 0;      ///< callbacks the worker could not fill
     int   m_dropped = 0;        ///< births dropped (no slot, too many in a block)
     int   m_voices = 0;         ///< voices sounding
+    int   m_conductor = 0;      ///< of them, the conductor's (21.11.2026, plan E1)
+    int   m_second = 0;         ///< the second conductor's
+    int   m_played = 0;         ///< played by hand or by the host
+    int   m_figures = 0;        ///< figure notes sounding (their own voices, not among m_voices)
 };
 
 /** @brief The instrument (see the file comment). */

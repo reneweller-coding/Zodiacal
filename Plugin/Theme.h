@@ -27,6 +27,11 @@ inline const juce::Colour Dust{ 0xffb9c6ffu };        ///< the drops: cold starl
 inline const juce::Colour Onset{ 0xffffe6b0u };       ///< a playhead
 inline const juce::Colour Good{ 0xff8fd19eu };        ///< in range
 inline const juce::Colour Bad{ 0xffe0705au };         ///< over
+// who plays a grain (21.11.2026, plan E1; GrainView): the conductor in the light's gold (Accent)
+inline const juce::Colour Second{ 0xffa98ff0u };      ///< the second conductor: violet, far behind
+inline const juce::Colour Figure{ 0xfff59ac2u };      ///< the figures: rose (Empyrean's)
+inline const juce::Colour Played{ 0xff8fd19eu };      ///< a key played by hand or by the host
+inline const juce::Colour Ground{ 0xffb3875au };      ///< the ground and the bed: dark amber
 }   // namespace colour
 
 /**

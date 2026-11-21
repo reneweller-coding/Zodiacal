@@ -31,6 +31,26 @@ juce::Colour categoryColour( int category )
     return field ? juce::Colour::fromHSV( 0.52f + 0.16f * h, 0.45f, 0.95f, 1.0f )
                  : juce::Colour::fromHSV( 0.03f + 0.12f * h, 0.55f, 1.0f, 1.0f );
 }
+
+/**
+ * @brief Who plays a grain, as its colour (21.11.2026, plan E1, after Empyrean's CloudView::sourceColour).
+ * @param[in] source  a granular::GrainSourceE
+ * @return its colour
+ */
+juce::Colour sourceColour( int source )
+{
+    using namespace zodiacalui;
+    switch ( source )
+    {
+    case granular::GRAIN_CONDUCTOR: return colour::Accent;
+    case granular::GRAIN_SECOND: return colour::Second;
+    case granular::GRAIN_FIGURE: return colour::Figure;
+    case granular::GRAIN_DROP: return colour::Dust;
+    case granular::GRAIN_GROUND:
+    case granular::GRAIN_BED: return colour::Ground;
+    default: return colour::Played;
+    }
+}
 }   // namespace
 
 GrainView::GrainView( granular::Engine &engine ) : m_engine( engine )
@@ -105,6 +125,10 @@ void GrainView::timerCallback()
             " born a second, GPU " + juce::String( st.m_gpuMs, 2 ) + " ms a block";
     if ( st.m_dropped > 0 ) line += ", " + juce::String( st.m_dropped ) + " dropped";
     m_line = line;
+    // who plays (plan E1): the notes sounding, by who began them
+    m_who = juce::String( st.m_voices + st.m_figures ) + " notes: " + juce::String( st.m_conductor ) + " conductor, " +
+            juce::String( st.m_second ) + " brain 2, " + juce::String( st.m_figures ) + " figures, " +
+            juce::String( st.m_played ) + " played";
     repaint();
 }
 
@@ -160,7 +184,7 @@ void GrainView::paint( juce::Graphics &g )
         const float x = cx + ( 0.5f + 0.47f * d.m_pan ) * cw;
         const float y = cy + ch - ( std::clamp( d.m_pitch, LowNote, HighNote ) - LowNote ) / ( HighNote - LowNote ) * ch;
         const float size = ( 1.6f + 7.0f * std::sqrt( std::min( d.m_length, 2.0f ) ) ) * depth;
-        const juce::Colour c = d.m_voice == granular::DropStream ? colour::Dust : colour::Accent;
+        const juce::Colour c = sourceColour( d.m_source );
         if ( d.m_voice == granular::DropStream || size > 4.0f )
         {
             g.setColour( c.withAlpha( 0.18f * a * depth ) );
@@ -177,4 +201,25 @@ void GrainView::paint( juce::Graphics &g )
     g.setColour( colour::Ink.withAlpha( 0.8f ) );
     g.setFont( juce::FontOptions( 12.0f ) );
     g.drawText( m_line, m_cloudArea.reduced( 8, 6 ).withHeight( 16 ), juce::Justification::topLeft );
+    g.setColour( colour::Dim );
+    g.drawText( m_who, m_cloudArea.reduced( 8, 6 ).withTrimmedTop( 16 ).withHeight( 16 ), juce::Justification::topLeft );
+
+    // the legend (plan E1): who plays, in the colours the grains wear
+    const std::pair<const char *, int> keys[] = { { "conductor", granular::GRAIN_CONDUCTOR },
+                                                  { "brain 2", granular::GRAIN_SECOND },
+                                                  { "figures", granular::GRAIN_FIGURE },
+                                                  { "played", granular::GRAIN_PLAYED },
+                                                  { "ground, bed", granular::GRAIN_GROUND },
+                                                  { "drops", granular::GRAIN_DROP } };
+    g.setFont( juce::FontOptions( 11.0f ) );
+    int ly = m_cloudArea.getY() + 8;
+    for ( const auto &[name, source] : keys )
+    {
+        const int lx = m_cloudArea.getRight() - 92;
+        g.setColour( sourceColour( source ) );
+        g.fillEllipse( static_cast<float>( lx ), static_cast<float>( ly ) + 3.0f, 7.0f, 7.0f );
+        g.setColour( colour::Dim );
+        g.drawText( name, lx + 12, ly, 80, 13, juce::Justification::centredLeft );
+        ly += 14;
+    }
 }
