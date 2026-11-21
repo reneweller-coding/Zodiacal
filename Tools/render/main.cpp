@@ -7,9 +7,11 @@
  *     zodi_render --preset 12 --set density=2000 --set length=0.04 --out dust.wav
  *     zodi_render --notes 50,57,62 --seconds 30 --out chord.wav
  *     zodi_render --preset 3 --mod "lfo1>bright:0.3;random>density:-0.4"   (the preset's own matrix otherwise)
- *     zodi_render --measure-bank work/levels.json [--from 0 --to 255] [--warmup 20 --seconds 45]
+ *     zodi_render --measure-bank work/levels.json [--from 0 --to 255] [--warmup 20 --seconds 45] [--jobs 8]
  *         every preset as played, the ceiling off (a limited peak would read quieter than the level scales):
- *         name -> [loudest 3 s LUFS, centroid log2 Hz, moving, share under 141 Hz, under 56 Hz] (resumable)
+ *         name -> [loudest 3 s LUFS, centroid log2 Hz, moving, share under 141 Hz, under 56 Hz] (resumable);
+ *         --jobs: that many engines at once in this process (21.11.2026: engines in processes of their own take
+ *         the card by turns, and four of them render no more than one does with three idle cores beside it)
  *     zodi_render --preset 0 --trace         the voices sounding, the level and the floor's levels every 3 s
  *     zodi_render --preset 0 --trace-every 0.5   the same every half second
  *     zodi_render --preset 0 --arrive 0      the conductors' arrival repairs (Engine::setArriveMask; 0 none, 15 all four)
@@ -21,6 +23,7 @@
 #include "granular/Loudness.h"
 #include "granular/Presets.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -29,10 +32,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <atomic>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace granular;
@@ -233,6 +239,7 @@ struct Options
     std::string                                      m_bank;              ///< --measure-bank: the JSON written
     int                                              m_from = 0;          ///< the bank's first preset
     int                                              m_to = 1 << 30;      ///< and its last
+    int                                              m_jobs = 1;          ///< --jobs: the bank's engines at once
     bool                                             m_ceiling = true;    ///< the limiter on (--no-ceiling)
     bool                                             m_trace = false;     ///< --trace: voices and level every 3 s
     double                                           m_traceEvery = 3.0;   ///< --trace-every s: its step
@@ -386,6 +393,8 @@ int main( int argc, char **argv )
         else if ( a == "--measure-bank" ) o.m_bank = next();
         else if ( a == "--from" ) o.m_from = std::atoi( next().c_str() );
         else if ( a == "--to" ) o.m_to = std::atoi( next().c_str() );
+        else if ( a == "--jobs" )
+            o.m_jobs = std::clamp( std::atoi( next().c_str() ), 1, 32 );
         else if ( a == "--notes" )
         {
             std::stringstream ss( next() );
@@ -431,41 +440,63 @@ int main( int argc, char **argv )
         if ( o.m_warmup <= 0.0 ) o.m_warmup = 20.0;
         if ( o.m_seconds == 60.0 ) o.m_seconds = 45.0;
         o.m_ceiling = false;
+        std::vector<int> todo;
         for ( int p = std::max( 0, o.m_from ); p < numPresets() && p <= o.m_to; ++p )
+            if ( !done.count( factoryPreset( p ).m_name ) ) todo.push_back( p );
+        // --jobs engines at once, each on a thread of its own with its own streams on the card (one context: the
+        // kernels of one engine run while another one's chain is on the CPU)
+        std::atomic<size_t> next{ 0 };
+        std::atomic<bool>   failed{ false };
+        std::mutex          lock;
+        auto                work = [&]()
         {
-            const std::string name = factoryPreset( p ).m_name;
-            if ( done.count( name ) ) continue;
-            ParamValues v;
-            presetValues( p, v );
-            v[ParamIdE::MASTER] = 0.0f;
-            std::vector<float> L, R;
-            EngineStats        st;
-            CorpusStatus       cs;
-            const auto         t0 = std::chrono::steady_clock::now();
-            if ( !render( o, v, o.m_haveMod ? o.m_mod : factoryPreset( p ).m_mod, L, R, st, cs ) ) return 1;
-            const LoudnessResult lr = measureLoudness( L.data(), R.data(), L.size(), DefaultSampleRate );
-            const Descriptors    d = describe( L, R, DefaultSampleRate );
-            char                 value[160];
-            std::snprintf( value, sizeof( value ), "[%.2f, %.4f, %.5f, %.4f, %.4f]", lr.m_loudest3s, d.m_bright,
-                           d.m_moving, d.m_low, d.m_sub );
-            done[name] = value;
-            const double secs = std::chrono::duration<double>( std::chrono::steady_clock::now() - t0 ).count();
-            std::printf( "%5d %-30s %6.1f LUFS  peak %5.1f  bright %5.2f  moving %.3f  low %4.2f  %5.1f s\n", p,
-                         name.c_str(), lr.m_loudest3s, lr.m_peakDb, d.m_bright, d.m_moving, d.m_low, secs );
-            std::fflush( stdout );
-            const std::string tmp = o.m_bank + ".tmp";
+            for ( ;; )
             {
-                std::ofstream out( tmp );
-                out << "{\n";
-                size_t k = 0;
-                for ( const auto &kv : done )
-                    out << "  \"" << kv.first << "\": " << kv.second << ( ++k < done.size() ? ",\n" : "\n" );
-                out << "}\n";
+                const size_t k = next++;
+                if ( k >= todo.size() || failed ) return;
+                const int         p = todo[k];
+                const std::string name = factoryPreset( p ).m_name;
+                ParamValues       v;
+                presetValues( p, v );
+                v[ParamIdE::MASTER] = 0.0f;
+                std::vector<float> L, R;
+                EngineStats        st;
+                CorpusStatus       cs;
+                const auto         t0 = std::chrono::steady_clock::now();
+                if ( !render( o, v, o.m_haveMod ? o.m_mod : factoryPreset( p ).m_mod, L, R, st, cs ) )
+                {
+                    failed = true;
+                    return;
+                }
+                const LoudnessResult lr = measureLoudness( L.data(), R.data(), L.size(), DefaultSampleRate );
+                const Descriptors    d = describe( L, R, DefaultSampleRate );
+                char                 value[160];
+                std::snprintf( value, sizeof( value ), "[%.2f, %.4f, %.5f, %.4f, %.4f]", lr.m_loudest3s, d.m_bright,
+                               d.m_moving, d.m_low, d.m_sub );
+                const double secs = std::chrono::duration<double>( std::chrono::steady_clock::now() - t0 ).count();
+                const std::lock_guard<std::mutex> hold( lock );
+                done[name] = value;
+                std::printf( "%5d %-30s %6.1f LUFS  peak %5.1f  bright %5.2f  moving %.3f  low %4.2f  %5.1f s\n", p,
+                             name.c_str(), lr.m_loudest3s, lr.m_peakDb, d.m_bright, d.m_moving, d.m_low, secs );
+                std::fflush( stdout );
+                const std::string tmp = o.m_bank + ".tmp";
+                {
+                    std::ofstream out( tmp );
+                    out << "{\n";
+                    size_t n = 0;
+                    for ( const auto &kv : done )
+                        out << "  \"" << kv.first << "\": " << kv.second << ( ++n < done.size() ? ",\n" : "\n" );
+                    out << "}\n";
+                }
+                std::remove( o.m_bank.c_str() );
+                std::rename( tmp.c_str(), o.m_bank.c_str() );   // a stop never leaves half a file
             }
-            std::remove( o.m_bank.c_str() );
-            std::rename( tmp.c_str(), o.m_bank.c_str() );   // a stop never leaves half a file
-        }
-        return 0;
+        };
+        std::vector<std::thread> pool;
+        for ( int j = 0; j < std::min<int>( o.m_jobs, static_cast<int>( todo.size() ) ); ++j )
+            pool.emplace_back( work );
+        for ( std::thread &th : pool ) th.join();
+        return failed ? 1 : 0;
     }
 
     ParamValues values;
