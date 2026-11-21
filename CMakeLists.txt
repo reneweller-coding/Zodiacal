@@ -13,7 +13,7 @@
 #
 # Built with CUDA 13.4 for the RTX 5090 (Blackwell, sm_120), as Empyrean. Windows only for now.
 cmake_minimum_required(VERSION 3.30)
-project(Zodiacal VERSION 0.6.0 LANGUAGES C CXX CUDA)
+project(Zodiacal VERSION 0.7.0 LANGUAGES C CXX CUDA)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Family.cmake)
 

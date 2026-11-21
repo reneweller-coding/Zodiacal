@@ -41,6 +41,9 @@ constexpr float PresTrimSpan = 0.25f;     ///< the excess over which the trim co
 
 /** @brief A unit's words on the device: six float4 (Corpus.h, CorpusUnit). */
 constexpr int UnitWords = 6;
+/// how far a grain may carry its first unit's lift over the loudest unit it reads (Phase 7.4, 21.11.2026: a grain born
+/// in the hush before a bell's stroke carried the hush's 24 dB into the stroke -- 1 % of the bank went over full scale)
+constexpr float SpanLiftSlack = 2.0f;   // 6 dB
 
 /** @brief A clip as the device reads it. */
 struct DevClip
@@ -164,9 +167,10 @@ __device__ __forceinline__ float presTrim( float pres, float semis, float bright
  * @param[in]  gain   its unit's gain
  * @param[in]  gen    its generation
  * @param[in]  fs     the engine's rate
+ * @param[in]  units  its generation's units (the gains of the stretch it reads)
  */
 __device__ void bear( DevGrain &g, const GrainRequest &r, const DevClip &clip, double start, float semis, float gain,
-                      int gen, float fs )
+                      int gen, float fs, const float4 *__restrict__ units )
 {
     const float base = clip.m_rate / fs;
     float       rate = exp2f( ( semis + r.m_cents * 0.01f ) * ( 1.0f / 12.0f ) ) * base;
@@ -179,6 +183,22 @@ __device__ void bear( DevGrain &g, const GrainRequest &r, const DevClip &clip, d
         const double room = static_cast<double>( clip.m_frames ) - 2.0;
         if ( static_cast<double>( rate ) * length > room ) length = max( 1, static_cast<int>( room / rate ) );
         start = fmin( fmax( start, 0.0 ), fmax( 0.0, room - static_cast<double>( rate ) * length ) );
+    }
+    if ( clip.m_units > 0 )
+    {   // the lift is its first unit's; the loudest unit it reads on into may take no more than SpanLiftSlack over its
+        // own -- a stroke after a hush keeps its level, the hush its quiet (a steady stretch is not touched)
+        const int first = static_cast<int>( floor( start / UnitHop ) );
+        const int last = static_cast<int>( floor( ( start + static_cast<double>( rate ) * length ) / UnitHop ) );
+        float     least = 1e30f;
+        for ( int k = first; k <= last; ++k )
+        {
+            const int u = clip.m_loop ? ( k % clip.m_units + clip.m_units ) % clip.m_units
+                                      : min( clip.m_units - 1, max( 0, k ) );
+            const int4 e = __ldg( reinterpret_cast<const int4 *>( units ) + UnitWords * ( clip.m_firstUnit + u ) + 4 );
+            if ( e.w & UNIT_SILENT ) continue;
+            least = fminf( least, __ldg( units + UnitWords * ( clip.m_firstUnit + u ) + 3 ).w );
+        }
+        gain = fminf( gain, least * SpanLiftSlack );
     }
     if ( rev ) start += static_cast<double>( rate ) * length;   // backwards over the same stretch
     const int age = -r.m_onsetSample;
@@ -263,7 +283,7 @@ __global__ void __launch_bounds__( SelectThreads )
             gain = __ldg( units + UnitWords * ( c.m_firstUnit + k ) + 3 ).w *
                    presTrim( __ldg( units + UnitWords * ( c.m_firstUnit + k ) + 5 ).z, st.m_semis, r.m_bright );
         }
-        bear( grains[r.m_slot], r, c, at, st.m_semis, gain, gen, fs );
+        bear( grains[r.m_slot], r, c, at, st.m_semis, gain, gen, fs, units );
         choices[blockIdx.x] = { -1, st.m_clip, st.m_semis + r.m_cents * 0.01f, 0.0f };
         return;
     }
@@ -391,7 +411,7 @@ __global__ void __launch_bounds__( SelectThreads )
     // lands where its note is asked, not 40 cents beside it; the followers read on with it
     const float semis = bestSemis[0] - 0.01f * pu.x;
     const float gain = d.w * presTrim( pu.z, semis, r.m_bright );
-    bear( grains[r.m_slot], r, c, at, semis, gain, gen, fs );
+    bear( grains[r.m_slot], r, c, at, semis, gain, gen, fs, units );
     if ( haveStream && ( r.m_flags & REQ_ANCHOR ) )
     {
         DevStream &st = streams[s];

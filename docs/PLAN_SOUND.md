@@ -773,6 +773,32 @@ the bank's levels must be measured on the conductors it will play with.
 4. Version 0.7.0, README, PLAN.md (Phase 7 summary, the Open list), tests, commit. A last listening set from the
    moods (twenty presets the user has not heard).
 
+**Under way (21.11.2026).** The go: "Bitte einmal Zodiacal vermessen, aber möglichst schnell" (with the question why
+Empyrean measures faster).
+- Faster (a190d3e): `zodi_render --measure-bank --jobs N` runs N engines in one process. Engines in processes of
+  their own took the card by turns (WDDM): four of them rendered no more than one did, some 10 audio-seconds a
+  second; in one process 19-21 (then the CPU is full). run.py drives chunks of 256 with 12 engines (jobs.txt);
+  4.8 hours for the bank instead of 14. Empyrean was faster for two more reasons that stay: it renders 45 s a preset
+  with its warm-up inside them (Zodiacal 20 + 45: its slow form brings the loudest moments late), and its engine is
+  lighter (Zodiacal pays Noctuary's chain and a round trip to the card every 128 samples, whose block sets the
+  search's cap and so the sound). The engines in one process measure bit-identical to one alone (12 presets).
+- **The measure found bursts**: 111 presets over -8 LUFS loudest 3 s, Looping Ebb Pool +3.0 (13.11.2026: -22.5),
+  peaks up to +19.6 dBFS without the ceiling. Not the mix: the grains came off the card that loud (the near voices'
+  clear bus 3.6). A grain takes its first unit's lift (up to +24 dB for a quiet unit, levelUnits) and reads on for a
+  second or more -- born in the hush before a bell's stroke, it carried the hush's lift into the stroke.
+  **Fix** (Grains.cu `bear`, `SpanLiftSlack`): the loudest unit a grain reads may take no more than 6 dB over its own
+  lift. Looping Ebb Pool +3.0 -> -14.9, Loom Bell -0.2 -> -21.5, Deep Sediment Chime -0.1 -> -14.0; of 36 presets
+  drawn (seed 75) 35 are no longer bit-identical, 8 move more than 0.5 dB, 4 more than 1 (Deep Ebb Pool -6.2, a burst
+  too). So the night's bank (work/bank10k/old/2026-11-21-ohne-Deckel) is set aside and the bank measured again.
+
+**Done (21.11.2026, 0.7.0; docs/PLAN.md "Phase 7.4").** The bank measured again with the fix (resumed once, 3.0 h for
+the last 5,864): loudest 3 s median -18.2, 35 over -8 (111 before), none over -4.8. Levels, map (15 routes) and 86
+journeys written from it. The Master made a volume (the instrument hears its loudness before the Master as set; at
+0 dB nothing changes). The spread after levelling, 64 presets (seed 74), as played: median -0.1 LU, 61 of 64 within
++-1.5 -- three event presets outside (+1.8, +2.2, -2.5) whose loudest moment moves with any small change. Not met for
+those three, and not to be met by one performance: with other dice a preset's loudest 3 s swing by several dB (Lattice
+Ledger -16.1 .. -20.5, Wide Burst Plasma -15.0 .. -26.9). Levelling by several performances is left to the user.
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and
@@ -805,6 +831,8 @@ the bank's levels must be measured on the conductors it will play with.
 10. hoerprobe10 (Phase 7.5, session one): **"Passt, Sitzung zwei"** (20.11.2026) -- the conductors stand.
 11. hoerprobe11 (Phase 7.5, session two): **"Passt"** (20.11.2026) -- the figures stand, Cloud Bowl's bells with
     them; 7.5 is closed.
+12. 7.4's measure (21.11.2026): **"Bitte einmal Zodiacal vermessen, aber möglichst schnell."**
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
-his median for 7.3), and the go-ahead for the bank measure's fourteen hours of GPU (5.4).
+his median for 7.3); the bank measure's go was given (answer 12); hoerprobe12 (7.4, the bank at its own levels); one
+performance or several per level (ASK).

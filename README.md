@@ -22,7 +22,8 @@ for, transposed as little as possible. Up to 262,144 grains sound at once.
   (Tools/presets/rich_measure.py); or play it from the keyboard. Under thin passages a bed of long, calm grains on the
   chord; a leveler rides the recordings' swings; the highs are tamed to Rich's.
 - **10,240 presets**: 40 corners of the library x 32 ways a cloud behaves x 8 moods (Deep, Far, Slow, Bright,
-  Looping, Night, Wide). **Browse** in the header finds them by name, corner and mood; a star marks a favourite, the
+  Looping, Night, Wide), each levelled as played -- its loudest three seconds, with the conductor, at -16.8 LUFS.
+  **Browse** in the header finds them by name, corner and mood; a star marks a favourite, the
   ring beside it "never again" -- the arrows and the journeys pass such a preset by, the map and the menu still reach
   it (both lists in %APPDATA%\Zodiacal\Zodiacal.frame).
 - **Map, routes, journeys** (after Empyrean): every preset a point from dark to bright and still to moving; a cursor

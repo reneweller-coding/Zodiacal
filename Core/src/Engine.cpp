@@ -3869,7 +3869,10 @@ void Engine::renderBlock()
     // 5. The mix: the planes, the space, the floor, the master (mixDown).
     mixDown( n );
     const float *outL = m_fx[0].data(), *outR = m_fx[1].data();
-    {   // what the instrument hears of itself, for the Loudness and Heard Brightness sources
+    {   // what the instrument hears of itself, for the Loudness and Heard Brightness sources; its loudness as before
+        // the Master as set (Phase 7.4, 21.11.2026): the Master is the bank's level and the player's volume -- heard
+        // after it, a preset levelled 7 dB down heard itself 7 dB quieter, and the Loudness routes and the reservoir
+        // (fed by Loudness, clamped at -70 dB) played another piece than the one the bank measured at 0 dB
         const float a = 1.0f - std::exp( -6.2831853f * 2000.0f / static_cast<float>( fs ) );
         double      all = 0.0, high = 0.0;
         for ( int i = 0; i < n; ++i )
@@ -3880,7 +3883,7 @@ void Engine::renderBlock()
             all += static_cast<double>( m ) * m;
             high += static_cast<double>( hp ) * hp;
         }
-        m_heardDb = all > 0.0 ? static_cast<float>( 10.0 * std::log10( all / n ) ) : -120.0f;
+        m_heardDb = all > 0.0 ? static_cast<float>( 10.0 * std::log10( all / n ) ) - m_base[ParamIdE::MASTER] : -120.0f;
         m_heardBright = all > 1e-12 ? static_cast<float>( high / all ) : 0.0f;
         // Centroid and Flux (Empyrean's sources): every 1024 samples a Hann frame of the output, its power-weighted
         // mean frequency on a log axis from 20 Hz to 20 kHz, and how far its magnitudes moved from the frame before

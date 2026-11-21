@@ -1141,6 +1141,47 @@ void testLibrary()
     const LoudnessResult lr = measureLoudness( L.data(), R.data(), L.size(), DefaultSampleRate, 96000 );
     check( lr.m_loudest3s > -45.0f, "the conductor plays them (" + std::to_string( lr.m_loudest3s ) + " LUFS)" );
 }
+
+/**
+ * @brief The Master is a volume (Phase 7.4, 21.11.2026): the instrument hears its loudness as before the Master as set,
+ *        so a preset levelled down plays the piece the bank measured at 0 dB -- the Loudness source the same at 0 and
+ *        at -12 dB (heard after the Master it read 0.2 lower), the output 12 dB apart.
+ */
+void testHeardBeforeMaster()
+{
+    if ( findLibrary().empty() )
+    {
+        std::printf( "skip  the library is not installed\n" );
+        return;
+    }
+    float heard[2] = {}, loud[2] = {};
+    for ( int k = 0; k < 2; ++k )
+    {
+        auto         e = std::make_unique<Engine>();
+        EngineConfig cfg;
+        cfg.m_realtimeGpuClass = false;
+        cfg.m_corpusBytes = 128u << 20;
+        e->setParam( ParamIdE::PALETTE, 0.0f );
+        e->setParam( ParamIdE::PALETTE_CLIPS, 6.0f );
+        e->setParam( ParamIdE::ATTACK, 0.5f );
+        e->setParam( ParamIdE::MASTER, k == 0 ? 0.0f : -12.0f );
+        if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->waitCorpus( 120.0 ) ) )
+        {
+            check( false, "an engine opens for the library" );
+            return;
+        }
+        e->requestFill();
+        std::vector<float> L, R;
+        run( *e, 8.0, L, R );
+        heard[k] = e->sourceValue( ModSourceE::LOUDNESS );
+        loud[k] = measureLoudness( L.data(), R.data(), L.size(), DefaultSampleRate, 96000 ).m_integrated;
+    }
+    check( std::fabs( heard[0] - heard[1] ) < 0.03f && heard[0] > 0.05f,
+           "the Loudness it hears is the same at Master 0 and -12 dB (" + std::to_string( heard[0] ) + ", " +
+               std::to_string( heard[1] ) + ")" );
+    check( std::fabs( loud[0] - loud[1] - 12.0f ) < 1.5f,
+           "and the output 12 dB apart (" + std::to_string( loud[0] - loud[1] ) + " dB)" );
+}
 }   // namespace
 
 /**
@@ -1790,7 +1831,8 @@ int main( int argc, char **argv )
         { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Leveler", testLeveler },
         { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors },
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
-        { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam }
+        { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam },
+        { "HeardBeforeMaster", testHeardBeforeMaster }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

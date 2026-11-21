@@ -470,17 +470,58 @@ user, 20.11. late: none until he says otherwise), one commit each:
   end (23.7 s, passed). The listening page (both versions, same seeds, six presets and a control that renders
   bit-identical): G:\Tools\VRAudio\plan_tools_2026-11-20\listen_zodiacal\page.
 
+## Phase 7.4 (21.11.2026, 0.7.0): the bank as played (docs/PLAN_SOUND.md 5.4)
+
+The user: "Bitte einmal Zodiacal vermessen, aber möglichst schnell." **Every preset may have changed** (the user,
+18.11.2026: "Natürlich dürfen sich in 7.4 alle Presets ändern!"): its Master is new, and the grains' gains changed
+with the fix below.
+
+- **Faster** (a190d3e): `zodi_render --measure-bank --jobs N`, N engines in one process (processes of their own take
+  the card by turns); work/bank10k/run.py drives chunks of 256 with 12 engines, holds the card through
+  G:/Tools/Games/gpu_card.py and stops on GPU_PAUSE.txt (a rerun resumes). Some five hours instead of fourteen.
+- **The measure found bursts** -- 111 presets over -8 LUFS loudest 3 s, peaks up to +19.6 dBFS: a grain took its first
+  unit's lift (up to +24 dB for a quiet unit) and read on into a bell's stroke. **Fix** (Grains.cu `bear`,
+  `SpanLiftSlack`): the loudest unit a grain reads may take no more than 6 dB over its own lift. The bank measured
+  again with it: loudest 3 s median -18.2 LUFS, 5-95 % -23.5 .. -11.6, the loudest -4.8 (Far Mist Root, a swell of
+  6-10 s); 35 presets over -8 (the bursty bank: 111, the loudest +3.0). Against the bursty bank 3,137 presets moved
+  more than 0.5 dB, 755 more than 3 (698 quieter -- the bursts --, 57 louder: of four checked three swell over 6-10 s,
+  one rises at the window's end).
+- **Levels, map, journeys** from work/bank10k/bank.json: `make_presets.py --levels` (each Master -12.0 .. +12.0 dB, one
+  at the limit), `make_map.py` (10,240 points, 15 routes), `make_journeys.py` (86).
+- **The Master is a volume** (Engine.cpp): the instrument hears its loudness as before the Master as set. Heard after
+  it, a preset levelled 7 dB down heard itself 7 dB quieter, so its Loudness routes and the reservoir (fed by Loudness,
+  clamped at -70 dB) played another piece than the one measured at 0 dB. At 0 dB nothing changes (the bank's measure
+  stands); 8 of the 64 below moved. Selftest `HeardBeforeMaster`: the Loudness source the same at Master 0 and -12.
+- **The levels as played** (Tools/audit/level_spread.py, 64 presets drawn with the seed 74, each as the bank measured
+  it but with its own Master and the ceiling on): loudest 3 s minus -16.8 median -0.1 LU, 61 within +-1.5; outside
+  Wide Burst Plasma +1.8, Wide Burst Chronicle +2.2, Deep Icicle -2.5 (before the Master fix: Far Dust Rod -3.6, now
+  -1.2; Deep Icicle -2.5 was +1.4). These are presets whose loudest moment moves with any small change: Far Air Frost,
+  Master +0.27 dB, plays 1.2 LU over.
+- **One performance each**: with other dice the same preset's loudest three seconds swing by several dB -- Lattice
+  Ledger -16.8 (the bank's dice) against -16.1 / -20.2 / -20.5, Wide Burst Plasma -15.0 against -26.8 / -26.9 /
+  -17.5. The measure's 45 s after 20 s catch a swell of the slow form (7.3) or not. The level is right for the
+  performance measured; levelling by several performances or longer stretches is open (GPU hours -- ASK).
+- The set's audit (work/audit/p74, against p75c):
+  most rows within a few tenths. The bursts' fix shows in the presence: its ticks 238.7 -> 213.9 a minute (beyond
+  the limit 15 -> 11 of 24), its grit beyond the limit 7 -> 3, and the outliers 5.15 -> 4.80 LU with none beyond 9
+  (Cloud Bowl's bells, 9.9 LU over their 30 s in 7.5, gone). Two rows slip a tenth past their corridor: presence over
+  low -21.11 (-21 .. -17.5) and the presence's side -1.60 (-1.5 .. 1.5). Missed as before: low 60-250 (-2.31), air
+  (-48.85), coherence (0.05), the harmony (stands 9.5 s, 0.8 moves a minute), fifths (0.38).
+- Listening: hoerprobe12 (work/renders/hoerprobe12) -- twenty presets of the moods not heard before, from a cold start,
+  three minutes each, **at the bank's own levels** (not levelled one by one).
+
 ## Open
 
 - **The sound plan, Phase 7 (docs/PLAN_SOUND.md, 18.11.2026):** the user on 0.6.0 -- still far too little bass, too
   bright, hardly harmonic, no epic width and depth. 7.0-7.3 done (7.3: wide lows, planes, the slow form); 7.5, the
   conductors (the user, 19.11.2026: "Die sollten wir auch unbedingt so hier übernehmen!"), done in two sessions
-  (Noctuary's ClusterBrain rounds and Brain 2; Empyrean's figures as the near tones; docs/PLAN_SOUND.md 5.5); next
-  7.4 (the bank as played: its levels, map and journeys; the fourteen hours of GPU need the user's go -- "Später").
-  hoerprobe11 passed (20.11.2026): 7.5 is closed.
+  (Noctuary's ClusterBrain rounds and Brain 2; Empyrean's figures as the near tones; docs/PLAN_SOUND.md 5.5);
+  hoerprobe11 passed (20.11.2026): 7.5 is closed. 7.4 done (21.11.2026, 0.7.0): the bank measured as played,
+  levelled, the map and the journeys from it; hoerprobe12 waits for the user. Open from it: the levels are one
+  performance each (other dice swing a preset's loudest 3 s by several dB) -- whether to level by several (ASK).
 - **The siblings' changes of 20./21.11.2026** (sections above): the user to listen (listen_zodiacal). Open from
-  them: Cinder Thread plays 3.7 LU louder after the port (not levelled); a live jam with two running instruments; the
-  night director and the journeys by measured transitions (both need the bank measured).
+  them: a live jam with two running instruments; the night director and the journeys by measured transitions (the
+  bank is measured now, 7.4). Cinder Thread's 3.7 LU after the port are levelled with the bank (7.4).
 - Listening (the user): hoerprobe6 - 11 passed (19./20.11.2026; hoerprobe11, the figures: "Passt"); hoerprobe7b (the
   chord mask) not answered.
 - Listening (the user): hoerprobe5 (work/renders/hoerprobe5, the 15 of hoerprobe3, levelled to -16.8 LUFS).
@@ -488,7 +529,6 @@ user, 20.11. late: none until he says otherwise), one commit each:
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had
   ended; thirteen runs since, all clean. Watch for it.
 - Listening (the user): the archetypes, the palettes, the Drops, the Haze at 100,000 grains a second.
-- The bank's levels as played (zodi_render --measure-bank, then make_presets.py --levels).
 - Next phases to discuss: user presets and the browser (Frame's PresetBrowser),
   own recordings as a corpus (a folder of WAV/FLAC), descriptor targets drawn from a picture or a recording (Find by
   sound), morph between presets, the family jam, Quest, the manual, a release.
