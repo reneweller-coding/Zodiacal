@@ -1,7 +1,7 @@
 {
  "_about": [
   "Golden totals of Tools/audit/music_audit.py, checked by the ctest music_audit.",
-  "Written by: python Tools/audit/music_audit.py --update (2026-11-21). 200 presets with a conductor drawn with random.Random(2011) from the sorted bank, stored by name; each audited for 1 h by granular_brain_audit, stepped by one GPU block, the engine's seed 0x5EED, parameters as set (the matrix not moving them).",
+  "Written by: python Tools/audit/music_audit.py --update (2026-11-26). 200 presets with a conductor drawn with random.Random(2011) from the sorted bank, stored by name; each audited for 1 h by granular_brain_audit, stepped by one GPU block, the engine's seed 0x5EED, parameters as set (the matrix not moving them).",
   "Bands (bands_for): activity (ons, notes, changes_per_hour, figure_ons) may move 15 % either way; faults have no lower bound (write the file again to tighten) and an upper one at a multiple of the count or a small floor above it."
  ],
  "hours": 1.0,
@@ -212,42 +212,42 @@
  ],
  "totals": {
   "presets": 200,
-  "ons": 44441,
-  "notes": 43693,
+  "ons": 49411,
+  "notes": 48681,
   "restrike": 0,
   "doubling": 0,
   "short": 0,
   "short_half": 0,
   "self_unison": 0,
   "one_note": 0,
-  "figure_ons": 44393,
-  "figure_same_as_previous": 1938,
+  "figure_ons": 0,
+  "figure_same_as_previous": 0,
   "figure_restrike": 0,
   "figure_rub": 0,
   "figure_shorter_than_attack": 0,
-  "figure_moved": 4332,
-  "figure_left": 337,
+  "figure_moved": 0,
+  "figure_left": 0,
   "own_rub": 0.0,
   "cross_rub": 0.0,
-  "changes_per_hour": 222.205,
-  "silence_s": 1741.8665000000017
+  "changes_per_hour": 247.055,
+  "silence_s": 1535.9384999999995
  },
  "bands": {
   "ons": [
-   37774.85,
-   51107.15
+   41999.35,
+   56822.65
   ],
   "notes": [
-   37139.05,
-   50246.95
+   41378.85,
+   55983.15
   ],
   "changes_per_hour": [
-   188.8743,
-   255.5358
+   209.9967,
+   284.1132
   ],
   "figure_ons": [
-   37734.05,
-   51051.95
+   0.0,
+   0.0
   ],
   "restrike": [
    0,
@@ -275,7 +275,7 @@
   ],
   "silence_s": [
    0,
-   3541.8665
+   3335.9385
   ],
   "one_note": [
    0,
@@ -283,7 +283,7 @@
   ],
   "figure_same_as_previous": [
    0,
-   2519.4
+   50
   ],
   "figure_restrike": [
    0,

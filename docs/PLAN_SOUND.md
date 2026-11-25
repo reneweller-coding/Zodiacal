@@ -832,6 +832,15 @@ Ledger -16.1 .. -20.5, Wide Burst Plasma -15.0 .. -26.9). Levelling by several p
 11. hoerprobe11 (Phase 7.5, session two): **"Passt"** (20.11.2026) -- the figures stand, Cloud Bowl's bells with
     them; 7.5 is closed.
 12. 7.4's measure (21.11.2026): **"Bitte einmal Zodiacal vermessen, aber möglichst schnell."**
+13. On all three ambient synths (25.11.2026): the near melodies in Eno's manner **"klingen furchtbar ... Das sollten wir
+    weglassen, wenn wir es nicht substantiell verbessern koennen"**; the chord progressions do not fit (with notes on
+    ambient, dark-ambient and just harmony, and the rule of thumb for the bass: the root alone under 100 Hz, root and
+    fifth or octave to 200 Hz, thirds, sevenths and ninths above); many presets too noisy up high, low notes too bright,
+    the whole too bright. Done the same night: the figures out of the bank (3152 presets; nothing else moved), the
+    family conductor's harmonic frame (brain_frame, on by default), low voices ask for darker units (0.07 an octave
+    under C4, as 0.08 an octave over it), the tamer's aims a dB under Rich's calm medians (presence -24.6, air -40.9;
+    they were 2 dB over). Twelve presets of the audit set: presence -23.8 -> -25.0 dB, air -46.6 -> -46.9; the bank's
+    levels are measured again.
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3); the bank measure's go was given (answer 12); hoerprobe12 (7.4, the bank at its own levels); one

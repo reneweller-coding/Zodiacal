@@ -263,6 +263,7 @@ enum class ParamIdE : int
     FIGURE_RELEASE,     ///< s: and release
     FIGURE_DEPTH,       ///< 0 .. 1: where they stand, 0 at the ear
     FIGURE_PURE,        ///< 0 .. 1: how tonal, narrow and in tune their grains are against the chord's
+    BRAIN_FRAME,        ///< 0 .. 1: the conductors' harmonic frame (25.11.2026, ClusterBrain::Frame); 0: as before
 
     COUNT   ///< the number of parameters
 };

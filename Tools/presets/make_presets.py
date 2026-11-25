@@ -494,6 +494,11 @@ def preset(group, gi, arch, ai, mi=0):
         v["brain2_notes"] = c.choice([1, 2, 2, 3])
         v["brain2_rate"] = min(300.0, v["auto_rate"] * c.uniform(3.0, 6.0))
     figure_rule(v, word, palettes[ai % len(palettes)], field, mi, rng_for("figures75/" + gname + "/" + name))
+    # ... and out again (25.11.2026, as in Empyrean). Rene: "Die Near-Melodien im Eno-Style klingen furchtbar ... der
+    # reine Klang ist viel zu langweilig und passt nicht zum Rest, zum anderen aber auch die Melodie an fuer sich. Das
+    # sollten wir weglassen, wenn wir es nicht substantiell verbessern koennen." The rule keeps its own stream.
+    for k in [k for k in v if k.startswith("figure")]:
+        v.pop(k)
     # Phase 7.3, session two: the slow form -- Env 6 one swell over 90 - 240 s (Swell: 8 shape seconds a round), the
     # rows in mod_text; its octave rows, where a preset drew Env 6 for them, swell along
     v["env6_shape"] = 0

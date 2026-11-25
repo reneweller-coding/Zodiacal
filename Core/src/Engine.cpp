@@ -39,9 +39,10 @@ constexpr float  BedLevel = 0.8f;          ///< its level against a voice's
 constexpr float  BedRise = 6.0f;           ///< seconds it takes to come in
 constexpr float  BedFall = 10.0f;          ///< and to go
 constexpr float  FigureRingShare = 22.0f / 60.0f;   ///< a figure note let go is heard this share of its release
-constexpr float  TamePresAim = -21.6f;   ///< presence over this is taken down: Rich's calm median (-23.6) + 2 dB
-constexpr float  TameAirAim = -37.9f;    ///< air likewise: his calm median (-39.9) + 2 dB (measured before the floor,
-                                         ///< which then adds about a dB: + 1 dB left the set's presence at -25)
+constexpr float  TamePresAim = -24.6f;   ///< presence over this is taken down: Rich's calm median (-23.6) - 1 dB
+constexpr float  TameAirAim = -40.9f;    ///< air likewise: his calm median (-39.9) - 1 dB. 25.11.2026: they were 2 dB
+                                         ///< over (the floor adds a dB after the measure); Rene heard all three synths
+                                         ///< too bright, and Noctuary and Empyrean aim here too (Tame.h)
 constexpr float  TameMaxDb = 10.0f;      ///< the most a shelf takes away
 constexpr double TameRise = 1.5;         ///< seconds its power follower takes to rise
 constexpr double TameFall = 8.0;         ///< and to fall
@@ -93,6 +94,7 @@ constexpr float LoopDrive = 0.2f;         ///< the long loop's saturation
 constexpr float  FloorBassAim = -7.8f;     ///< the floor's bass aim, dB of the whole (Phase 7.1, by the audit set)
 constexpr float  FloorSubAim = -24.0f;     ///< its sub aim
 constexpr float  BrightPerOctave = 0.08f;   ///< the brightness asked for falls this much an octave over C4
+constexpr float  DarkPerOctave = 0.07f;     ///< and this much an octave under C4 (25.11.2026: low notes too bright)
 constexpr int    OctaveUpBelow = 72;        ///< a voice's grains may be moved an octave up only under C5
 constexpr double CorpusFade = 1.5;        ///< seconds a new corpus fades in at least (a glide's rest when longer)
 
@@ -699,6 +701,7 @@ void Engine::readBrainParams()
     m_bp.m_chordTension = m_cur[ParamIdE::AUTO_TENSION];
     m_bp.m_rootMove = m_cur[ParamIdE::AUTO_ROOT_MOVE];
     m_bp.m_rootEvery = std::max( m_cur[ParamIdE::BRAIN_ROOT_EVERY], 1.0f );   // Phase 7.5 (Noctuary 1dd4675)
+    m_bp.m_frame = m_cur[ParamIdE::BRAIN_FRAME];   // the harmonic frame (25.11.2026); the second conductor copies it
     m_bp.m_smooth = m_cur[ParamIdE::BRAIN_SMOOTH];
     m_bp.m_harmonic = m_cur[ParamIdE::BRAIN_HARMONIC];
     m_bp.m_key = m_cur[ParamIdE::BRAIN_KEY];
@@ -789,6 +792,7 @@ void Engine::auditConductor( double seconds, double dt,
         m_brain.update( dt, m_bp, -1, freqOf, [&]( const BrainEvent &e ) { sink( t, 1, e ); } );
         m_brain2.setRoot( std::clamp( m_brain.root() + m_brain2Interval, 0, 127 ) );
         m_brain2.listenTo( &m_brain, freqOf );
+        m_brain2.followFrame( &m_brain );   // the second conductor keeps to the first one's chord (25.11.2026)
         m_brain2.update( dt, m_bp2, -1, freqOf, [&]( const BrainEvent &e ) { sink( t, 2, e ); } );
         stepFigures(
             dt,
@@ -1997,7 +2001,11 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         r.m_harmony = p[ParamIdE::HARMONY];
         r.m_shift = p[ParamIdE::SHIFT];
         const float overC4 = std::max( 0.0f, ( r.m_centre - 60.0f ) / 12.0f );
-        r.m_bright = std::clamp( p[ParamIdE::BRIGHT] + brightOff + 0.05f * m_rng.bipolar() - BrightPerOctave * overC4,
+        // 25.11.2026 (Rene: "tiefe Toene enthalten zuviele hohe Anteile"): under C4 it falls too, so a low voice reads
+        // darker units instead of the preset's brightness moved two octaves down
+        const float underC4 = std::max( 0.0f, ( 60.0f - r.m_centre ) / 12.0f );
+        r.m_bright = std::clamp( p[ParamIdE::BRIGHT] + brightOff + 0.05f * m_rng.bipolar() - BrightPerOctave * overC4 -
+                                     DarkPerOctave * underC4,
                                  0.0f, 1.0f );
         r.m_noise = p[ParamIdE::NOISE];
         r.m_onset = 0.0f;   // Calm (12.11.2026): a strike's first moment is chosen less the calmer the voice
@@ -3681,6 +3689,7 @@ void Engine::renderBlock()
     }
     m_brain2.setRoot( std::clamp( m_brain.root() + m_brain2Interval, 0, 127 ) );
     m_brain2.listenTo( &m_brain, freqOf );
+    m_brain2.followFrame( &m_brain );   // the second conductor keeps to the first one's chord (25.11.2026)
     m_brain2.hearAlso( m_jamHeard, m_jamHeardCount );
     m_brain2.update( dt, m_bp2, -1, freqOf,
                      [this]( const BrainEvent &e )
