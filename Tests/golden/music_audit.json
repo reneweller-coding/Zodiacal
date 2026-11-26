@@ -212,8 +212,8 @@
  ],
  "totals": {
   "presets": 200,
-  "ons": 49411,
-  "notes": 48681,
+  "ons": 48885,
+  "notes": 48154,
   "restrike": 0,
   "doubling": 0,
   "short": 0,
@@ -229,21 +229,21 @@
   "figure_left": 0,
   "own_rub": 0.0,
   "cross_rub": 0.0,
-  "changes_per_hour": 247.055,
+  "changes_per_hour": 244.425,
   "silence_s": 1535.9384999999995
  },
  "bands": {
   "ons": [
-   41999.35,
-   56822.65
+   41552.25,
+   56217.75
   ],
   "notes": [
-   41378.85,
-   55983.15
+   40930.9,
+   55377.1
   ],
   "changes_per_hour": [
-   209.9967,
-   284.1132
+   207.7613,
+   281.0888
   ],
   "figure_ons": [
    0.0,
