@@ -850,6 +850,11 @@ Ledger -16.1 .. -20.5, Wide Burst Plasma -15.0 .. -26.9). Levelling by several p
     Bowed, Bowl, Bell, Mallet, Piano, Guitar, Radio -- eight clips of those categories loaded after the palette's, and
     only the near events choose from them: GrainRequest's unit range). hoerprobe2611 (six presets of hoerprobe2511,
     the settings by hand) waits for his ear; only then the bank, and Empyrean.
+15. 26.11.2026, while listening to Noctuary: the conductor sounded thin, the chord changes were hardly heard, and there
+    were clicks now and then. The family conductor: the second conductor looks an octave over its register when the
+    bass rule leaves it nothing (c62c6c5); the frame likes two moving tones and a chord on another degree, stands three
+    to five units, and lets the left tones go a sixth of the rate apart. The clicks were the Ensemble's Microshift (the
+    down-tuned shifter's hand-over jumped 400 ms), the same code here: fixed.
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3); the bank measure's go was given (answer 12); hoerprobe12 (7.4, the bank at its own levels); one
