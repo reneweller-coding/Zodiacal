@@ -259,14 +259,19 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
             m_program = std::clamp( static_cast<int>( tree.getProperty( "program", 0 ) ), 0, getNumPrograms() - 1 );
             m_state.replaceState( tree );
             // a state saved before Depth (Phase 7.3), the chord mask (7.2) or the second conductor and Root Every (7.5)
-            // keeps the sound it was saved with: JUCE would leave a key the state lacks at its present value, not at the
+            // (and the near events, 26.11.2026) keeps the sound it was saved with: JUCE would leave a key the state lacks at its present value, not at the
             // parameter's neutral (0 for the first two, the default -- off, the old 240 s -- for the rest)
             for ( const ParamIdE id :
-                  { ParamIdE::PLANE_DEPTH, ParamIdE::CHORD_MASK, ParamIdE::BRAIN_ROOT_EVERY, ParamIdE::BRAIN2_ON,
-                    ParamIdE::BRAIN2_INTERVAL, ParamIdE::BRAIN2_NOTES, ParamIdE::BRAIN2_RATE, ParamIdE::FIGURES,
-                    ParamIdE::FIGURE_EVERY, ParamIdE::FIGURE_NOTES, ParamIdE::FIGURE_PACE, ParamIdE::FIGURE_CHANGE,
-                    ParamIdE::FIGURE_REGISTER, ParamIdE::FIGURE_LEVEL, ParamIdE::FIGURE_ATTACK,
-                    ParamIdE::FIGURE_RELEASE, ParamIdE::FIGURE_DEPTH, ParamIdE::FIGURE_PURE } )
+                  { ParamIdE::PLANE_DEPTH,     ParamIdE::CHORD_MASK,      ParamIdE::BRAIN_ROOT_EVERY,
+                    ParamIdE::BRAIN2_ON,       ParamIdE::BRAIN2_INTERVAL, ParamIdE::BRAIN2_NOTES,
+                    ParamIdE::BRAIN2_RATE,     ParamIdE::FIGURES,         ParamIdE::FIGURE_EVERY,
+                    ParamIdE::FIGURE_NOTES,    ParamIdE::FIGURE_PACE,     ParamIdE::FIGURE_CHANGE,
+                    ParamIdE::FIGURE_REGISTER, ParamIdE::FIGURE_LEVEL,    ParamIdE::FIGURE_ATTACK,
+                    ParamIdE::FIGURE_RELEASE,  ParamIdE::FIGURE_DEPTH,    ParamIdE::FIGURE_PURE,
+                    ParamIdE::NEAR_KIND,       ParamIdE::NEAR_COLOUR,     ParamIdE::NEAR_RATE,
+                    ParamIdE::NEAR_LENGTH,     ParamIdE::NEAR_STEPS,      ParamIdE::NEAR_STEP,
+                    ParamIdE::NEAR_APPROACH,   ParamIdE::NEAR_GLIDE,      ParamIdE::NEAR_MUTATION,
+                    ParamIdE::NEAR_SCATTER } )
             {
                 const auto        &d = granular::paramDesc( id );
                 const juce::String key = d.m_key;

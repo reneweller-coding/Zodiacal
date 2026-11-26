@@ -264,6 +264,16 @@ enum class ParamIdE : int
     FIGURE_DEPTH,       ///< 0 .. 1: where they stand, 0 at the ear
     FIGURE_PURE,        ///< 0 .. 1: how tonal, narrow and in tune their grains are against the chord's
     BRAIN_FRAME,        ///< 0 .. 1: the conductors' harmonic frame (25.11.2026, ClusterBrain::Frame); 0: as before
+    NEAR_KIND,       ///< the near events (26.11.2026, Noctuary's Near.h): 0 off, 1 Phrase, 2 Sequence (NearKindNames)
+    NEAR_COLOUR,     ///< their sound: 0 the palette's grains, else clips of a colour of their own (NearColourNames)
+    NEAR_RATE,       ///< s: the mean gap from one event's end to the next one's start
+    NEAR_LENGTH,     ///< s: an event's length, a sequence's whole run
+    NEAR_STEPS,      ///< 3 .. 16: a Sequence's ring
+    NEAR_STEP,       ///< s: a Sequence's step
+    NEAR_APPROACH,   ///< -0.45 .. 0.45: share of an event spent arriving from the horizon (negative: leaving)
+    NEAR_GLIDE,      ///< s: a Phrase's slide (0: a fifth of a note)
+    NEAR_MUTATION,   ///< 0 .. 1: a Sequence's chance per cycle that one step changes
+    NEAR_SCATTER,    ///< 0 .. 1: a Sequence's ghosts between the steps and accents sent far
 
     COUNT   ///< the number of parameters
 };
@@ -362,5 +372,10 @@ extern const char *const HallModeNames[NumHallModes];   ///< "Classic", "Scatter
 constexpr int            NumRooms = 14;                 ///< entries of RoomNames and RoomFiles
 extern const char *const RoomNames[NumRooms];           ///< "Chamber", "Chamber 2", "Hall", ... for the menu
 extern const char *const RoomFiles[NumRooms];           ///< their impulses in Noctuary's Impulses folder
+constexpr int            NumNearKinds = 3;              ///< entries of NearKindNames
+extern const char *const NearKindNames[NumNearKinds];   ///< "Off", "Phrase", "Sequence"
+constexpr int            NumNearColours = 10;           ///< entries of NearColourNames
+extern const char *const
+    NearColourNames[NumNearColours];   ///< "Palette", "Flute", "Voice", ... (Catalog.cpp's colours)
 
 }   // namespace granular

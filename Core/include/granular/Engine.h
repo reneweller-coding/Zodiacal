@@ -46,6 +46,7 @@
 #include "granular/Limiter.h"
 #include "granular/Modulation.h"
 #include "granular/Morph.h"
+#include "granular/Near.h"
 #include "granular/Oversample.h"
 #include "granular/Params.h"
 #include "granular/Rate.h"
@@ -345,6 +346,10 @@ public:
         left = m_figLeft.load( std::memory_order_relaxed );
         return m_figMoved.load( std::memory_order_relaxed );
     }
+    /** @return the near events begun since prepare (26.11.2026) */
+    int nearEvents() const { return m_nearEventsView.load( std::memory_order_relaxed ); }
+    /** @return the near events' notes begun since prepare, a Phrase's slides and a Sequence's ghosts among them */
+    int nearNotes() const { return m_nearNotes.load( std::memory_order_relaxed ); }
     /**
      * @brief Which of the conductors' arrival repairs are on (plan F1b, 20.11.2026; ClusterBrain's BrainParams::m_arrive,
      *        a sum of its Arrive bits): 0 the conductors as they were, 15 (all four) by default since 20.11.2026 as in
@@ -453,6 +458,14 @@ private:
         float  m_vel = 1.0f;         ///< its velocity
         float         m_aim = 0.0f;         ///< a bed voice: the level its envelope moves to
         bool          m_peaked = false;     ///< a figure's note: its attack is over (Phase 7.5)
+        float         m_bend = 0.0f;        ///< a near event's note (26.11.2026): cents off its note now ...
+        float         m_bendTo = 0.0f;      ///< ... where its slide goes ...
+        float         m_bendRate = 0.0f;    ///< ... and how fast, cents a second
+        float         m_dist = 0.0f;        ///< a near event's note: where it stands, 0 at the ear .. 1 the horizon ...
+        float         m_distTo = 0.0f;      ///< ... where it moves ...
+        float         m_distRate = 0.0f;    ///< ... and how fast, a second
+        float         m_relMul = 1.0f;      ///< a near event's note: its gate, a share of Figure Release
+        float         m_bloom = 1.0f;       ///< a near event's note: a Sequence's bloom, a factor (brighter over 1)
         bool   m_releasing = false;  ///< let go
         float  m_env = 0.0f;         ///< its envelope, 0 .. 1
         double m_untilNext = 0.0;    ///< samples to its next birth
@@ -511,6 +524,11 @@ private:
     bool startFigureVoice( int note, float vel, int figure );
     void stopFigureVoice( int note );
     void clearFigures();
+    void readNearParams();
+    void stepNear( double dt, const std::function<void( const NearNote & )> &emit );
+    void nearEmit( const NearNote &e );
+    void startNearVoice( const NearNote &e );
+    void unitRange( GrainRequest &q, int gen, int voice ) const;
     void updateGround( double dt );
     void updateBed( double dt );
     void renderSub( int n );
@@ -704,6 +722,12 @@ private:
     std::atomic<int>                m_figMoved{ 0 };        ///< notes moved off a pitch a figure still sounded
     std::atomic<int>                m_figLeft{ 0 };         ///< notes left out because nothing near was free
     std::atomic<int>                m_arriveMask{ 15 };     ///< the arrival repairs (setArriveMask): all four
+    // the near events (26.11.2026, Noctuary's Near.h): a Phrase or a Sequence on the figure voices
+    NearEvents                   m_near;                  ///< the scheduler
+    NearParams                   m_np;                    ///< its settings, this block's
+    std::atomic<int>             m_nearEventsView{ 0 };   ///< events begun since prepare (nearEvents())
+    std::atomic<int>             m_nearNotes{ 0 };        ///< notes begun since prepare (nearNotes())
+    bool                         m_nearHolds = false;     ///< it asked the conductors to hold (so it lets them go once)
     GrainLeveler                 m_leveler;              ///< the grains' level toward its long average (Leveler.h)
     float                        m_levGain = 1.0f;       ///< the leveler's gain at the last block's end
     Svf    m_tameSplit[4];         ///< the tamer's measures: high passes at 1425 and 5700 Hz, L and R
@@ -734,6 +758,9 @@ private:
     int                            m_wantPalette = 0;          ///< its palette
     int                            m_wantClips = 0;            ///< its clip count
     int                            m_wantSeed = 0;             ///< its draw
+    int                               m_wantColour = 0;           ///< its near colour (26.11.2026; NearColourNames)
+    std::atomic<int>                  m_nearLo[2] = { 0, 0 };     ///< per generation: the near colour's first unit ...
+    std::atomic<int>                  m_nearHi[2] = { 0, 0 };     ///< ... and one past its last (none: equal)
     std::string                    m_loadingKey;               ///< the corpus being read
     std::string                    m_readyKey;                 ///< the corpus playing
     std::atomic<int>               m_currentGen{ -1 };         ///< the generation births choose from, -1 none

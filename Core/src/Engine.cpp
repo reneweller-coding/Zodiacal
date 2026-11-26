@@ -74,6 +74,10 @@ constexpr float  FigureDecay = 1.5f;       ///< over these seconds
 /// and the hall, the bed carries the chord with them, a figure is dry and near -- and added 0.4 LU in the median of
 /// the set's nine presets with figures (Choir Psalm none, work/audit/probe75f)
 constexpr float FigureLift = 2.0f;
+// the near events (26.11.2026, Noctuary's Near.h on the figure voices)
+constexpr int   NearSource = 6;           ///< a figure voice's m_source when a near event plays it (5: a figure's)
+constexpr int   NearClips = 8;            ///< clips of the near colour the corpus loads besides the palette's
+constexpr float NearPhraseGrain = 0.5f;   ///< a Phrase's grains: long, read on in the clip -- a held, singing tone
 constexpr float  GroundOverlap = 4.0f;     ///< the ground's grains overlapping at once
 constexpr int    GroundLow = 36;           ///< the ground's octave begins at C2
 constexpr double GroundHold = 4.0;         ///< seconds the ground stays before it follows the lowest voice
@@ -748,6 +752,7 @@ void Engine::readBrainParams()
     const int lo = std::min( m_bp.m_low, m_bp.m_high ), hi = std::max( m_bp.m_low, m_bp.m_high );
     m_bp2.m_low = std::clamp( lo + m_brain2Interval, Brain2Lowest, 96 );
     m_bp2.m_high = std::clamp( hi + m_brain2Interval, m_bp2.m_low + 12, 108 );
+    readNearParams();
 }
 
 double Engine::frequencyOf( int note ) const
@@ -765,6 +770,11 @@ void Engine::seedConductors( std::uint64_t seed )
     // the figures' dice from the seed alone as well (Phase 7.5)
     m_figRng.seed( ( static_cast<std::uint64_t>( seed ) * 0xD1B54A32D192ED03ull ) ^ 0xF16Full );
     clearFigures();
+    // the near events' dice from the seed alone too (26.11.2026; Noctuary's constant)
+    m_near.reset( 0x4E454152ull + static_cast<std::uint64_t>( seed ) + 1 );
+    m_nearEventsView.store( 0 );
+    m_nearNotes.store( 0 );
+    m_nearHolds = false;
     m_figPlayed.store( 0 );
     m_figClash.store( 0 );
     m_figTones.store( 0 );
@@ -785,6 +795,7 @@ void Engine::auditConductor( double seconds, double dt,
     }
     auto       freqOf = [this]( int note ) { return frequencyOf( note ); };
     double     t = 0.0;
+    int        phraseNote = -1;   // the near Phrase's note as the audit hears it
     const long steps = static_cast<long>( seconds / dt );
     for ( long i = 0; i < steps; ++i )
     {
@@ -802,6 +813,26 @@ void Engine::auditConductor( double seconds, double dt,
                 return true;
             },
             [&]( int note ) { sink( t, 3, BrainEvent{ BrainEvent::TypeE::NOTE_OFF, note, 0.0f } ); } );
+        stepNear( dt,
+                  [&]( const NearNote &e )
+                  {   // a Phrase's slide is heard as the next note: the one it leaves ends, the one it reaches begins
+                      if ( e.m_type == NearNote::TypeE::ON )
+                      {
+                          sink( t, 3, BrainEvent{ BrainEvent::TypeE::NOTE_ON, e.m_note, e.m_velocity } );
+                          phraseNote = m_near.kind() == 1 ? e.m_note : -1;
+                      }
+                      else if ( e.m_type == NearNote::TypeE::OFF )
+                      {
+                          sink( t, 3, BrainEvent{ BrainEvent::TypeE::NOTE_OFF, e.m_note, 0.0f } );
+                          if ( e.m_note == phraseNote ) phraseNote = -1;
+                      }
+                      else if ( e.m_type == NearNote::TypeE::GLIDE && phraseNote >= 0 && e.m_note != phraseNote )
+                      {
+                          sink( t, 3, BrainEvent{ BrainEvent::TypeE::NOTE_OFF, phraseNote, 0.0f } );
+                          sink( t, 3, BrainEvent{ BrainEvent::TypeE::NOTE_ON, e.m_note, 0.7f } );
+                          phraseNote = e.m_note;
+                      }
+                  } );
         t += dt;
     }
 }
@@ -1311,6 +1342,157 @@ void Engine::clearFigures()
     m_figMatch = 1.0f;
 }
 
+// ---- the near events (26.11.2026): Noctuary's Near.h -- a Phrase or a Sequence -- on the figure voices
+
+/** @brief The near events' settings from the knobs; they sound with the conductor, and with the figures' sound. */
+void Engine::readNearParams()
+{
+    const int kind = std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::NEAR_KIND] ) ), 0, NumNearKinds - 1 );
+    m_np.m_level = m_bp.m_on && kind > 0 ? 1.0f : 0.0f;
+    m_np.m_kind = kind == 2 ? 2 : 1;
+    m_np.m_rate = m_cur[ParamIdE::NEAR_RATE];
+    m_np.m_length = m_cur[ParamIdE::NEAR_LENGTH];
+    m_np.m_approach = m_cur[ParamIdE::NEAR_APPROACH];
+    m_np.m_distance = m_cur[ParamIdE::FIGURE_DEPTH];
+    m_np.m_glide = m_cur[ParamIdE::NEAR_GLIDE];
+    m_np.m_steps = static_cast<int>( std::lround( m_cur[ParamIdE::NEAR_STEPS] ) );
+    m_np.m_stepSeconds = m_cur[ParamIdE::NEAR_STEP];
+    m_np.m_mutation = m_cur[ParamIdE::NEAR_MUTATION];
+    m_np.m_scatter = m_cur[ParamIdE::NEAR_SCATTER];
+    m_np.m_attack = m_cur[ParamIdE::FIGURE_ATTACK];
+    m_np.m_release = m_cur[ParamIdE::FIGURE_RELEASE];
+}
+
+/**
+ * @brief Steps the near events with what they need to know of the piece (Noctuary's stepNear), and passes on what
+ *        they ask of the conductors: no new onset while a Phrase speaks (and for a moment after), the root held under
+ *        a Sequence.
+ * @param[in] dt    seconds in the block
+ * @param[in] emit  receives the events (nearEmit() in the render, a recorder in the audit)
+ */
+void Engine::stepNear( double dt, const std::function<void( const NearNote & )> &emit )
+{
+    if ( m_np.m_level <= 0.0f && !m_near.active() && !m_nearHolds ) return;
+    NearInputs in;
+    in.m_root = m_brain.root();
+    in.m_count = conductorsSounding( in.m_cluster );
+    in.m_excitation = m_brain.excitation();
+    in.m_silence = m_brain.inSilence();
+    in.m_rootAge = m_brain.rootAgeSeconds();
+    in.m_sinceOnset = m_brain.sinceOnset();
+    in.m_frameCentre = m_brain.frameCentre();
+    in.m_frameChord = m_brain.frameChord();
+    for ( const auto &v : m_voices )
+        if ( v.m_note >= 0 && v.m_releasing && ( v.m_source == 1 || v.m_source == 4 ) )
+        {
+            in.m_releasing = true;
+            break;
+        }
+    auto freqOf = [this]( int note ) { return frequencyOf( note ); };
+    m_near.update( dt, m_np, in, freqOf, [this]( double fa, double fb ) { return m_bp.consonanceOf( fa, fb ); }, emit );
+    m_nearEventsView.store( m_near.events(), std::memory_order_relaxed );
+    const bool onsets = m_near.holding(), seq = m_near.sequenceRunning();
+    m_brain.holdOnsets( onsets );
+    m_brain2.holdOnsets( onsets );
+    m_brain.holdRoot( seq );
+    m_brain2.holdRoot( seq );
+    m_nearHolds = onsets || seq;
+}
+
+/**
+ * @brief Carries out a near event (Noctuary's nearEmit): a note begun, let go, slid to another (or bent: the meri), or
+ *        moved between the planes.
+ * @param[in] e  the event
+ */
+void Engine::nearEmit( const NearNote &e )
+{
+    switch ( e.m_type )
+    {
+    case NearNote::TypeE::ON: startNearVoice( e ); break;
+    case NearNote::TypeE::OFF:
+        for ( auto &v : m_figVoices )
+            if ( v.m_source == NearSource && v.m_note == e.m_note && !v.m_releasing )
+            {
+                v.m_releasing = true;
+                break;
+            }
+        break;
+    case NearNote::TypeE::GLIDE:
+        for ( auto &v : m_figVoices )
+            if ( v.m_source == NearSource && v.m_note >= 0 && !v.m_releasing )
+            {   // the pitch it sounds now, as cents off the note it goes to; then the slide to the detune
+                const float now = 100.0f * static_cast<float>( v.m_note ) + centsOf( v.m_note ) + v.m_bend;
+                if ( e.m_note != v.m_note ) m_nearNotes.fetch_add( 1, std::memory_order_relaxed );
+                v.m_note = e.m_note;
+                v.m_bend = now - ( 100.0f * static_cast<float>( e.m_note ) + centsOf( e.m_note ) );
+                v.m_bendTo = 100.0f * e.m_detune;
+                v.m_bendRate = std::fabs( v.m_bend - v.m_bendTo ) / std::max( e.m_seconds, 0.02f );
+            }
+        break;
+    case NearNote::TypeE::MOVE:
+        for ( auto &v : m_figVoices )
+            if ( v.m_source == NearSource && v.m_note >= 0 )
+            {
+                v.m_distTo = std::clamp( e.m_distance, 0.0f, 1.0f );
+                v.m_distRate = std::fabs( v.m_dist - v.m_distTo ) / std::max( e.m_seconds, 0.05f );
+            }
+        break;
+    }
+}
+
+/**
+ * @brief Begins a near event's note on a figure voice: a free one, else the quietest letting go.
+ * @param[in] e  the On
+ */
+void Engine::startNearVoice( const NearNote &e )
+{
+    if ( e.m_note < 0 || e.m_note > 127 ) return;
+    Voice *slot = nullptr;
+    for ( auto &v : m_figVoices )
+        if ( v.m_note < 0 )
+        {
+            slot = &v;
+            break;
+        }
+    if ( slot == nullptr )
+        for ( auto &v : m_figVoices )
+            if ( v.m_releasing && ( slot == nullptr || v.m_env < slot->m_env ) ) slot = &v;
+    if ( slot == nullptr ) return;
+    Voice &v = *slot;
+    v = Voice{};
+    v.m_note = e.m_note;
+    v.m_source = NearSource;
+    v.m_vel = std::clamp( e.m_velocity, 0.0f, 1.0f );
+    v.m_age = ++m_voiceClock;
+    v.m_plane = 0;
+    v.m_pan = std::clamp( e.m_pan, -1.0f, 1.0f );
+    v.m_untilNext = 0.0;
+    for ( float &w : v.m_walk ) w = m_figRng.bipolar();
+    v.m_dist = v.m_distTo = std::clamp( e.m_distance, 0.0f, 1.0f );
+    v.m_relMul = std::clamp( e.m_releaseMul, 0.05f, 1.0f );
+    v.m_bloom = std::clamp( e.m_cutoffMul, 0.25f, 4.0f );
+    m_nearNotes.fetch_add( 1, std::memory_order_relaxed );
+}
+
+/**
+ * @brief The units a grain may choose from (26.11.2026): a near event's the near colour's clips, every other voice's
+ *        the palette's -- where the corpus has a near colour; else every unit.
+ * @param[in,out] q      the request
+ * @param[in]     gen    its generation
+ * @param[in]     voice  its stream
+ */
+void Engine::unitRange( GrainRequest &q, int gen, int voice ) const
+{
+    q.m_unitLo = q.m_unitHi = 0;
+    const int lo = m_nearLo[gen & 1].load( std::memory_order_relaxed ),
+              hi = m_nearHi[gen & 1].load( std::memory_order_relaxed );
+    if ( hi <= lo ) return;
+    const bool nearEvent = voice >= FigureStream && voice < FigureStream + FigureVoices &&
+                           m_figVoices[static_cast<size_t>( voice - FigureStream )].m_source == NearSource;
+    q.m_unitLo = nearEvent ? lo : 0;
+    q.m_unitHi = nearEvent ? hi : lo;
+}
+
 /** @brief Remakes the scale when Scale or Root changed. */
 void Engine::refreshTuning()
 {
@@ -1335,7 +1517,9 @@ void Engine::requestCorpus()
     const int palette = static_cast<int>( param( ParamIdE::PALETTE ) );
     const int clips = static_cast<int>( param( ParamIdE::PALETTE_CLIPS ) );
     const int seed = static_cast<int>( param( ParamIdE::PALETTE_SEED ) );
-    const std::string key = corpusKey( palette, clips, seed );
+    const int   colour = std::clamp( static_cast<int>( param( ParamIdE::NEAR_COLOUR ) ), 0, NumNearColours - 1 );
+    std::string key = corpusKey( palette, clips, seed );
+    if ( colour > 0 ) key += std::string( ", near " ) + NearColourNames[colour];
     {
         std::lock_guard<std::mutex> lock( m_loadMutex );
         if ( m_external || key == m_wantKey ) return;
@@ -1343,6 +1527,7 @@ void Engine::requestCorpus()
         m_wantPalette = palette;
         m_wantClips = clips;
         m_wantSeed = seed;
+        m_wantColour = colour;
         if ( !m_loadingKey.empty() && m_loadingKey != key ) m_progress.m_cancel.store( true );
     }
     if ( m_prevGen >= 0 ) m_genFadeRate = std::max( m_genFadeRate, 2.0f );
@@ -1471,7 +1656,7 @@ void Engine::loaderLoop()
 {
     for ( ;; )
     {
-        int         palette = 0, clips = 0, seed = 0, room = -1;
+        int         palette = 0, clips = 0, seed = 0, room = -1, colour = 0;
         std::string key, library;
         {
             std::unique_lock<std::mutex> lock( m_loadMutex );
@@ -1502,6 +1687,7 @@ void Engine::loaderLoop()
             palette = m_wantPalette;
             clips = m_wantClips;
             seed = m_wantSeed;
+            colour = m_wantColour;
             library = m_library;
             m_loadingKey = key;
             m_progress.m_cancel.store( false );
@@ -1514,7 +1700,13 @@ void Engine::loaderLoop()
             m_readyKey = key;   // nothing to load; do not ask again
             continue;
         }
-        const std::vector<int> picked = paletteClips( palette, clips, static_cast<std::uint32_t>( seed ) );
+        std::vector<int> picked = paletteClips( palette, clips, static_cast<std::uint32_t>( seed ) );
+        // the near colour's clips after the palette's (26.11.2026), none that the palette has already: only the near
+        // events choose from them, and no other voice does
+        std::vector<int> nearClips;
+        for ( int c : nearColourClips( colour, NearClips, static_cast<std::uint32_t>( seed ) ) )
+            if ( std::find( picked.begin(), picked.end(), c ) == picked.end() ) nearClips.push_back( c );
+        picked.insert( picked.end(), nearClips.begin(), nearClips.end() );
         CorpusData corpus = loadCorpus( picked, library, key, &m_progress, m_cfg.m_loaderThreads,
                                         static_cast<std::uint32_t>( seed ), ClipSeconds );
         {
@@ -1536,6 +1728,15 @@ void Engine::loaderLoop()
             corpus.m_unitDb.resize( static_cast<size_t>( last.m_firstUnit ) );
             corpus.m_clips.pop_back();
         }
+        // the near colour's units: its clips at the end (the trim takes them first)
+        int nearLo = static_cast<int>( corpus.m_units.size() ), nearHi = nearLo;
+        for ( size_t k = corpus.m_clips.size(); k-- > 0; )
+        {
+            const CorpusClip &c = corpus.m_clips[k];
+            if ( std::find( nearClips.begin(), nearClips.end(), c.m_catalog ) == nearClips.end() ) break;
+            nearLo = c.m_firstUnit;
+        }
+        if ( nearLo >= nearHi ) nearLo = nearHi = 0;
         if ( !m_prepared || corpus.m_units.empty() )
         {
             m_loadFailed.store( corpus.m_units.empty() );
@@ -1552,6 +1753,8 @@ void Engine::loaderLoop()
         m_loaderWaits.store( true );
         for ( int waited = 0; m_genLive[target].load() > 0 && waited < 20000; ++waited ) Sleep( 1 );
         m_loaderWaits.store( false );
+        m_nearLo[target].store( nearLo );
+        m_nearHi[target].store( nearHi );
         std::string error;
         if ( !m_gpu.isOpen() || !m_gpu.upload( corpus, target, &error ) )
         {
@@ -1612,6 +1815,8 @@ bool Engine::useCorpus( CorpusData &&corpus )
     const int cur = m_currentGen.load();
     const int target = cur == 0 ? 1 : 0;
     for ( int waited = 0; m_genLive[target].load() > 0 && waited < 20000; ++waited ) Sleep( 1 );
+    m_nearLo[target].store( 0 );   // a corpus made elsewhere has no near colour
+    m_nearHi[target].store( 0 );
     if ( !m_gpu.upload( corpus, target, nullptr ) ) return false;
     auto info = std::make_shared<CorpusData>();
     info->m_clips = std::move( corpus.m_clips );
@@ -1855,6 +2060,7 @@ void Engine::pushRequest( const GrainRequest &r, int gen, int voice, float pan, 
     }
     GrainRequest q = r;
     q.m_slot = slot;
+    unitRange( q, gen, voice );
     m_requests.push_back( q );
     const std::int64_t now = m_renderPos.load( std::memory_order_relaxed );
     m_lives.push( { now + q.m_onsetSample + static_cast<std::int64_t>( q.m_length ) + m_cfg.m_gpuBlock, slot, gen } );
@@ -1903,9 +2109,17 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     const float attack = ground   ? std::max( p[ParamIdE::ATTACK], 2.0f )
                          : figure ? p[ParamIdE::FIGURE_ATTACK]
                                   : p[ParamIdE::ATTACK];
+    const bool  nearEvent = figure && v.m_source == NearSource;   // a near event's note (26.11.2026)
     const float release = ground   ? std::max( p[ParamIdE::RELEASE], 4.0f )
-                          : figure ? p[ParamIdE::FIGURE_RELEASE]
+                          : figure ? p[ParamIdE::FIGURE_RELEASE] * ( nearEvent ? v.m_relMul : 1.0f )
                                    : p[ParamIdE::RELEASE];
+    if ( nearEvent )
+    {   // its slide and its way between the planes, by the block
+        auto toward = [fdt]( float &x, float to, float rate )
+        { x = x < to ? std::min( to, x + rate * fdt ) : std::max( to, x - rate * fdt ); };
+        toward( v.m_bend, v.m_bendTo, v.m_bendRate );
+        toward( v.m_dist, v.m_distTo, v.m_distRate );
+    }
     if ( bed )
     {   // the bed's envelope moves to its aim, slower down than up
         const float aim = v.m_releasing ? 0.0f : v.m_aim;
@@ -1939,10 +2153,13 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         ( SwarmOwnCents * v.m_walk[2] + std::sqrt( 1.0f - SwarmOwnCents * SwarmOwnCents ) * m_globalWalk[2] );
     const float densFactor = std::exp( swarm * 0.7f * sw[3] );
 
-    const float length = ground   ? p[ParamIdE::GROUND_LENGTH]
-                         : bed    ? p[ParamIdE::BED_LENGTH]
-                         : figure ? std::clamp( FigureGrain * p[ParamIdE::FIGURE_PACE], FigureGrainMin, FigureGrainMax )
-                                  : p[ParamIdE::LENGTH];
+    const float length =
+        ground      ? p[ParamIdE::GROUND_LENGTH]
+        : bed       ? p[ParamIdE::BED_LENGTH]
+        : nearEvent ? ( m_np.m_kind == 2 ? std::clamp( 0.9f * m_np.m_stepSeconds, FigureGrainMin, FigureGrainMax )
+                                         : NearPhraseGrain )
+        : figure    ? std::clamp( FigureGrain * p[ParamIdE::FIGURE_PACE], FigureGrainMin, FigureGrainMax )
+                    : p[ParamIdE::LENGTH];
     const float density = ground   ? GroundOverlap / length
                           : bed    ? BedOverlap / length
                           : figure ? FigureOverlap / length
@@ -2118,6 +2335,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                                          BrightPerOctave * std::max( 0.0f, ( r.m_centre - 60.0f ) / 12.0f ),
                                      0.0f, 1.0f );
             r.m_noise = p[ParamIdE::NOISE] * ( 1.0f - pure );
+            if ( nearEvent )   // a Sequence's bloom brightens it, the horizon darkens it (air)
+                r.m_bright = std::clamp( r.m_bright + 0.12f * std::log2( v.m_bloom ) - 0.15f * v.m_dist, 0.0f, 1.0f );
             // a struck line's note begins on a strike of the recordings: its first grain asks for an onset, and is
             // let ring twice as long
             const bool strike = births == 1 && v.m_anchor < 0 && p[ParamIdE::FIGURE_ATTACK] < 0.1f;
@@ -2125,7 +2344,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             r.m_onsetWeight = strike ? 2.0f : 2.0f * std::max( p[ParamIdE::CALM], 0.5f );
             r.m_focus = std::max( p[ParamIdE::FOCUS], 0.5f * pure );
             r.m_temperature = ( 0.005f + 0.25f * variety * variety ) * ( 1.0f - 0.8f * pure );
-            r.m_cents = tune + centsOff + p[ParamIdE::DETUNE] * g * ( 1.0f - pure );
+            r.m_cents = tune + centsOff + p[ParamIdE::DETUNE] * g * ( 1.0f - pure ) + v.m_bend;
             r.m_length =
                 std::max( 16.0f, length * ( strike ? 2.0f : 1.0f ) * std::exp( 0.15f * m_rng.bipolar() ) * fs );
             const float fp =
@@ -2133,9 +2352,9 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             const float ft = ( fp + 1.0f ) * 0.78539816f;
             r.m_gainL = std::cos( ft ) * 1.41421356f * gain;
             r.m_gainR = std::sin( ft ) * 1.41421356f * gain;
-            r.m_far = std::clamp( p[ParamIdE::FIGURE_DEPTH] + 0.04f * m_rng.bipolar(), 0.0f, 1.0f );
-            r.m_bus =
-                m_rng.uniform() < 1.0f - p[ParamIdE::FIGURE_DEPTH] ? 2 : 0;   // near: past the blur, as a near voice
+            const float depth = nearEvent ? v.m_dist : p[ParamIdE::FIGURE_DEPTH];   // a near event's moves
+            r.m_far = std::clamp( depth + 0.04f * m_rng.bipolar(), 0.0f, 1.0f );
+            r.m_bus = m_rng.uniform() < 1.0f - depth ? 2 : 0;   // near: past the blur, as a near voice
             r.m_shape = 0.0f;
             r.m_flat = 0.3f;
             r.m_sourceWidth = p[ParamIdE::SOURCE_WIDTH] * ( 1.0f - 0.9f * pure );
@@ -3722,6 +3941,7 @@ void Engine::renderBlock()
     stepFigures(
         dt, [this]( int note, float vel, int fig ) { return startFigureVoice( note, vel, fig ); },
         [this]( int note ) { stopFigureVoice( note ); } );
+    stepNear( dt, [this]( const NearNote &e ) { nearEmit( e ); } );   // the near events (26.11.2026)
     m_rootView.store( m_brain.root(), std::memory_order_relaxed );
 
     // 3. The voices and the drops: this block's births.

@@ -79,6 +79,14 @@ extern const char *const PaletteNames[NumPalettes];   ///< their names, as the p
  * @return indices into the catalogue, in the order drawn
  */
 std::vector<int> paletteClips( int palette, int count, std::uint32_t seed );
+/**
+ * @brief The clips of a near events' colour (26.11.2026): its categories' tonal clips (Radio's all), drawn by seed.
+ * @param[in] colour  1 .. NumNearColours - 1 (NearColourNames); 0 has none: the palette's own
+ * @param[in] count   how many at most
+ * @param[in] seed    the draw
+ * @return indices into the catalogue
+ */
+std::vector<int> nearColourClips( int colour, int count, std::uint32_t seed );
 
 /**
  * @brief The categories a palette draws from.

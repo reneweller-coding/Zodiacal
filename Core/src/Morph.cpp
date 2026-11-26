@@ -100,7 +100,7 @@ void blendMorph( const MorphState &a, const MorphState &b, float w, MorphState &
     }
     // the corpus as one, from the heavier side
     const MorphState &heavy = w < 0.5f ? a : b;
-    for ( ParamIdE id : { ParamIdE::PALETTE, ParamIdE::PALETTE_CLIPS, ParamIdE::PALETTE_SEED } )
+    for ( ParamIdE id : { ParamIdE::PALETTE, ParamIdE::PALETTE_CLIPS, ParamIdE::PALETTE_SEED, ParamIdE::NEAR_COLOUR } )
         out.m_values[id] = heavy.m_values[id];
     out.m_rowCount = 0;
     for ( int k = 0; k < a.m_rowCount; ++k ) addRow( out, a.m_rows[k], 1.0f - w, MorphRows );

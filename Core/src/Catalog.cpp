@@ -6,6 +6,7 @@
 #include "granular/Catalog.h"
 
 #include "granular/Dsp.h"
+#include "granular/Params.h"
 
 #include <algorithm>
 #include <cmath>
@@ -63,6 +64,22 @@ const PaletteDef Palettes[NumPalettes] = {
     { "Tonal Mix", 0, {} },
     { "Field Mix", 1, {} },
     { "Everything", 2, {} },
+};
+
+/**
+ * @brief The near events' colours (26.11.2026), in the order of NearColourNames after "Palette": the categories a
+ *        colour's clips come from -- the instruments that play a line near the ear.
+ */
+const char *const NearColours[NumNearColours - 1][4] = {
+    { "flute", "blown-vessel", "overtone-horn", nullptr },
+    { "solo-voice", "overtone-voice", "chant", nullptr },
+    { "bowed-folk", "long-string", "drone-string", nullptr },
+    { "singing-bowl", "crystal-bowl", "water-tone", nullptr },
+    { "bell", "gamelan", "tine", "digital-bell" },
+    { "mallet", "zither-harp", "glass", nullptr },
+    { "piano", "electric-piano", "tape-keyboard", nullptr },
+    { "guitar", "steel-guitar", nullptr, nullptr },
+    { "radio", nullptr, nullptr, nullptr },
 };
 
 /**
@@ -180,6 +197,24 @@ std::vector<int> paletteCategories( int palette )
         if ( const int c = categoryByName( name ); c >= 0 ) cats.push_back( c );
     }
     return cats;
+}
+
+std::vector<int> nearColourClips( int colour, int count, std::uint32_t seed )
+{
+    std::vector<int> out;
+    if ( colour <= 0 || colour >= NumNearColours || count <= 0 ) return out;
+    const bool anyClip = colour == NumNearColours - 1;   // Radio: its voices are noise with a tone in it
+    for ( int i = 0; i < NumCatalogClips; ++i )
+        for ( const char *name : NearColours[colour - 1] )
+            if ( name != nullptr && CatalogClips[i].m_category == categoryByName( name ) &&
+                 ( anyClip || tonalClip( i ) ) )
+                out.push_back( i );
+    Rng rng;
+    rng.seed( 0x4E3A2C01ull ^ ( static_cast<std::uint64_t>( seed ) * 0x9E3779B97F4A7C15ull ) ^
+              static_cast<std::uint64_t>( colour ) << 32 );
+    for ( size_t i = out.size(); i > 1; --i ) std::swap( out[i - 1], out[rng.next() % i] );
+    if ( static_cast<int>( out.size() ) > count ) out.resize( static_cast<size_t>( count ) );
+    return out;
 }
 
 std::vector<int> paletteClips( int palette, int count, std::uint32_t seed )

@@ -23,6 +23,9 @@ const char *const ScaleNames[NumScaleChoices] = {
 
 const char *const RootNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 const char *const HallModeNames[NumHallModes] = { "Classic", "Scattering", "Colourless", "Rotating" };
+const char *const NearKindNames[NumNearKinds] = { "Off", "Phrase", "Sequence" };
+const char *const NearColourNames[NumNearColours] = { "Palette", "Flute",  "Voice", "Bowed",  "Bowl",
+                                                      "Bell",    "Mallet", "Piano", "Guitar", "Radio" };
 const char *const RoomNames[NumRooms] = { "Chamber",     "Chamber 2", "Hall",     "Hall 2",     "Cathedral",
                                           "Cathedral 2", "Cavern",    "Cavern 2", "Plate",      "Plate 2",
                                           "Bunker",      "Aula Near", "Aula Far", "Aula Behind" };
@@ -342,6 +345,17 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::FIGURE_DEPTH, "figure_depth", "Depth", "Figures", 0.f, 1.f, 0.2f, 1.f, "" ),
     F( P::FIGURE_PURE, "figure_pure", "Pure", "Figures", 0.f, 1.f, 0.7f, 1.f, "" ),
     F( P::BRAIN_FRAME, "brain_frame", "Frame", "Conductor", 0.f, 1.f, 1.f, 1.f, "" ),   // 25.11.2026
+    // the near events (26.11.2026, Noctuary's Near.h on the figure voices)
+    C( P::NEAR_KIND, "near_kind", "Near", "Near Events", NearKindNames, NumNearKinds, 0 ),
+    C( P::NEAR_COLOUR, "near_colour", "Colour", "Near Events", NearColourNames, NumNearColours, 0 ),
+    F( P::NEAR_RATE, "near_rate", "Rate", "Near Events", 20.f, 600.f, 90.f, 0.5f, "s" ),
+    F( P::NEAR_LENGTH, "near_length", "Length", "Near Events", 2.f, 120.f, 12.f, 0.5f, "s" ),
+    I( P::NEAR_STEPS, "near_steps", "Steps", "Near Events", 3.f, 16.f, 7.f, "" ),
+    F( P::NEAR_STEP, "near_step", "Step", "Near Events", 0.1f, 2.f, 0.4f, 0.5f, "s" ),
+    F( P::NEAR_APPROACH, "near_approach", "Approach", "Near Events", -0.45f, 0.45f, 0.2f, 1.f, "" ),
+    F( P::NEAR_GLIDE, "near_glide", "Glide", "Near Events", 0.f, 8.f, 0.f, 0.5f, "s" ),
+    F( P::NEAR_MUTATION, "near_mutation", "Mutation", "Near Events", 0.f, 1.f, 0.12f, 1.f, "" ),
+    F( P::NEAR_SCATTER, "near_scatter", "Scatter", "Near Events", 0.f, 1.f, 0.3f, 1.f, "" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

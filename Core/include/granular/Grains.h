@@ -93,7 +93,8 @@ struct GrainRequest
     std::int32_t  m_bus;            ///< 0 the near and far buses (by m_far), 1 the floor's (the ground voice), 2 a near
                                     ///< voice's: its near share on the clear bus (Phase 7.3), its far share far
     std::int32_t  m_gen;            ///< the generation it chooses from (12.11.2026: a glide fades between two)
-    std::int32_t  m_pad[2];         ///< to 160 bytes
+    std::int32_t  m_unitLo;         ///< the first unit it may choose from (26.11.2026: the near events' colour) ...
+    std::int32_t  m_unitHi;         ///< ... and one past the last; m_unitHi <= m_unitLo: every unit
 };
 static_assert( sizeof( GrainRequest ) == 160, "one request is 160 bytes" );
 

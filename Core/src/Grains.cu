@@ -310,15 +310,23 @@ __global__ void __launch_bounds__( SelectThreads )
     // foreign notes cost on the voices' buses only: an inharmonic palette's units read as several notes, and the
     // floor's ground, low-passed under its second harmonic, would ground itself on noise without low partials
     const float foreignCost = r.m_bus != 1 ? ForeignCost : 0.0f;
-    int         stride = 1, start = 0;
-    if ( nUnits > cap )
+    // the units it may choose from (26.11.2026): the near events' colour, or the palette without it
+    int lo = 0, hi = nUnits;
+    if ( r.m_unitHi > r.m_unitLo )
     {
-        stride = ( nUnits + cap - 1 ) / cap;
+        lo = max( 0, r.m_unitLo );
+        hi = min( nUnits, r.m_unitHi );
+        if ( hi <= lo ) lo = 0, hi = nUnits;
+    }
+    int stride = 1, start = 0;
+    if ( hi - lo > cap )
+    {
+        stride = ( hi - lo + cap - 1 ) / cap;
         start = static_cast<int>( hash2( r.m_seed, 0x5EA4C4u ) % static_cast<unsigned int>( stride ) );
     }
     float myScore = -1e30f, mySemis = 0.0f;
     int   myUnit = -1;
-    for ( int i = start + tid * stride; i < nUnits; i += SelectThreads * stride )
+    for ( int i = lo + start + tid * stride; i < hi; i += SelectThreads * stride )
     {
         const float4 a = __ldg( units + UnitWords * i ), b = __ldg( units + UnitWords * i + 1 ),
                      cc = __ldg( units + UnitWords * i + 2 ), d = __ldg( units + UnitWords * i + 3 );

@@ -841,6 +841,15 @@ Ledger -16.1 .. -20.5, Wide Burst Plasma -15.0 .. -26.9). Levelling by several p
     under C4, as 0.08 an octave over it), the tamer's aims a dB under Rich's calm medians (presence -24.6, air -40.9;
     they were 2 dB over). Twelve presets of the audit set: presence -23.8 -> -25.0 dB, air -46.6 -> -46.9; the bank's
     levels are measured again.
+14. 26.11.2026: **"Die Nah-Phrasen durften gerne drin bleiben, nur die "Eno"-Like Figures sollten raus"** (Noctuary's
+    near Phrases and Sequences, dropped there with the figures, are back), and to whether the other two should have
+    them: **"Ja, fang damit an"** -- a prototype in Zodiacal first. Noctuary's Near.h on the figure voices (a copy,
+    Core/include/granular/Near.h; near_kind Off/Phrase/Sequence, off by default and in the bank), each note able to
+    slide (a Phrase's glides and its meri as cents on the grains) and to move between the planes (Approach: from the
+    horizon and back into it), with the figures' sound knobs; and a colour of its own (near_colour: Flute, Voice,
+    Bowed, Bowl, Bell, Mallet, Piano, Guitar, Radio -- eight clips of those categories loaded after the palette's, and
+    only the near events choose from them: GrainRequest's unit range). hoerprobe2611 (six presets of hoerprobe2511,
+    the settings by hand) waits for his ear; only then the bank, and Empyrean.
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3); the bank measure's go was given (answer 12); hoerprobe12 (7.4, the bank at its own levels); one

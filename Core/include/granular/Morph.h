@@ -55,11 +55,12 @@ struct MorphState
 
 /**
  * @param[in] id  a parameter
- * @return whether it names the corpus (palette, clips, draw): those change together, never blended
+ * @return whether it names the corpus (palette, clips, draw, the near colour): those change together, never blended
  */
 inline bool isCorpusParam( ParamIdE id )
 {
-    return id == ParamIdE::PALETTE || id == ParamIdE::PALETTE_CLIPS || id == ParamIdE::PALETTE_SEED;
+    return id == ParamIdE::PALETTE || id == ParamIdE::PALETTE_CLIPS || id == ParamIdE::PALETTE_SEED ||
+           id == ParamIdE::NEAR_COLOUR;
 }
 
 /**
