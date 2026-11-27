@@ -855,6 +855,11 @@ Ledger -16.1 .. -20.5, Wide Burst Plasma -15.0 .. -26.9). Levelling by several p
     bass rule leaves it nothing (c62c6c5); the frame likes two moving tones and a chord on another degree, stands three
     to five units, and lets the left tones go a sixth of the rate apart. The clicks were the Ensemble's Microshift (the
     down-tuned shifter's hand-over jumped 400 ms), the same code here: fixed.
+16. 27.11.2026, in Noctuary's Dream Depth journey: **"sehr viele Sekunden ... keinesfalls Harmonie"**. The family
+    conductor voices the frame's chord open: no close second under C6 against either conductor's notes (the ninth as a
+    ninth, the major seventh as a seventh), and the Seconds knob seeks only the spread second under the frame. In
+    Noctuary the journeys keep their key and a crossfade's arriving conductors hear the leaving notes (Noctuary only:
+    its journeys and its crossfade).
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3); the bank measure's go was given (answer 12); hoerprobe12 (7.4, the bank at its own levels); one

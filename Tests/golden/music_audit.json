@@ -1,7 +1,7 @@
 {
  "_about": [
   "Golden totals of Tools/audit/music_audit.py, checked by the ctest music_audit.",
-  "Written by: python Tools/audit/music_audit.py --update (2026-11-26). 200 presets with a conductor drawn with random.Random(2011) from the sorted bank, stored by name; each audited for 1 h by granular_brain_audit, stepped by one GPU block, the engine's seed 0x5EED, parameters as set (the matrix not moving them).",
+  "Written by: python Tools/audit/music_audit.py --update (2026-11-27). 200 presets with a conductor drawn with random.Random(2011) from the sorted bank, stored by name; each audited for 1 h by granular_brain_audit, stepped by one GPU block, the engine's seed 0x5EED, parameters as set (the matrix not moving them).",
   "Bands (bands_for): activity (ons, notes, changes_per_hour, figure_ons) may move 15 % either way; faults have no lower bound (write the file again to tighten) and an upper one at a multiple of the count or a small floor above it."
  ],
  "hours": 1.0,
@@ -212,8 +212,8 @@
  ],
  "totals": {
   "presets": 200,
-  "ons": 55029,
-  "notes": 54282,
+  "ons": 50353,
+  "notes": 49618,
   "restrike": 0,
   "doubling": 0,
   "short": 0,
@@ -229,21 +229,21 @@
   "figure_left": 0,
   "own_rub": 0.0,
   "cross_rub": 0.0,
-  "changes_per_hour": 275.145,
-  "silence_s": 1009.4296999999979
+  "changes_per_hour": 251.765,
+  "silence_s": 996.4555999999952
  },
  "bands": {
   "ons": [
-   46774.65,
-   63283.35
+   42800.05,
+   57905.95
   ],
   "notes": [
-   46139.7,
-   62424.3
+   42175.3,
+   57060.7
   ],
   "changes_per_hour": [
-   233.8732,
-   316.4167
+   214.0002,
+   289.5297
   ],
   "figure_ons": [
    0.0,
@@ -275,7 +275,7 @@
   ],
   "silence_s": [
    0,
-   2809.4297
+   2796.4556
   ],
   "one_note": [
    0,
