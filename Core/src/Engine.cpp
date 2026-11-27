@@ -4376,7 +4376,8 @@ void Engine::renderBlock()
     }
     {   // the cast (27.11.2026): a new piece's sounds; the guests' values for this block (no guests: nothing drawn)
         const unsigned ready = castReady();
-        m_cast.step( m_brain.pieceCount(), m_cur[ParamIdE::CAST_PIECES] >= 0.5f, ready );
+        m_cast.step( m_brain.pieceCount(), m_cur[ParamIdE::CAST_PIECES] >= 0.5f, ready,
+                     static_cast<float>( m_brain.piecePhase() ) );
         for ( int k = 0; k < MaxGuests; ++k )
         {
             const GuestPlace &place = m_place[static_cast<size_t>( k )];

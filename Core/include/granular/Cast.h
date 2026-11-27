@@ -89,8 +89,9 @@ public:
      * @param[in] pieces     the first conductor's pieceCount()
      * @param[in] perPiece   Cast Pieces: a new cast with every piece (else A home, B the first guest)
      * @param[in] ready      bit k set: guest place k (1 .. 3) can play
+     * @param[in] phase      how far through its piece the conductor stands, 0 .. 1 (A changes sides in the middle)
      */
-    void step( int pieces, bool perPiece, unsigned ready );
+    void step( int pieces, bool perPiece, unsigned ready, float phase );
     /**
      * @brief The sound of a new conductor's note (M3).
      * @param[in] second     the second conductor's note
@@ -117,6 +118,8 @@ private:
     int m_b = 0;          ///< sound B: the second conductor's, the high register's
     int m_piece = -1;     ///< the piece the cast was made for, -1 none yet
     int m_changes = 0;    ///< casts made since reset
+    bool  m_aWaits = false;  ///< A changes sides in this piece, at m_aAt (27.11.2026)
+    float m_aAt = 0.5f;      ///< the piece's phase where it does
 };
 
 }   // namespace granular

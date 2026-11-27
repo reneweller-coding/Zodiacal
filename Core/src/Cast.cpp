@@ -114,6 +114,7 @@ void CastDirector::reset( std::uint64_t seed )
     m_a = m_b = 0;
     m_piece = -1;
     m_changes = 0;
+    m_aWaits = false;
 }
 
 /**
@@ -131,7 +132,7 @@ int CastDirector::pick( unsigned ready, int notA, int notB )
     return n == 0 ? 0 : can[m_rng.below( n )];
 }
 
-void CastDirector::step( int pieces, bool perPiece, unsigned ready )
+void CastDirector::step( int pieces, bool perPiece, unsigned ready, float phase )
 {
     if ( m_a > 0 && !( ready >> m_a & 1u ) ) m_a = 0;   // a guest whose place was given away
     if ( m_b > 0 && !( ready >> m_b & 1u ) ) m_b = 0;
@@ -150,21 +151,24 @@ void CastDirector::step( int pieces, bool perPiece, unsigned ready )
         m_piece = pieces;
         return;
     }
+    if ( pieces == m_piece && m_aWaits && phase >= m_aAt )
+    {   // A changes sides in the piece's middle, not where it begins (27.11.2026): the two sounds never end together
+        m_aWaits = false;
+        if ( m_a == 0 )
+        {
+            const int a = pick( ready, m_b, 0 );
+            if ( a > 0 ) m_a = a;
+        }
+        else
+            m_a = 0;
+    }
     if ( m_piece > 0 && pieces != m_piece && m_b > 0 )
-    {   // a new piece (not the first: the frame counts it from 0 to 1 at its start): B another guest, A stays one time
-        // in two, else it changes sides
+    {   // a new piece (not the first: the frame counts it from 0 to 1 at its start): B another guest; A stays one time
+        // in two, else it changes sides somewhere between 30 and 70 % of the piece (above)
         const int b = pick( ready, m_a, m_b );
         if ( b > 0 ) m_b = b;
-        if ( m_rng.uniform() < 0.5f )
-        {
-            if ( m_a == 0 )
-            {
-                const int a = pick( ready, m_b, 0 );
-                if ( a > 0 ) m_a = a;
-            }
-            else
-                m_a = 0;
-        }
+        m_aWaits = m_rng.uniform() < 0.5f;
+        m_aAt = 0.3f + 0.4f * m_rng.uniform();
         ++m_changes;
     }
     m_piece = pieces;

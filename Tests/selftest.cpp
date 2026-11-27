@@ -1826,16 +1826,19 @@ void testCast()
         CastDirector c;
         c.reset( 7 );
         const unsigned ready = 0xEu;   // all three places
-        c.step( 0, true, ready );
-        c.step( 1, true, ready );   // the frame's first piece is the opening's
+        c.step( 0, true, ready, 0.0f );
+        c.step( 1, true, ready, 0.0f );   // the frame's first piece is the opening's
         bool opening = c.a() == 0 && c.b() == 1;
-        int  pieces = 0, changed = 0, homeA = 0, bGuest = 0;
+        int  pieces = 0, changed = 0, homeA = 0, bGuest = 0, together = 0;
         for ( int piece = 2; piece <= 401; ++piece )
         {
             const int a = c.a(), b = c.b();
-            c.step( piece, true, ready );
+            c.step( piece, true, ready, 0.0f );
+            const bool bChanged = c.b() != b, aAtStart = c.a() != a;
+            c.step( piece, true, ready, 1.0f );   // the piece ends: A has changed sides by now, if it does
             ++pieces;
             changed += c.a() != a || c.b() != b ? 1 : 0;
+            together += bChanged && aAtStart ? 1 : 0;   // (27.11.2026) never: A changes in the middle
             homeA += c.a() == 0 ? 1 : 0;
             bGuest += c.b() > 0 && c.b() != c.a() ? 1 : 0;
         }
@@ -1847,10 +1850,12 @@ void testCast()
                                : 0;
         std::printf( "  [probe] cast: %d pieces, %d changed, A home in %d, B a guest in %d\n", pieces, changed, homeA,
                      bGuest );
-        check( opening && changed == pieces && bGuest == pieces && homeA > 120 && homeA < 280 && byConductor == 100,
-               "cast: every piece changes a sound, B a guest, home comes back, notes by conductor" );
+        check( opening && changed == pieces && bGuest == pieces && homeA > 120 && homeA < 280 && byConductor == 100 &&
+                   together == 0,
+               "cast: every piece changes a sound, B a guest, home comes back, notes by conductor, A and B never "
+               "change together" );
         c.reset( 7 );
-        c.step( 0, true, 0u );
+        c.step( 0, true, 0u, 0.0f );
         check( c.choose( false, true, 60, 60.0f, 0.5f, 0u ) == 0 && c.b() == 0, "cast: no guests, home" );
         check( journeyKey( 0, 1 ) == 0 && journeyKey( 3, 2 ) == 3 && journeyKey( 0, 6 ) == 7 && journeyKey( 2, 9 ) == 9,
                "journeys keep their key: a semitone stays, a tritone becomes the fifth (M10)" );

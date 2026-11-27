@@ -883,6 +883,13 @@ ms in steps of 32 samples, as in Noctuary and Empyrean). After: no pile-up at an
 dense near Sequence the click finder finds 3 (7 before), single grains 3 .. 5 dB over the highs for 2 ms -- the
 material. The tamer here ramped already.
 
+### 5.10 The body and the cast's timing (27.11.2026, late)
+
+The family conductor draws a voice into 100 .. 200 Hz and one into 200 .. 400 Hz where nothing sounds there yet (Noctuary
+and Empyrean had a hole of 10 to 15 dB there against Robert Rich's; Zodiacal stood near his and was left as it was
+otherwise). The cast's B changes where a piece begins, A -- when it changes sides -- 30 to 70 % through the piece
+(CastDirector::step takes the piece's phase): the two sounds never change together.
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and
