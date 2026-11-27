@@ -1827,9 +1827,10 @@ void testCast()
         c.reset( 7 );
         const unsigned ready = 0xEu;   // all three places
         c.step( 0, true, ready );
+        c.step( 1, true, ready );   // the frame's first piece is the opening's
         bool opening = c.a() == 0 && c.b() == 1;
         int  pieces = 0, changed = 0, homeA = 0, bGuest = 0;
-        for ( int piece = 1; piece <= 400; ++piece )
+        for ( int piece = 2; piece <= 401; ++piece )
         {
             const int a = c.a(), b = c.b();
             c.step( piece, true, ready );
@@ -1851,6 +1852,8 @@ void testCast()
         c.reset( 7 );
         c.step( 0, true, 0u );
         check( c.choose( false, true, 60, 60.0f, 0.5f, 0u ) == 0 && c.b() == 0, "cast: no guests, home" );
+        check( journeyKey( 0, 1 ) == 0 && journeyKey( 3, 2 ) == 3 && journeyKey( 0, 6 ) == 7 && journeyKey( 2, 9 ) == 9,
+               "journeys keep their key: a semitone stays, a tritone becomes the fifth (M10)" );
     }
     if ( findLibrary().empty() )
     {

@@ -430,6 +430,23 @@ private:
             false;   ///< m_pending: the first step has been asked for but not begun; the next advance() begins it whatever its dt
 };
 
+/**
+ * @brief The key a journey's step plays in (27.11.2026, PLAN_MOTION M10, Noctuary's journeyKey): its own, unless that
+ *        lies a semitone or a tritone from the key before -- then the same key, or the fifth.
+ * @param[in] from  the key before, 0 .. 11
+ * @param[in] own   the preset's own key, 0 .. 11
+ * @return the key to play the preset in, 0 .. 11
+ */
+inline int journeyKey( int from, int own )
+{
+    from = ( ( from % 12 ) + 12 ) % 12;
+    own = ( ( own % 12 ) + 12 ) % 12;
+    const int d = ( own - from + 12 ) % 12;
+    if ( d == 1 || d == 11 ) return from;     // a semitone: the same key
+    if ( d == 6 ) return ( from + 7 ) % 12;   // a tritone: the fifth
+    return own;
+}
+
 /** @brief How many journeys come with the instrument. @return the count */
 int numBuiltinJourneys();
 

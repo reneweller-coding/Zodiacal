@@ -829,6 +829,10 @@ goes to the second conductor's m_answer; **Pace** (brain_pace, 0.5 .. 4, 1) to b
 anything begins; 1 as before). A note keeps what it started with. At 0 nothing is drawn. The defaults change
 the sound: the music audit's golden recorded again (with the family conductor's Form, Answer and fewer standing pieces).
 
+M10 (journeys keep their key): of the 86 journeys' 1,104 steps (the cycle's last to first counted), 256 moved the
+key a semitone or a tritone -- in 79 of the 86 journeys. As Noctuary's journeyKey: a step after the first keeps the key
+when its own lies a semitone away, takes the fifth when a tritone; otherwise its own (Journey.h, the plugin's glide).
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and

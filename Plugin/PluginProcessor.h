@@ -135,8 +135,9 @@ public:
      * @brief Glides into a factory preset (a journey's step, the map's click on a point).
      * @param[in] index    the preset
      * @param[in] seconds  the glide
+     * @param[in] keepKey  a journey's step after its first: the key it plays in by journeyKey (PLAN_MOTION M10)
      */
-    void glideToPreset( int index, double seconds );
+    void glideToPreset( int index, double seconds, bool keepKey = false );
     /** @return the map's cursor and settings */
     const MapSettings &map() const { return m_map; }
     /**
@@ -261,6 +262,7 @@ private:
     granular::JourneyPlayer m_journey;                                        ///< the journey played
     int                     m_journeyIndex = -1;                              ///< the built-in journey, -1 none
     std::vector<std::string> m_journeySteps;   ///< its steps' presets (the cast's pool)
+    int                      m_journeyHops = 0;   ///< steps it has played since it started (the first keeps its key)
     std::vector<bool>       m_never;   ///< per factory preset: never again (setNeverAgain)
     double                  m_lastTick = 0.0;                                 ///< the timer's last tick (ms)
     frame::JamBus           m_jam{ App };            ///< the family jam's bus (Jam.h)

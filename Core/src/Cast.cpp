@@ -147,8 +147,9 @@ void CastDirector::step( int pieces, bool perPiece, unsigned ready )
         m_piece = pieces;
         return;
     }
-    if ( m_piece >= 0 && pieces != m_piece && m_b > 0 )
-    {   // a new piece: B another guest, A stays one time in two, else it changes sides
+    if ( m_piece > 0 && pieces != m_piece && m_b > 0 )
+    {   // a new piece (not the first: the frame counts it from 0 to 1 at its start): B another guest, A stays one time
+        // in two, else it changes sides
         const int b = pick( ready, m_a, m_b );
         if ( b > 0 ) m_b = b;
         if ( m_rng.uniform() < 0.5f )

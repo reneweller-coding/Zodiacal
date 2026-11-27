@@ -342,11 +342,18 @@ void ZodiacalProcessor::applySound( const granular::MorphState &s, double second
     setModText( s.modText() );
 }
 
-void ZodiacalProcessor::glideToPreset( int index, double seconds )
+void ZodiacalProcessor::glideToPreset( int index, double seconds, bool keepKey )
 {
     if ( index < 0 || index >= granular::numPresets() ) return;
     m_program = index;
-    applySound( m_blender.state( index ), seconds );
+    granular::MorphState s = m_blender.state( index );
+    if ( keepKey )
+    {   // a journey's step keeps the key when its own lies a semitone or a tritone away (27.11.2026, PLAN_MOTION M10)
+        const int from = static_cast<int>( std::lround( m_raw[static_cast<size_t>( ParamIdE::ROOT )]->load() ) );
+        s.m_values[ParamIdE::ROOT] =
+            static_cast<float>( granular::journeyKey( from, static_cast<int>( s.m_values[ParamIdE::ROOT] ) ) );
+    }
+    applySound( s, seconds );
     updateCast( index, true );
 }
 
@@ -413,6 +420,7 @@ void ZodiacalProcessor::startJourney( int index )
     setMapOn( false );
     m_journeyIndex = index;
     m_journeySteps.clear();
+    m_journeyHops = 0;
     for ( const auto &st : j.m_steps ) m_journeySteps.push_back( st.m_preset );
     m_journey.start( j, static_cast<std::uint64_t>( juce::Time::currentTimeMillis() ) );
 }
@@ -454,7 +462,8 @@ void ZodiacalProcessor::timerCallback()
     // the journey's steps
     granular::JourneyStep step;
     double                fade = 0.0;
-    if ( m_journey.advance( dt, step, fade ) ) glideToPreset( granular::findPreset( step.m_preset ), fade );
+    if ( m_journey.advance( dt, step, fade ) )
+        glideToPreset( granular::findPreset( step.m_preset ), fade, m_journeyHops++ > 0 );
 }
 
 /**
