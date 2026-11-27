@@ -274,7 +274,8 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
                     ParamIdE::NEAR_LENGTH,     ParamIdE::NEAR_STEPS,      ParamIdE::NEAR_STEP,
                     ParamIdE::NEAR_APPROACH,   ParamIdE::NEAR_GLIDE,      ParamIdE::NEAR_MUTATION,
                     ParamIdE::NEAR_SCATTER,    ParamIdE::CAST_ON,         ParamIdE::CAST_PIECES,
-                    ParamIdE::CAST_SPLIT,      ParamIdE::CAST_LEVEL } )
+                    ParamIdE::CAST_SPLIT,      ParamIdE::CAST_LEVEL,      ParamIdE::NOTE_VARY,
+                    ParamIdE::PIECE_FORM,      ParamIdE::BRAIN2_ANSWER,   ParamIdE::BRAIN_PACE } )
             {
                 const auto        &d = granular::paramDesc( id );
                 const juce::String key = d.m_key;

@@ -361,6 +361,10 @@ constexpr ParamDesc Table[NumParams] = {
     T( P::CAST_PIECES, "cast_pieces", "Per Piece", "Cast", 1.f ),
     F( P::CAST_SPLIT, "cast_split", "Registers", "Cast", 0.f, 1.f, 0.35f, 1.f, "" ),
     F( P::CAST_LEVEL, "cast_level", "Guest Level", "Cast", -12.f, 6.f, 0.f, 1.f, "dB" ),
+    F( P::NOTE_VARY, "note_vary", "Vary", "Cast", 0.f, 1.f, 0.3f, 1.f, "" ),          // PLAN_MOTION M6
+    F( P::PIECE_FORM, "piece_form", "Form", "Conductor", 0.f, 1.f, 0.5f, 1.f, "" ),    // M4
+    F( P::BRAIN2_ANSWER, "brain2_answer", "Answer", "Conductor", 0.f, 1.f, 0.5f, 1.f, "" ),   // M7
+    F( P::BRAIN_PACE, "brain_pace", "Pace", "Conductor", 0.5f, 4.f, 1.f, 0.5f, "" ),   // 27.11.2026, the lead's Pace
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

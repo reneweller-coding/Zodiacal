@@ -820,6 +820,15 @@ nearest first; else the preset's 3rd, 8th and 16th neighbour on the map; a user 
 sound. Knobs at the end of the list, group Cast: cast_on, cast_pieces, cast_split, cast_level. With no guests, or Cast
 off, the instrument renders the same samples (its dice are its own; the selftest checks it).
 
+Phase B (M4 engine side, M6, M7's knob): **Form** (piece_form, 0.5, Conductor) goes to both conductors as
+BrainParams::m_form, and a conductor's note that starts at a piece's edge (pieceArc 0) is up to Form x 30 % darker and
+Form x 0.2 farther, at its height as the preset; **Vary** (note_vary, 0.3, Cast): every conductor's note draws from dice
+of its own its brightness (+-15 % x Vary), detune (+-25 %), attack (x0.75 .. x1.5), plane (+-0.08) and a slow swell of
+its level (up to 2 dB x Vary, 20 .. 60 s, taken by the grains born, so nothing steps); **Answer** (brain2_answer, 0.5)
+goes to the second conductor's m_answer; **Pace** (brain_pace, 0.5 .. 4, 1) to both conductors' m_pace (how often
+anything begins; 1 as before). A note keeps what it started with. At 0 nothing is drawn. The defaults change
+the sound: the music audit's golden recorded again (with the family conductor's Form, Answer and fewer standing pieces).
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and

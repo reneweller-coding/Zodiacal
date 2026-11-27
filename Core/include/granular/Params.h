@@ -280,6 +280,11 @@ enum class ParamIdE : int
     CAST_PIECES,   ///< a new cast with every piece the frame plays (off: home and the first guest throughout)
     CAST_SPLIT,    ///< 0 .. 1: the share of notes cast by register (A under the middle, B over it), the rest by conductor
     CAST_LEVEL,    ///< dB: the guests' notes against home's, on top of the bank's levels
+    NOTE_VARY,     ///< 0 .. 1: every conductor's note a little different (brightness, detune, attack, plane, a swell)
+    PIECE_FORM,    ///< 0 .. 1: a piece sets out, rises and recedes (the conductors' density; a note's brightness, plane)
+    BRAIN2_ANSWER, ///< 0 .. 1: the second conductor waits for the first to speak and answers (BrainParams::m_answer)
+    BRAIN_PACE,    ///< 0.5 .. 4: how often anything begins: gaps, holds and the chords' dwell divided by it -- as many
+                   ///< voices, changing more often (BrainParams::m_pace, both conductors; 1 as before)
 
     COUNT   ///< the number of parameters
 };

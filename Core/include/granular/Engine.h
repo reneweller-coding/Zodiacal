@@ -494,6 +494,13 @@ private:
         float         m_bloom = 1.0f;       ///< a near event's note: a Sequence's bloom, a factor (brighter over 1)
         int           m_sound = 0;          ///< the cast (27.11.2026): 0 home, 1 .. 3 the guest's place it plays
         std::uint32_t m_guest = 0;          ///< that guest's corpus (its hash; 0 home): where its grains choose
+        float         m_brightMul = 1.0f;   ///< a conductor's note (27.11.2026, Form and Vary): its brightness, a factor
+        float         m_farAdd = 0.0f;      ///< ... its plane, farther by this
+        float         m_detuneMul = 1.0f;   ///< ... its detune, a factor
+        float         m_attackMul = 1.0f;   ///< ... its attack, a factor
+        float         m_swellDb = 0.0f;     ///< ... its slow swell's depth, dB (0: none)
+        float         m_swellRate = 0.0f;   ///< ... its rate, turns a second
+        float         m_swellPhase = 0.0f;  ///< ... and where it stands, radians
         bool   m_releasing = false;  ///< let go
         float  m_env = 0.0f;         ///< its envelope, 0 .. 1
         double m_untilNext = 0.0;    ///< samples to its next birth
@@ -811,6 +818,7 @@ private:
     std::array<GuestPlace, MaxGuests> m_wantGuests;                  ///< the places the corpus asked for has (loader)
     std::atomic<int>                 m_castChanges{ 0 };             ///< casts made for new pieces, for stats()
     std::atomic<int>                 m_castView{ 0 };                ///< sound A x 16 + sound B, for stats()
+    Rng                              m_varyRng;                      ///< Vary's dice (nobody else's; none drawn at 0)
 
     // the corpus
     std::thread                    m_loader;                   ///< the loader thread

@@ -673,6 +673,27 @@ void Engine::startVoice( int note, float vel, int source )
     {
         v.m_sound = castSound( note, source );
         v.m_guest = v.m_sound > 0 ? m_place[static_cast<size_t>( v.m_sound - 1 )].m_hash : 0u;
+        // Form (PLAN_MOTION M4): at a piece's edges darker, by up to Form x 30 % (never brighter than the preset),
+        // and farther, by up to Form x 0.2; at its height as the preset is. No frame: pieceArc() is 1.
+        const float form = m_cur[ParamIdE::PIECE_FORM];
+        if ( form > 0.0f )
+        {
+            const float edge = 1.0f - std::clamp( m_brain.pieceArc(), 0.0f, 1.0f );
+            v.m_brightMul = 1.0f - 0.3f * form * edge;
+            v.m_farAdd = 0.2f * form * edge;
+        }
+        // Vary (M6): every note a little different, from dice of its own (none drawn at 0)
+        const float vary = m_cur[ParamIdE::NOTE_VARY];
+        if ( vary > 0.0f )
+        {
+            v.m_brightMul *= 1.0f + 0.15f * vary * m_varyRng.bipolar();
+            v.m_detuneMul = 1.0f + 0.25f * vary * m_varyRng.bipolar();
+            v.m_attackMul = std::pow( 0.75f * std::exp2( m_varyRng.uniform() ), vary );   // x0.75 .. x1.5 at 1
+            v.m_farAdd += 0.08f * vary * m_varyRng.bipolar();
+            v.m_swellDb = 2.0f * vary * ( 0.5f + 0.5f * m_varyRng.uniform() );
+            v.m_swellRate = 1.0f / ( 20.0f + 40.0f * m_varyRng.uniform() );
+            v.m_swellPhase = 6.2831853f * m_varyRng.uniform();
+        }
     }
 }
 
@@ -815,6 +836,9 @@ void Engine::readBrainParams()
     m_bp.m_rootMove = m_cur[ParamIdE::AUTO_ROOT_MOVE];
     m_bp.m_rootEvery = std::max( m_cur[ParamIdE::BRAIN_ROOT_EVERY], 1.0f );   // Phase 7.5 (Noctuary 1dd4675)
     m_bp.m_frame = m_cur[ParamIdE::BRAIN_FRAME];   // the harmonic frame (25.11.2026); the second conductor copies it
+    m_bp.m_form = m_cur[ParamIdE::PIECE_FORM];     // Form (27.11.2026, PLAN_MOTION M4): both conductors
+    m_bp.m_answer = 0.0f;                          // Answer (M7) is the second conductor's
+    m_bp.m_pace = m_cur[ParamIdE::BRAIN_PACE];     // Pace (27.11.2026): both conductors, 1 as before
     m_bp.m_smooth = m_cur[ParamIdE::BRAIN_SMOOTH];
     m_bp.m_harmonic = m_cur[ParamIdE::BRAIN_HARMONIC];
     m_bp.m_key = m_cur[ParamIdE::BRAIN_KEY];
@@ -855,6 +879,7 @@ void Engine::readBrainParams()
     m_bp2.m_mode = BrainModeE::FREE;
     m_bp2.m_density = std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::BRAIN2_NOTES] ) ), 1, 6 );
     m_bp2.m_rateSeconds = m_cur[ParamIdE::BRAIN2_RATE];
+    m_bp2.m_answer = m_cur[ParamIdE::BRAIN2_ANSWER];
     m_bp2.m_retrigger = pitchRest( m_bp2.m_rateSeconds );
     m_bp2.m_holdMin = 2.0f * m_bp.m_holdMin;
     m_bp2.m_holdMax = 2.0f * m_bp.m_holdMax;
@@ -883,6 +908,7 @@ void Engine::seedConductors( std::uint64_t seed )
     m_near.reset( 0x4E454152ull + static_cast<std::uint64_t>( seed ) + 1 );
     // the cast's dice from the seed alone (27.11.2026): with no guests it never draws
     m_cast.reset( ( static_cast<std::uint64_t>( seed ) * 0xBF58476D1CE4E5B9ull ) ^ 0xCA57ull );
+    m_varyRng.seed( ( static_cast<std::uint64_t>( seed ) * 0x94D049BB133111EBull ) ^ 0x7A12ull );
     m_castChanges.store( 0 );
     m_nearEventsView.store( 0 );
     m_nearNotes.store( 0 );
@@ -2329,7 +2355,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     // the envelope: linear rise, exponential fall (-60 dB over Release); the ground's slower, it carries
     const float attack = ground   ? std::max( p[ParamIdE::ATTACK], 2.0f )
                          : figure ? p[ParamIdE::FIGURE_ATTACK]
-                                  : p[ParamIdE::ATTACK];
+                                  : p[ParamIdE::ATTACK] * ( bed ? 1.0f : v.m_attackMul );
     const bool  nearEvent = figure && v.m_source == NearSource;   // a near event's note (26.11.2026)
     const float release = ground   ? std::max( p[ParamIdE::RELEASE], 4.0f )
                           : figure ? p[ParamIdE::FIGURE_RELEASE] * ( nearEvent ? v.m_relMul : 1.0f )
@@ -2395,12 +2421,19 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     const float planes = p[ParamIdE::PLANE_DEPTH];
     const int   plane = ground || bed ? 1 : v.m_plane;
     const float planeGain = dbToGain( planes * PlaneDb * static_cast<float>( 1 - plane ) );
+    // Vary's slow swell (M6): moved by the block, taken by the grains born in it (each keeps its own gain)
+    float swell = 1.0f;
+    if ( v.m_swellDb != 0.0f && !ground && !bed && !figure )
+    {
+        v.m_swellPhase = std::fmod( v.m_swellPhase + 6.2831853f * v.m_swellRate * fdt, 6.2831853f );
+        swell = dbToGain( v.m_swellDb * std::sin( v.m_swellPhase ) );
+    }
     const float level = ( ground   ? GroundLevel * ( side != 0 ? 0.70710678f : 1.0f )
                           : bed    ? BedLevel
                           : figure ? VoiceLevel * velGain * FigureLift * p[ParamIdE::FIGURE_LEVEL] * m_figMatch
-                                   : VoiceLevel * velGain * planeGain * guestGain ) *
+                                   : VoiceLevel * velGain * planeGain * guestGain * swell ) *
                         std::sqrt( v.m_env ) / std::sqrt( overlap );
-    const float farAt = p[ParamIdE::DISTANCE] + planes * PlaneSpan * static_cast<float>( plane - 1 );
+    const float farAt = p[ParamIdE::DISTANCE] + planes * PlaneSpan * static_cast<float>( plane - 1 ) + v.m_farAdd;
     const float farSpread = 0.15f + ( PlaneSpread - 0.15f ) * planes;
     const bool  nearVoice = plane == 0 && planes > 0.0f;
     // a near voice a point: its grains about its place, its clips' own stereo narrowed (the middle plane keeps its
@@ -2442,7 +2475,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         // 25.11.2026 (Rene: "tiefe Toene enthalten zuviele hohe Anteile"): under C4 it falls too, so a low voice reads
         // darker units instead of the preset's brightness moved two octaves down
         const float underC4 = std::max( 0.0f, ( 60.0f - r.m_centre ) / 12.0f );
-        r.m_bright = std::clamp( p[ParamIdE::BRIGHT] + brightOff + 0.05f * m_rng.bipolar() - BrightPerOctave * overC4 -
+        r.m_bright = std::clamp( p[ParamIdE::BRIGHT] * v.m_brightMul + brightOff + 0.05f * m_rng.bipolar() -
+                                     BrightPerOctave * overC4 -
                                      DarkPerOctave * underC4,
                                  0.0f, 1.0f );
         r.m_noise = p[ParamIdE::NOISE];
@@ -2454,7 +2488,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         // a Gaussian detune from two uniforms
         const float u1 = std::max( m_rng.uniform(), 1e-7f ), u2 = m_rng.uniform();
         const float g = std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( 6.2831853f * u2 );
-        r.m_cents = tune + centsOff + p[ParamIdE::DETUNE] * g;
+        r.m_cents = tune + centsOff + p[ParamIdE::DETUNE] * v.m_detuneMul * g;
         const float len = length * std::exp( p[ParamIdE::LENGTH_JITTER] * 0.7f * m_rng.bipolar() );
         r.m_length = std::max( 16.0f, len * fs );
         const float pan =
