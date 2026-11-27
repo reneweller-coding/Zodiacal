@@ -43,6 +43,21 @@ bool presetValues( int i, ParamValues &out );
  * @return its index, -1 when there is none
  */
 int findPreset( const std::string &name );
+/**
+ * @brief Whether a parameter belongs to the listener rather than to the sound (Empyrean's keptByPresets): a preset
+ *        change, a journey's step and the map leave it as it is. The cast and the conductors' Vary, Form, Answer
+ *        and Pace (27.11.2026): no preset names them, so every preset would set them back to their defaults and a
+ *        listener who switched the cast off would have it back at the next step.
+ * @param[in] id  the parameter
+ * @return true when a preset does not set it
+ */
+inline bool keptByPresets( ParamIdE id )
+{
+    return id == ParamIdE::CAST_ON || id == ParamIdE::CAST_PIECES || id == ParamIdE::CAST_SPLIT ||
+           id == ParamIdE::CAST_LEVEL || id == ParamIdE::NOTE_VARY || id == ParamIdE::PIECE_FORM ||
+           id == ParamIdE::BRAIN2_ANSWER || id == ParamIdE::BRAIN_PACE ||
+           id == ParamIdE::FLOOR_SPREAD;   // the floor of more than one tone is the listener's too
+}
 
 /**
  * @brief Reads values from their text form onto the defaults.

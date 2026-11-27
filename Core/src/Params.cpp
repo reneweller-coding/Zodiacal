@@ -365,6 +365,7 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::PIECE_FORM, "piece_form", "Form", "Conductor", 0.f, 1.f, 0.5f, 1.f, "" ),    // M4
     F( P::BRAIN2_ANSWER, "brain2_answer", "Answer", "Conductor", 0.f, 1.f, 0.5f, 1.f, "" ),   // M7
     F( P::BRAIN_PACE, "brain_pace", "Pace", "Conductor", 0.5f, 4.f, 1.f, 0.5f, "" ),   // 27.11.2026, the lead's Pace
+    F( P::FLOOR_SPREAD, "floor_spread", "Spread", "Floor", 0.f, 1.f, 0.6f, 1.f, "" ),   // PLAN_MOTION M15
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

@@ -838,6 +838,26 @@ off, Form/Vary/Answer 0): home alone -24.0 LUFS integrated; the three guests wit
 (+1.2, +1.3, +3.3 dB) -20.7, -21.9, -20.9 -- 2.1 .. 3.3 LU over home. The bank's Master levels a whole preset, not its
 grains (the corpus levels them per unit), so a guest's notes now play at home's level (castGuests: 0 dB).
 
+After the reviews of the same evening (Noctuary's PLAN_MOTION.md M16): the cast's knobs and Spread are the listener's
+(`keptByPresets` in Presets.h -- no preset change, journey step or map move sets them back); a state saved before
+today loads them neutral (Cast off, Vary, Form, Answer and Spread 0); a place does not take a guest another place
+holds; `--cast-only` is clamped; a reloaded journey state keeps its pool (ROOT is not compared); the render tool
+prints "guests trimmed". Open: every change of a place reloads the whole corpus; a large home palette trims guests.
+
+### 5.7 Motion -- a floor of more than one tone (27.11.2026, PLAN_MOTION.md M15)
+
+Measured against 68 reference pieces one low tone owned too much of the family's sound (Noctuary 66 % of the power,
+references 14 %); Zodiacal stood nearest them (22 .. 26 %, its ground is grains), so the change here is the smallest of
+the three. `floor_spread` ("Spread", Floor page, 0 .. 1, default 0.6; 0 = as before, to the bit): the ground's
+fundamental shares its power with a sine on its fifth and one on its octave, both between 100 and 215 Hz
+(`Engine::stepSpread`): fifth Spread x 0.30 x w5, octave Spread x 0.20 x (0.3 + 0.7 x pieceArc) x w8, w5 and w8 slow
+wanders (sines of 97 and 61 s, 131 and 79 s, no dice). Smaller shares than Noctuary's 0.45 and 0.30 because FloorMatch
+here reads the bass band alone: what leaves the band it adds again (about a decibel at these shares). The sines are
+sized from the ground's leveller (the fundamental's own RMS), stand in the sub's quadrature, and are mixed into the
+ground voice before FloorMatch. The fifth only where the tuning's lies within 20 cents of 3:2 and the frame holds it or
+has no tone a semitone beside it; the octave only under 215 Hz and where no tone of the frame stands a semitone beside
+the ground. A tone never slides: when the ground moves it fades (three seconds), takes its new pitch and comes back.
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and

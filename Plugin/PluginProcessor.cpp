@@ -227,7 +227,8 @@ void ZodiacalProcessor::setCurrentProgram( int index )
     for ( int i = 0; i < granular::NumParams; ++i )
     {
         auto *p = m_state.getParameter( granular::paramDesc( static_cast<ParamIdE>( i ) ).m_key );
-        if ( p != nullptr ) p->setValueNotifyingHost( p->convertTo0to1( v.m_v[i] ) );
+        if ( p != nullptr && !granular::keptByPresets( static_cast<ParamIdE>( i ) ) )
+            p->setValueNotifyingHost( p->convertTo0to1( v.m_v[i] ) );
     }
     setModText( granular::factoryPreset( index ).m_mod );
     updateCast( index, false );
@@ -260,9 +261,11 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
             auto tree = juce::ValueTree::fromXml( *xml );
             m_program = std::clamp( static_cast<int>( tree.getProperty( "program", 0 ) ), 0, getNumPrograms() - 1 );
             m_state.replaceState( tree );
-            // a state saved before Depth (Phase 7.3), the chord mask (7.2) or the second conductor and Root Every (7.5)
-            // (and the near events, 26.11.2026; the cast, 27.11.2026) keeps the sound it was saved with: JUCE would leave a key the state lacks at its present value, not at the
-            // parameter's neutral (0 for the first two, the default -- off, the old 240 s -- for the rest)
+            // a state saved before Depth (Phase 7.3), the chord mask (7.2), the second conductor and Root Every (7.5),
+            // the near events (26.11.2026) or the cast with Vary, Form, Answer and Pace (27.11.2026) keeps the sound it
+            // was saved with: JUCE would leave a key the state lacks at its present value, not at the parameter's
+            // neutral -- 0 for Depth, the mask, Cast, Vary, Form and Answer (their defaults play what an old state did
+            // not), the default for the rest (off, the old 240 s, Pace 1, the cast's pieces, split and level)
             for ( const ParamIdE id :
                   { ParamIdE::PLANE_DEPTH,     ParamIdE::CHORD_MASK,      ParamIdE::BRAIN_ROOT_EVERY,
                     ParamIdE::BRAIN2_ON,       ParamIdE::BRAIN2_INTERVAL, ParamIdE::BRAIN2_NOTES,
@@ -275,11 +278,15 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
                     ParamIdE::NEAR_APPROACH,   ParamIdE::NEAR_GLIDE,      ParamIdE::NEAR_MUTATION,
                     ParamIdE::NEAR_SCATTER,    ParamIdE::CAST_ON,         ParamIdE::CAST_PIECES,
                     ParamIdE::CAST_SPLIT,      ParamIdE::CAST_LEVEL,      ParamIdE::NOTE_VARY,
-                    ParamIdE::PIECE_FORM,      ParamIdE::BRAIN2_ANSWER,   ParamIdE::BRAIN_PACE } )
+                    ParamIdE::PIECE_FORM,      ParamIdE::BRAIN2_ANSWER,   ParamIdE::BRAIN_PACE,
+                    ParamIdE::FLOOR_SPREAD } )
             {
                 const auto        &d = granular::paramDesc( id );
                 const juce::String key = d.m_key;
-                const bool         zero = id == ParamIdE::PLANE_DEPTH || id == ParamIdE::CHORD_MASK;
+                const bool         zero = id == ParamIdE::PLANE_DEPTH || id == ParamIdE::CHORD_MASK ||
+                                  id == ParamIdE::CAST_ON || id == ParamIdE::NOTE_VARY ||
+                                  id == ParamIdE::PIECE_FORM || id == ParamIdE::BRAIN2_ANSWER ||
+                                  id == ParamIdE::FLOOR_SPREAD;
                 if ( !tree.getChildWithProperty( "id", key ).isValid() )
                     if ( auto *p = m_state.getParameter( key ) )
                         p->setValueNotifyingHost( p->convertTo0to1( zero ? 0.0f : d.m_def ) );
@@ -297,7 +304,8 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
                 for ( int i = 0; i < granular::NumParams && same; ++i )
                 {
                     const auto id = static_cast<ParamIdE>( i );
-                    if ( id >= ParamIdE::CAST_ON ) continue;   // the cast's own knobs are not the preset
+                    if ( granular::keptByPresets( id ) ) continue;   // the listener's knobs are not the preset
+                    if ( id == ParamIdE::ROOT ) continue;      // a journey's step moves the key (journeyKey)
                     const auto &d = granular::paramDesc( id );
                     if ( auto *p = m_state.getParameter( d.m_key ) )
                         same = std::fabs( p->convertFrom0to1( p->getValue() ) - bank.m_v[i] ) <=
@@ -335,7 +343,7 @@ void ZodiacalProcessor::applySound( const granular::MorphState &s, double second
     for ( int i = 0; i < granular::NumParams; ++i )
     {
         auto *p = m_state.getParameter( granular::paramDesc( static_cast<ParamIdE>( i ) ).m_key );
-        if ( p == nullptr ) continue;
+        if ( p == nullptr || granular::keptByPresets( static_cast<ParamIdE>( i ) ) ) continue;   // the listener's
         const float to = p->convertTo0to1( s.m_values.m_v[i] );
         if ( std::fabs( to - p->getValue() ) > 1e-6f ) p->setValueNotifyingHost( to );
     }
@@ -349,6 +357,9 @@ void ZodiacalProcessor::glideToPreset( int index, double seconds, bool keepKey )
     granular::MorphState s = m_blender.state( index );
     if ( keepKey )
     {   // a journey's step keeps the key when its own lies a semitone or a tritone away (27.11.2026, PLAN_MOTION M10)
+        // judged against the ROOT knob, not the conductor's sounding root (conductorRoot()): the knob is the key the
+        // step before was set to and the one this step's ROOT replaces; the conductor's root wanders from it (Root
+        // Every, the chords' own roots) and would make a journey's key depend on the moment of the hop
         const int from = static_cast<int>( std::lround( m_raw[static_cast<size_t>( ParamIdE::ROOT )]->load() ) );
         s.m_values[ParamIdE::ROOT] =
             static_cast<float>( granular::journeyKey( from, static_cast<int>( s.m_values[ParamIdE::ROOT] ) ) );
@@ -422,7 +433,7 @@ void ZodiacalProcessor::startJourney( int index )
     m_journeySteps.clear();
     m_journeyHops = 0;
     for ( const auto &st : j.m_steps ) m_journeySteps.push_back( st.m_preset );
-    m_journey.start( j, static_cast<std::uint64_t>( juce::Time::currentTimeMillis() ) );
+    m_journey.start( j, static_cast<std::uint64_t>( juce::Time::currentTimeMillis() ) | 1ull );
 }
 
 void ZodiacalProcessor::stopJourney()

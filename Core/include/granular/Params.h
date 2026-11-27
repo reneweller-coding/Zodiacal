@@ -285,6 +285,7 @@ enum class ParamIdE : int
     BRAIN2_ANSWER, ///< 0 .. 1: the second conductor waits for the first to speak and answers (BrainParams::m_answer)
     BRAIN_PACE,    ///< 0.5 .. 4: how often anything begins: gaps, holds and the chords' dwell divided by it -- as many
                    ///< voices, changing more often (BrainParams::m_pace, both conductors; 1 as before)
+    FLOOR_SPREAD,  ///< 0 .. 1: the ground shares its power with its fifth and its octave (PLAN_MOTION M15; 0 as before)
 
     COUNT   ///< the number of parameters
 };

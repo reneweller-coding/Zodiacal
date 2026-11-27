@@ -392,6 +392,10 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_groundHeld = 0.0;
     m_subPhase = m_subHz = 0.0;
     m_subLevel = m_groundPow = m_groundGain = m_groundLpHz = 0.0f;
+    m_spreadShare[0] = m_spreadShare[1] = 0.0f;
+    m_spreadAmp[0] = 1.0f;
+    m_spreadAmp[1] = m_spreadAmp[2] = 0.0f;
+    m_spreadPhase[0] = m_spreadPhase[1] = m_spreadHz[0] = m_spreadHz[1] = m_spreadTime = 0.0;
     for ( auto &f : m_groundLp ) f.reset();
     for ( auto &f : m_groundHarm ) f.reset();
     for ( auto &f : m_groundNotch ) f.reset();
@@ -794,7 +798,19 @@ void Engine::takeCast()
         for ( const auto &v : m_voices )
             busy = busy || ( v.m_note >= 0 && v.m_sound == k + 1 );
         if ( busy ) continue;
-        place = w;
+        // a guest another place holds, or an earlier place takes too, is not loaded twice: the place stays as it
+        // is until the pool offers one that is nowhere else
+        bool elsewhere = false;
+        for ( int j = 0; j < MaxGuests && w.m_hash != 0u; ++j )
+        {
+            const size_t at = static_cast<size_t>( j );
+            elsewhere = elsewhere || ( j != k && m_place[at].m_hash == w.m_hash ) ||
+                        ( j < k && m_placeWant[at].m_hash == w.m_hash );
+        }
+        // (two presets may share palette, clips and seed under two names: a place that waited for such a guest
+        // would keep a guest of the pool before for good, so it empties instead)
+        if ( elsewhere && place.m_hash == 0u ) continue;   // empty already
+        place = elsewhere ? GuestPlace{} : w;
         std::lock_guard<std::mutex> lock( m_castNameMutex );
         m_castNames[static_cast<size_t>( k )] = place.m_hash != 0u ? place.m_guest.m_name : std::string();
     }
@@ -1957,6 +1973,8 @@ void Engine::loaderLoop()
         bool anyGuest = false;
         for ( int k = 0; k < MaxGuests; ++k )
         {
+            if ( guestHi[k] > guestLo[k] && guestHi[k] > static_cast<int>( corpus.m_units.size() ) )
+                m_castTrimmed.fetch_add( 1, std::memory_order_relaxed );   // home's palette left it no room
             guestHi[k] = std::min( guestHi[k], static_cast<int>( corpus.m_units.size() ) );
             anyGuest = anyGuest || guestHi[k] > guestLo[k];
         }
@@ -3154,6 +3172,90 @@ void Engine::renderSub( int n )
 }
 
 /**
+ * @brief Spread's step (27.11.2026, PLAN_MOTION M15): the shares of the ground's fundamental power its fifth and its
+ *        octave take, as two sines between 100 and 215 Hz beside the ground's grains.
+ *
+ * Measured against the references the strongest low semitone held 22 .. 26 % of the power (theirs 14 .. 21 %) and was
+ * the ground's all the time. So the ground shares its power with its fifth (Spread x 0.45 x w5) and its octave (Spread
+ * x 0.30 x (0.3 + 0.7 x pieceArc) x w8), the root keeping the rest; w5 and w8 wander slowly, two sines each of periods
+ * that never meet (97 and 61 s, 131 and 79 s), no dice. The user's bass rule holds: under 100 Hz the root alone, both
+ * folded into 100 .. 215 Hz, an octave that would fold onto the ground itself left out. The fifth only where the tuning
+ * has one (within 20 cents of 3:2) and the frame's chord holds it or has no tone a semitone beside it; the octave only
+ * where the tuning's lies within 10 cents of 2:1 and no tone of the frame stands a semitone beside the bass. The shares
+ * glide over three seconds, the pitches over about one (as the sub's). FloorMatch measures the sines with the ground,
+ * so the floor's level stays its business. At Spread 0, the shares gone, nothing is touched.
+ * @param[in] n  samples in the block
+ * @return true when the block mixes the spread (m_spreadAmp and m_spreadHz set), false when the ground is as before
+ */
+bool Engine::stepSpread( int n )
+{
+    const float spread = std::clamp( m_cur[ParamIdE::FLOOR_SPREAD], 0.0f, 1.0f );
+    if ( spread <= 0.0f && m_spreadShare[0] < 1e-5f && m_spreadShare[1] < 1e-5f )
+    {
+        m_spreadShare[0] = m_spreadShare[1] = 0.0f;
+        m_spreadAmp[0] = 1.0f;
+        m_spreadAmp[1] = m_spreadAmp[2] = 0.0f;
+        return false;
+    }
+    const double fs = m_cfg.m_sampleRate, dt = static_cast<double>( n ) / fs, turn = 6.283185307179586;
+    m_spreadTime += dt;
+    const double t = m_spreadTime;
+    const float  w5 =
+        0.5f + 0.25f * static_cast<float>( std::sin( turn * t / 97.0 ) + std::sin( turn * t / 61.0 + 1.0 ) );
+    const float w8 =
+        0.5f + 0.25f * static_cast<float>( std::sin( turn * t / 131.0 + 2.0 ) + std::sin( turn * t / 79.0 + 3.0 ) );
+    float want[2] = { 0.0f, 0.0f };
+    if ( m_groundNote >= 0 )
+    {
+        const double f0 = frequencyOf( m_groundNote ), f7 = frequencyOf( std::min( m_groundNote + 7, 127 ) ),
+                     f12 = frequencyOf( std::min( m_groundNote + 12, 127 ) );
+        const bool fifthTuned =
+            f0 > 0.0 && f7 > 0.0 && std::fabs( 1200.0 * std::log2( f7 / f0 ) - 701.955 ) <= 20.0;
+        const bool octaveTuned =
+            f0 > 0.0 && f12 > 0.0 && std::fabs( 1200.0 * std::log2( f12 / f0 ) - 1200.0 ) <= 10.0;
+        const uint32_t chord = m_brain.frameTones();   // bit k: k semitones over the frame's centre; 0: no frame
+        const int      centre = m_brain.frameCentre();
+        const int      base = centre >= 0 ? ( ( m_groundNote - centre ) % 12 + 12 ) % 12 : 0;
+        auto           holds = [&]( int k ) { return ( ( chord >> ( ( base + k ) % 12 ) ) & 1u ) != 0u; };
+        double         at[2] = { f7, f12 };
+        for ( double &f : at )
+        {   // into 100 .. 215 Hz; a tuning that gives no finite pitch gives no tone
+            if ( !std::isfinite( f ) || f <= 0.0 )
+            {
+                f = 0.0;
+                continue;
+            }
+            while ( f < 100.0 ) f *= 2.0;
+            while ( f >= 215.0 ) f *= 0.5;
+        }
+        const bool fifthMay = fifthTuned && ( chord == 0u || holds( 7 ) || ( !holds( 6 ) && !holds( 8 ) ) );
+        // the octave over 215 Hz would fold onto the ground itself (A2 .. B2): left out there
+        const bool octaveMay = octaveTuned && f12 < 215.0 && ( chord == 0u || ( !holds( 1 ) && !holds( 11 ) ) );
+        // Smaller shares than Noctuary's 0.45 and 0.30: here the floor's measure reads the bass band alone, so what
+        // the fifth and the octave take out of it the floor adds again -- at these shares about a decibel at most --
+        // and the ground is grains already, not one sine (its strongest low semitone held 22 .. 26 % before).
+        if ( fifthMay && at[0] > 0.0 ) want[0] = spread * 0.30f * w5;
+        if ( octaveMay && at[1] > 0.0 )
+            want[1] = spread * 0.20f * ( 0.3f + 0.7f * std::clamp( m_brain.pieceArc(), 0.0f, 1.0f ) ) * w8;
+        for ( int k = 0; k < 2; ++k )
+        {   // A tone never slides: one that is silent takes its pitch at once; one that sounds and is to stand
+            // elsewhere (the ground moved, the fold changed) is taken away first and comes back on its new pitch.
+            if ( at[k] <= 0.0 ) continue;
+            if ( m_spreadHz[k] <= 0.0 || m_spreadShare[k] < 1e-3f )
+                m_spreadHz[k] = at[k];
+            else if ( std::fabs( std::log2( at[k] / m_spreadHz[k] ) ) > 1.0 / 240.0 )   // five cents
+                want[k] = 0.0f;
+        }
+    }
+    const float c = 1.0f - std::exp( -static_cast<float>( dt ) / 3.0f );
+    for ( int k = 0; k < 2; ++k ) m_spreadShare[k] += c * ( want[k] - m_spreadShare[k] );
+    m_spreadAmp[0] = std::sqrt( std::max( 0.0f, 1.0f - m_spreadShare[0] - m_spreadShare[1] ) );
+    m_spreadAmp[1] = std::sqrt( m_spreadShare[0] );
+    m_spreadAmp[2] = std::sqrt( m_spreadShare[1] );
+    return true;
+}
+
+/**
  * @brief Tells the chord masks the partials of the notes sounding (Phase 7.2): the voices', the bed's, the ground's and
  *        a drop's while it sounds -- their first MaskHarmonics under ChordMask::Top, in the conductor's own tuning and
  *        the swarm's shared walk.
@@ -3787,11 +3889,43 @@ void Engine::mixDown( int n )
             const float b = m_groundHarmGain, db = ( hg - b ) / static_cast<float>( n );
             m_groundGain = g1;
             m_groundHarmGain = hg;
-            for ( int i = 0; i < n; ++i )
+            const float amp0[3] = { m_spreadAmp[0], m_spreadAmp[1], m_spreadAmp[2] };
+            if ( !stepSpread( n ) )
+                for ( int i = 0; i < n; ++i )
+                {
+                    const float k = a + da * static_cast<float>( i + 1 ), kh = b + db * static_cast<float>( i + 1 );
+                    gL[i] = k * gL[i] + kh * oL[i];
+                    gR[i] = k * gR[i] + kh * oR[i];
+                }
+            else
             {
-                const float k = a + da * static_cast<float>( i + 1 ), kh = b + db * static_cast<float>( i + 1 );
-                gL[i] = k * gL[i] + kh * oL[i];
-                gR[i] = k * gR[i] + kh * oR[i];
+                // Spread (PLAN_MOTION M15): the ground's fundamental keeps its share of the power, the fifth and the
+                // octave take theirs as sines (a quadrature pair as the sub's). The fundamental's RMS is what its
+                // leveler made of it: the meter reads GroundBassRead of a pure tone's amplitude.
+                const float  peak = 1.41421356f * std::sqrt( std::max( m_groundPow, 0.0f ) ) / GroundBassRead;
+                const double inc5 = m_spreadHz[0] / fs, inc8 = m_spreadHz[1] / fs, turn = 6.283185307179586;
+                const float  nf = static_cast<float>( n );
+                for ( int i = 0; i < n; ++i )
+                {
+                    const float u = static_cast<float>( i + 1 ) / nf;
+                    const float k = a + da * static_cast<float>( i + 1 ), kh = b + db * static_cast<float>( i + 1 );
+                    const float ar = amp0[0] + u * ( m_spreadAmp[0] - amp0[0] );
+                    const float a5 = amp0[1] + u * ( m_spreadAmp[1] - amp0[1] );
+                    const float a8 = amp0[2] + u * ( m_spreadAmp[2] - amp0[2] );
+                    m_spreadPhase[0] += inc5;
+                    if ( m_spreadPhase[0] >= 1.0 ) m_spreadPhase[0] -= 1.0;
+                    m_spreadPhase[1] += inc8;
+                    if ( m_spreadPhase[1] >= 1.0 ) m_spreadPhase[1] -= 1.0;
+                    const double p5 = m_spreadPhase[0], p8 = m_spreadPhase[1];
+                    const double q5 = p5 >= SubQuadrature ? p5 - SubQuadrature : p5 - SubQuadrature + 1.0;
+                    const double q8 = p8 >= SubQuadrature ? p8 - SubQuadrature : p8 - SubQuadrature + 1.0;
+                    const float  sl = a5 * static_cast<float>( std::sin( turn * p5 ) ) +
+                                     a8 * static_cast<float>( std::sin( turn * p8 ) );
+                    const float sr = a5 * static_cast<float>( std::sin( turn * q5 ) ) +
+                                     a8 * static_cast<float>( std::sin( turn * q8 ) );
+                    gL[i] = k * ( ar * gL[i] + peak * sl ) + kh * oL[i];
+                    gR[i] = k * ( ar * gR[i] + peak * sr ) + kh * oR[i];
+                }
             }
         }
         renderSub( n );
@@ -4066,6 +4200,10 @@ void Engine::renderBlock()
         m_levGain = 1.0f;
         m_groundNote = -1;
         m_subLevel = m_groundPow = m_groundGain = 0.0f;
+        m_spreadShare[0] = m_spreadShare[1] = 0.0f;
+        m_spreadAmp[0] = 1.0f;
+        m_spreadAmp[1] = m_spreadAmp[2] = 0.0f;
+        m_spreadPhase[0] = m_spreadPhase[1] = m_spreadHz[0] = m_spreadHz[1] = m_spreadTime = 0.0;
         for ( auto &f : m_groundLp ) f.reset();
         for ( auto &f : m_groundHarm ) f.reset();
         for ( auto &f : m_groundNotch ) f.reset();

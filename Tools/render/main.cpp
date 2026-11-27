@@ -369,6 +369,8 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
     stats = engine->stats();
     if ( !guests.empty() )
         std::printf( "cast: %d new casts, A %d B %d at the end\n", stats.m_castChanges, stats.m_castA, stats.m_castB );
+    if ( !guests.empty() )
+        std::printf( "guests trimmed: %d\n", engine->castTrimmed() );
     return true;
 }
 

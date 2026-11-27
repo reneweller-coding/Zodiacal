@@ -343,15 +343,21 @@ public:
     void setCastPool( const std::vector<CastGuest> &guests );
     /**
      * @brief Every conductor's note on one sound (the tests and the render tool's level check), -1 the cast's own way.
-     * @param[in] sound  0 home, 1 .. 3 a guest's place, -1 none forced
+     * @param[in] sound  0 home, 1 .. 3 a guest's place, -1 none forced; held to -1 .. MaxGuests (castSound shifts
+     *                   a mask by it)
      */
-    void forceCast( int sound ) { m_castForce.store( sound, std::memory_order_relaxed ); }
+    void forceCast( int sound )
+    {
+        m_castForce.store( sound < -1 ? -1 : sound > MaxGuests ? MaxGuests : sound, std::memory_order_relaxed );
+    }
     /**
      * @brief A guest place's preset as it plays now (the note log).
      * @param[in] sound  1 .. 3
      * @return its name, empty when the place is empty
      */
     std::string castName( int sound ) const;
+    /** @return the guests the card's limit cut (all or part of their clips) since the engine was made */
+    int castTrimmed() const { return m_castTrimmed.load( std::memory_order_relaxed ); }
     /** @return the conductor's root (MIDI) */
     int conductorRoot() const { return m_rootView.load( std::memory_order_relaxed ); }
     /** @return the figures' notes played since prepare (Phase 7.5) */
@@ -571,6 +577,7 @@ private:
     void updateGround( double dt );
     void updateBed( double dt );
     void renderSub( int n );
+    bool stepSpread( int n );
     void mixDown( int n );
     void maskPartials( int n );
     void scheduleDrops( int n );
@@ -713,6 +720,12 @@ private:
     float                m_groundHarmPow = 0.0f;    ///< the harmonics' power, followed (their own leveler)
     float                m_groundHarmGain = 0.0f;   ///< and its gain at the last block's end
     float                m_groundLpHz = 0.0f;   ///< its corner, glided
+    // Spread (27.11.2026, PLAN_MOTION M15): the ground's fifth and octave, two sines in 100 .. 215 Hz
+    float  m_spreadShare[2] = {};                     ///< the fifth's and the octave's share of the ground's power
+    float  m_spreadAmp[3] = { 1.0f, 0.0f, 0.0f };     ///< amplitudes of root, fifth, octave at the last block's end
+    double m_spreadPhase[2] = {};                     ///< the fifth's and the octave's phase, 0 .. 1
+    double m_spreadHz[2] = {};                        ///< their frequencies, glided (0: not yet)
+    double m_spreadTime = 0.0;                        ///< seconds the spread has run, for its slow wanders
     FloorMatch           m_floorMatch;          ///< sets the floor's two levels by what the rest holds
     std::vector<float>   m_floorBuf[6];         ///< ground L R, sub L R, the floor out L R
 
@@ -804,6 +817,7 @@ private:
     std::vector<CastGuest>           m_castPending;                  ///< a pool set, not taken yet
     std::atomic<bool>                m_castDirty{ false };           ///< m_castPending waits
     std::atomic<int>                 m_castForce{ -1 };              ///< forceCast()
+    std::atomic<int>                 m_castTrimmed{ 0 };             ///< castTrimmed()
     std::array<GuestPlace, MaxGuests> m_placeWant;                   ///< the places as the pool asks (render thread)
     std::array<GuestPlace, MaxGuests> m_place;                       ///< the places as they play (render thread)
     mutable std::mutex               m_castNameMutex;                ///< guards m_castNames
