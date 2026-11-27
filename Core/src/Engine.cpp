@@ -259,7 +259,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     for ( auto &voice : m_res )
         for ( auto &r : voice ) r = Resonator{};
     for ( auto &b : m_resOut ) b.assign( static_cast<size_t>( n ), 0.0f );
-    m_resIn = m_resPow = m_resMix = 0.0f;
+    m_resIn = m_resPow = m_resMix = m_resGain = 0.0f;
     m_chordHash = 0;
     m_heardDb = -120.0f;
     m_heardBright = m_heardLp = 0.0f;
@@ -395,7 +395,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_spreadShare[0] = m_spreadShare[1] = 0.0f;
     m_spreadAmp[0] = 1.0f;
     m_spreadAmp[1] = m_spreadAmp[2] = 0.0f;
-    m_spreadPhase[0] = m_spreadPhase[1] = m_spreadHz[0] = m_spreadHz[1] = m_spreadTime = 0.0;
+    m_spreadPhase[0] = m_spreadPhase[1] = m_spreadHz[0] = m_spreadHz[1] = m_spreadTime = 0.0; m_spreadPeak = 0.0f;
     for ( auto &f : m_groundLp ) f.reset();
     for ( auto &f : m_groundHarm ) f.reset();
     for ( auto &f : m_groundNotch ) f.reset();
@@ -3991,7 +3991,11 @@ void Engine::mixDown( int n )
                 // Spread (PLAN_MOTION M15): the ground's fundamental keeps its share of the power, the fifth and the
                 // octave take theirs as sines (a quadrature pair as the sub's). The fundamental's RMS is what its
                 // leveler made of it: the meter reads GroundBassRead of a pure tone's amplitude.
+                // (ramped across the block from where the last one left it, 27.11.2026: set once a block, every
+                // change of the ground's level was a step in two sines -- a tick at every block's edge)
                 const float  peak = 1.41421356f * std::sqrt( std::max( m_groundPow, 0.0f ) ) / GroundBassRead;
+                const float  peak0 = m_spreadPeak;
+                m_spreadPeak = peak;
                 const double inc5 = m_spreadHz[0] / fs, inc8 = m_spreadHz[1] / fs, turn = 6.283185307179586;
                 const float  nf = static_cast<float>( n );
                 for ( int i = 0; i < n; ++i )
@@ -4012,8 +4016,9 @@ void Engine::mixDown( int n )
                                      a8 * static_cast<float>( std::sin( turn * p8 ) );
                     const float sr = a5 * static_cast<float>( std::sin( turn * q5 ) ) +
                                      a8 * static_cast<float>( std::sin( turn * q8 ) );
-                    gL[i] = k * ( ar * gL[i] + peak * sl ) + kh * oL[i];
-                    gR[i] = k * ( ar * gR[i] + peak * sr ) + kh * oR[i];
+                    const float pk = peak0 + u * ( peak - peak0 );
+                    gL[i] = k * ( ar * gL[i] + pk * sl ) + kh * oL[i];
+                    gR[i] = k * ( ar * gR[i] + pk * sr ) + kh * oR[i];
                 }
             }
         }
@@ -4128,13 +4133,15 @@ void Engine::resonate( float *const *bus, int n )
             float      target = 0.0f;
             if ( v.m_note >= 0 )
             {
-                if ( r.m_note != v.m_note )
+                if ( r.m_note != v.m_note && r.m_gain < 1e-4f )
                 {   // a new voice in this slot: tuned afresh, its memory emptied
                     r = Resonator{};
                     r.m_note = v.m_note;
                     r.m_hz = static_cast<float>( scaleFrequency( m_scale, v.m_note, 60 + m_rootPc, 440.0 ) ) * ( h + 1 );
                 }
-                if ( r.m_hz < std::min( 0.45f * fs, 12000.0f ) ) target = v.m_env * Weight[h];
+                // (a resonance still ringing for the slot's note before is faded out over this block first, 27.11.2026:
+                // emptied at once, it stopped between two samples)
+                if ( r.m_note == v.m_note && r.m_hz < std::min( 0.45f * fs, 12000.0f ) ) target = v.m_env * Weight[h];
             }
             if ( target <= 0.0f && r.m_gain < 1e-4f )
             {
@@ -4191,10 +4198,16 @@ void Engine::resonate( float *const *bus, int n )
     const float want = active > 0 && gain > 0.0f ? mixTarget : 0.0f;
     const float mix0 = m_resMix, dm = ( want - mix0 ) / static_cast<float>( n );
     float       mix = mix0;
+    // the make-up across the block from where the last one left it (27.11.2026): set once a block, each block's new
+    // match was a step in the resonated sum -- with Resonance up, every other jump at a block's edge in the set
+    const float gain0 = m_resGain, dgain = ( gain - gain0 ) / static_cast<float>( n );
+    float       gr = gain0;
+    m_resGain = gain;
     for ( int i = 0; i < n; ++i )
     {
         mix += dm;
-        const float dry = std::cos( 1.5707963f * mix ), wet = std::sin( 1.5707963f * mix ) * gain;
+        gr += dgain;
+        const float dry = std::cos( 1.5707963f * mix ), wet = std::sin( 1.5707963f * mix ) * gr;
         for ( int c = 0; c < ResBuses; ++c ) bus[c][i] = dry * bus[c][i] + wet * m_resOut[c][i];
     }
     m_resMix = want;
@@ -4292,7 +4305,7 @@ void Engine::renderBlock()
         m_spreadShare[0] = m_spreadShare[1] = 0.0f;
         m_spreadAmp[0] = 1.0f;
         m_spreadAmp[1] = m_spreadAmp[2] = 0.0f;
-        m_spreadPhase[0] = m_spreadPhase[1] = m_spreadHz[0] = m_spreadHz[1] = m_spreadTime = 0.0;
+        m_spreadPhase[0] = m_spreadPhase[1] = m_spreadHz[0] = m_spreadHz[1] = m_spreadTime = 0.0; m_spreadPeak = 0.0f;
         for ( auto &f : m_groundLp ) f.reset();
         for ( auto &f : m_groundHarm ) f.reset();
         for ( auto &f : m_groundNotch ) f.reset();
@@ -4301,7 +4314,7 @@ void Engine::renderBlock()
         std::fill( std::begin( m_dc ), std::end( m_dc ), 0.0f );
         for ( auto &voice : m_res )
             for ( auto &r : voice ) r = Resonator{};
-        m_resIn = m_resPow = m_resMix = 0.0f;
+        m_resIn = m_resPow = m_resMix = m_resGain = 0.0f;
         m_dropUntil = 0.0;
         BrainParams off = m_bp;
         off.m_on = false;

@@ -872,6 +872,17 @@ The Cast page: a big page beside the map -- the Cast knobs (they left the Harmon
 what: home and its three guests by name, this piece's sounds A and B, the piece's progress with its form as it
 unfolds, and the conductors' notes that sound, each in the row of the sound it plays (`Engine::castPicture`).
 
+### 5.9 No steps at a block's edge (27.11.2026, late evening; the user: "auch in Noctuary und Zodiacal")
+
+A third of the large jumps in Zodiacal's output fell on one position of the 128-sample GPU block, and as many every
+100 ms. Found by switching stages off one at a time (two minutes of Choir Psalm each): the Spread sines' amplitude set
+once a block (5.7's code; now ramped across it), the resonators' make-up gain set once a block (ramped; and a
+resonance still ringing when its voice takes a new note fades out over a block before it is tuned afresh, it was
+emptied at once), and the tonal balance's equaliser jumping to its new trims every 100 ms (it glides over the next 100
+ms in steps of 32 samples, as in Noctuary and Empyrean). After: no pile-up at any position; in seven minutes of a
+dense near Sequence the click finder finds 3 (7 before), single grains 3 .. 5 dB over the highs for 2 ms -- the
+material. The tamer here ramped already.
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and

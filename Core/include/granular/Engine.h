@@ -759,6 +759,7 @@ private:
     float  m_spreadShare[2] = {};                     ///< the fifth's and the octave's share of the ground's power
     float  m_spreadAmp[3] = { 1.0f, 0.0f, 0.0f };     ///< amplitudes of root, fifth, octave at the last block's end
     double m_spreadPhase[2] = {};                     ///< the fifth's and the octave's phase, 0 .. 1
+    float  m_spreadPeak = 0.0f;                       ///< the sines' amplitude at the last block's end (ramped)
     double m_spreadHz[2] = {};                        ///< their frequencies, glided (0: not yet)
     double m_spreadTime = 0.0;                        ///< seconds the spread has run, for its slow wanders
     FloorMatch           m_floorMatch;          ///< sets the floor's two levels by what the rest holds
@@ -977,6 +978,7 @@ private:
     float              m_resIn = 0.0f;         ///< the dry power, smoothed
     float              m_resPow = 0.0f;        ///< the resonated power, smoothed
     float              m_resMix = 0.0f;        ///< the mix in force, glided
+    float              m_resGain = 0.0f;       ///< the resonated sum's make-up at the last block's end (ramped)
 
     // effects
     Reverb             m_hall;                 ///< the hall the far grains go into
