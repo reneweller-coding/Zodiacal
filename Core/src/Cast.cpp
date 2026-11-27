@@ -92,14 +92,17 @@ int journeyCastPool( const std::vector<std::string> &steps, int step, int *out )
 std::vector<CastGuest> castGuests( int home, const int *presets, int n )
 {
     std::vector<CastGuest> out;
-    ParamValues            h;
-    const bool             haveHome = home >= 0 && presetValues( home, h );
+    static_cast<void>( home );   // its level is the guests' reference, and they play at it (below)
     for ( int k = 0; k < n && static_cast<int>( out.size() ) < MaxGuests; ++k )
     {
         CastGuest g;
         if ( !presetValues( presets[k], g.m_values ) ) continue;
         g.m_name = factoryPreset( presets[k] ).m_name;
-        g.m_levelDb = haveHome ? g.m_values[ParamIdE::MASTER] - h[ParamIdE::MASTER] : 0.0f;
+        // The bank's Master levels a whole preset -- its hall, its echoes, its floor -- not its grains, which the corpus
+        // already brings to one level per unit. Measured 27.11.2026 (Cloud Bowl, each guest alone inside the home,
+        // 60 s after 20): with the Masters' difference the guests stood 2.1 .. 3.3 LU over home, without it 2.1 .. -0.2
+        // LU. So a guest's notes play at home's level; Guest Level moves them all.
+        g.m_levelDb = 0.0f;
         out.push_back( std::move( g ) );
     }
     return out;

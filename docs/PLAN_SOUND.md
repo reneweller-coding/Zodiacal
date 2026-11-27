@@ -807,7 +807,7 @@ of the conductors' notes (Core/include/granular/Cast.h). A guest brings its clip
 most 24 clips, loaded behind home's palette and near colour, chosen only by its own notes' grains (GrainRequest's unit
 range; a guest's notes find their clips by the guest's hash in either generation of a corpus fade) -- and its grain
 shape (density, length, window, the selection and fit knobs, brightness, noise, detune, octaves, swarm, width, burst,
-pulse, calm: isGuestParam), at the two presets' Master apart plus Guest Level; home keeps the envelope's times, both
+pulse, calm: isGuestParam), at home's level plus Guest Level (see the level check below); home keeps the envelope's times, both
 conductors and the frame, the planes, the space, every effect, the master, the floor and the modulation. Nothing on the
 card is engine-wide per preset but the corpus, so every preset can be a guest. Every note keeps its sound until it has
 rung out; a guest's place is given to another preset only while no voice plays it. Per piece (the first conductor's
@@ -832,6 +832,11 @@ the sound: the music audit's golden recorded again (with the family conductor's 
 M10 (journeys keep their key): of the 86 journeys' 1,104 steps (the cycle's last to first counted), 256 moved the
 key a semitone or a tritone -- in 79 of the 86 journeys. As Noctuary's journeyKey: a step after the first keeps the key
 when its own lies a semitone away, takes the fifth when a tritone; otherwise its own (Journey.h, the plugin's glide).
+
+The level check (27.11.2026, Cloud Bowl, every conductor's note forced on one guest, 20 s warm-up, 60 s, ceiling
+off, Form/Vary/Answer 0): home alone -24.0 LUFS integrated; the three guests with the two presets' Master apart
+(+1.2, +1.3, +3.3 dB) -20.7, -21.9, -20.9 -- 2.1 .. 3.3 LU over home. The bank's Master levels a whole preset, not its
+grains (the corpus levels them per unit), so a guest's notes now play at home's level (castGuests: 0 dB).
 
 ## 6. Not to do
 

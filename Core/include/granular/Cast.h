@@ -37,7 +37,7 @@ struct CastGuest
 {
     std::string m_name;            ///< its name (for the note log)
     ParamValues m_values;          ///< its values as the bank has them (unmodulated)
-    float       m_levelDb = 0.0f;  ///< its notes' level against home's: the two presets' Master apart (the bank's level)
+    float       m_levelDb = 0.0f;  ///< its notes' level against home's, dB (castGuests: 0 -- the grains are levelled)
 };
 
 /**
@@ -67,8 +67,8 @@ int mapCastPool( int preset, int *out );
 int journeyCastPool( const std::vector<std::string> &steps, int step, int *out );
 
 /**
- * @brief Guests from factory presets: their values, and their level against home's by the bank's Master.
- * @param[in] home     home's factory preset (its Master is the reference), -1 none (the guests' own levels then)
+ * @brief Guests from factory presets: their values, at home's level (the grains are levelled per unit; m_levelDb 0).
+ * @param[in] home     home's factory preset, -1 none (kept for the callers; the level does not depend on it)
  * @param[in] presets  the guests' factory presets
  * @param[in] n        how many
  * @return the guests
