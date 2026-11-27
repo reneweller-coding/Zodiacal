@@ -356,6 +356,11 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::NEAR_GLIDE, "near_glide", "Glide", "Near Events", 0.f, 8.f, 0.f, 0.5f, "s" ),
     F( P::NEAR_MUTATION, "near_mutation", "Mutation", "Near Events", 0.f, 1.f, 0.12f, 1.f, "" ),
     F( P::NEAR_SCATTER, "near_scatter", "Scatter", "Near Events", 0.f, 1.f, 0.3f, 1.f, "" ),
+    // the cast (27.11.2026, PLAN_MOTION M1-M3)
+    T( P::CAST_ON, "cast_on", "Cast", "Cast", 1.f ),
+    T( P::CAST_PIECES, "cast_pieces", "Per Piece", "Cast", 1.f ),
+    F( P::CAST_SPLIT, "cast_split", "Registers", "Cast", 0.f, 1.f, 0.35f, 1.f, "" ),
+    F( P::CAST_LEVEL, "cast_level", "Guest Level", "Cast", -12.f, 6.f, 0.f, 1.f, "dB" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

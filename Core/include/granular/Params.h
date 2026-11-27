@@ -275,6 +275,12 @@ enum class ParamIdE : int
     NEAR_MUTATION,   ///< 0 .. 1: a Sequence's chance per cycle that one step changes
     NEAR_SCATTER,    ///< 0 .. 1: a Sequence's ghosts between the steps and accents sent far
 
+    // The cast (27.11.2026, PLAN_MOTION M1-M3): guest presets lend their sound to some of the conductors' notes
+    CAST_ON,       ///< the cast: guests play some of the conductors' notes (no guests: nothing changes)
+    CAST_PIECES,   ///< a new cast with every piece the frame plays (off: home and the first guest throughout)
+    CAST_SPLIT,    ///< 0 .. 1: the share of notes cast by register (A under the middle, B over it), the rest by conductor
+    CAST_LEVEL,    ///< dB: the guests' notes against home's, on top of the bank's levels
+
     COUNT   ///< the number of parameters
 };
 

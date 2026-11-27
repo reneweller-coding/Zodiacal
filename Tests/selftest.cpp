@@ -5,6 +5,7 @@
  * @author Rene Weller
  */
 #include "granular/Blur.h"
+#include "granular/Cast.h"
 #include "granular/Catalog.h"
 #include "granular/Corpus.h"
 #include "granular/Engine.h"
@@ -1811,6 +1812,141 @@ void testNeverAgain()
 }
 
 /**
+ * @brief The cast (27.11.2026, PLAN_MOTION M1-M3).
+ *
+ * Without the card: CastDirector -- a new piece changes at least one of its two sounds, B is always a guest, A is home
+ * about one piece in two, and a note takes A or B by its conductor. With the card and the library: an engine with no
+ * pool and one whose pool waits behind Cast off render the same samples; a guest forced plays notes whose grains choose
+ * only its own clips while home's choose only the palette's; and a guest's place is not given to a new guest while a
+ * voice plays it, but is once the voice has rung out.
+ */
+void testCast()
+{
+    {
+        CastDirector c;
+        c.reset( 7 );
+        const unsigned ready = 0xEu;   // all three places
+        c.step( 0, true, ready );
+        bool opening = c.a() == 0 && c.b() == 1;
+        int  pieces = 0, changed = 0, homeA = 0, bGuest = 0;
+        for ( int piece = 1; piece <= 400; ++piece )
+        {
+            const int a = c.a(), b = c.b();
+            c.step( piece, true, ready );
+            ++pieces;
+            changed += c.a() != a || c.b() != b ? 1 : 0;
+            homeA += c.a() == 0 ? 1 : 0;
+            bGuest += c.b() > 0 && c.b() != c.a() ? 1 : 0;
+        }
+        int byConductor = 0;
+        for ( int k = 0; k < 100; ++k )
+            byConductor += c.choose( true, true, 60, 60.0f, 0.0f, ready ) == c.b() &&
+                                   c.choose( false, true, 60, 60.0f, 0.0f, ready ) == c.a()
+                               ? 1
+                               : 0;
+        std::printf( "  [probe] cast: %d pieces, %d changed, A home in %d, B a guest in %d\n", pieces, changed, homeA,
+                     bGuest );
+        check( opening && changed == pieces && bGuest == pieces && homeA > 120 && homeA < 280 && byConductor == 100,
+               "cast: every piece changes a sound, B a guest, home comes back, notes by conductor" );
+        c.reset( 7 );
+        c.step( 0, true, 0u );
+        check( c.choose( false, true, 60, 60.0f, 0.5f, 0u ) == 0 && c.b() == 0, "cast: no guests, home" );
+    }
+    if ( findLibrary().empty() )
+    {
+        std::printf( "skip  the library is not installed\n" );
+        return;
+    }
+    auto guest = []( const char *name, float palette, float seed )
+    {
+        CastGuest g;
+        g.m_name = name;
+        g.m_values[ParamIdE::PALETTE] = palette;
+        g.m_values[ParamIdE::PALETTE_CLIPS] = 4.0f;
+        g.m_values[ParamIdE::PALETTE_SEED] = seed;
+        g.m_values[ParamIdE::LENGTH] = 0.3f;
+        return g;
+    };
+    auto make = [&]( std::unique_ptr<Engine> &e, const std::vector<CastGuest> &pool, float castOn )
+    {
+        e = std::make_unique<Engine>();
+        EngineConfig cfg;
+        cfg.m_realtimeGpuClass = false;
+        cfg.m_corpusBytes = 128u << 20;
+        e->setParam( ParamIdE::PALETTE, 0.0f );
+        e->setParam( ParamIdE::PALETTE_CLIPS, 6.0f );
+        e->setParam( ParamIdE::ATTACK, 0.5f );
+        e->setParam( ParamIdE::RELEASE, 0.5f );
+        e->setParam( ParamIdE::BRAIN2_ON, 1.0f );
+        e->setParam( ParamIdE::CAST_ON, castOn );
+        if ( !pool.empty() ) e->setCastPool( pool );
+        if ( !e->prepare( cfg, nullptr ) ) return false;
+        e->setRealtime( false );
+        if ( !e->waitCorpus( 120.0 ) ) return false;
+        e->requestFill();
+        return true;
+    };
+    std::unique_ptr<Engine> plain, off, cast;
+    std::vector<float>      L1, R1, L2, R2;
+    if ( !make( plain, {}, 1.0f ) || !make( off, { guest( "Guest A", 5.0f, 3.0f ) }, 0.0f ) )
+    {
+        check( false, "cast: engines open for the library" );
+        return;
+    }
+    run( *plain, 6.0, L1, R1 );
+    run( *off, 6.0, L2, R2 );
+    check( L1 == L2 && R1 == R2, "cast: no guests and Cast off render the same samples" );
+    const int homeUnits = plain->corpusStatus().m_units;
+    plain.reset();
+    off.reset();
+
+    if ( !make( cast, { guest( "Guest A", 5.0f, 3.0f ) }, 1.0f ) )
+    {
+        check( false, "cast: an engine with a guest opens" );
+        return;
+    }
+    cast->forceCast( 1 );
+    std::vector<GrainDot> dots;
+    double                since = 0.0;
+    int                   guestVoices = 0;
+    for ( int k = 0; k < 12; ++k )
+    {
+        run( *cast, 0.5, L1, R1 );
+        since = cast->grainDots( dots, since );
+        guestVoices = std::max( guestVoices, cast->stats().m_guests );
+    }
+    int guestGrains = 0, guestWrong = 0, homeWrong = 0;
+    for ( const GrainDot &d : dots )
+    {
+        if ( d.m_unit < 0 || d.m_voice < 0 || d.m_voice >= MaxVoices ) continue;
+        if ( d.m_sound == 1 )
+        {
+            ++guestGrains;
+            guestWrong += d.m_unit < homeUnits ? 1 : 0;
+        }
+        else
+            homeWrong += d.m_unit >= homeUnits ? 1 : 0;
+    }
+    std::printf( "  [probe] cast: %d guest voices, %d guest grains (%d outside its clips), %d home grains outside "
+                 "the palette; %d units with the guest, %d without\n",
+                 guestVoices, guestGrains, guestWrong, homeWrong, cast->corpusStatus().m_units, homeUnits );
+    check( guestVoices > 0 && guestGrains > 0 && guestWrong == 0 && homeWrong == 0 && cast->castName( 1 ) == "Guest A",
+           "cast: a forced guest plays, its grains on its own clips, home's on the palette's" );
+
+    // a new guest for place 1 waits while a voice plays it
+    cast->setCastPool( { guest( "Guest B", 7.0f, 5.0f ) } );
+    run( *cast, 1.0, L1, R1 );
+    const bool waited = cast->stats().m_guests > 0 && cast->castName( 1 ) == "Guest A";
+    cast->setParam( ParamIdE::AUTO, 0.0f );   // the conductors let go; the voices ring out
+    cast->setParam( ParamIdE::BRAIN2_ON, 0.0f );
+    cast->forceCast( -1 );
+    for ( int k = 0; k < 40 && cast->stats().m_guests > 0; ++k ) run( *cast, 0.5, L1, R1 );
+    run( *cast, 0.5, L1, R1 );
+    check( waited && cast->castName( 1 ) == "Guest B",
+           "cast: a guest's place is given to a new guest only once no voice plays it" );
+}
+
+/**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
  * @param[in] argv  the program and that part: only the tests whose name holds it run
@@ -1832,7 +1968,7 @@ int main( int argc, char **argv )
         { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors },
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
         { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam },
-        { "HeardBeforeMaster", testHeardBeforeMaster }
+        { "HeardBeforeMaster", testHeardBeforeMaster }, { "Cast", testCast }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

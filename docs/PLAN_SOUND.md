@@ -799,6 +799,27 @@ journeys written from it. The Master made a volume (the instrument hears its lou
 those three, and not to be met by one performance: with other dice a preset's loudest 3 s swing by several dB (Lattice
 Ledger -16.1 .. -20.5, Wide Burst Plasma -15.0 .. -26.9). Levelling by several performances is left to the user.
 
+### 5.6 Motion -- the cast (27.11.2026, Noctuary's docs/PLAN_MOTION.md)
+
+Rene, 27.11.2026: the note choice good, but **"sehr, sehr statisch"** -- why not more than one preset at a time, at
+least one for each conductor? Phase A (M1, M8, M2, M3): **the cast**. Up to three guest presets lend their sound to some
+of the conductors' notes (Core/include/granular/Cast.h). A guest brings its clips -- its own draw of its palette, at
+most 24 clips, loaded behind home's palette and near colour, chosen only by its own notes' grains (GrainRequest's unit
+range; a guest's notes find their clips by the guest's hash in either generation of a corpus fade) -- and its grain
+shape (density, length, window, the selection and fit knobs, brightness, noise, detune, octaves, swarm, width, burst,
+pulse, calm: isGuestParam), at the two presets' Master apart plus Guest Level; home keeps the envelope's times, both
+conductors and the frame, the planes, the space, every effect, the master, the floor and the modulation. Nothing on the
+card is engine-wide per preset but the corpus, so every preset can be a guest. Every note keeps its sound until it has
+rung out; a guest's place is given to another preset only while no voice plays it. Per piece (the first conductor's
+pieceCount) two sounds A and B: the opening home and the first guest; every new piece B another guest, A stays one time
+in two or changes sides. A conductor's note takes A or B by its conductor (a coin with one conductor), one time in
+Registers (cast_split, 0.35) by register (A under the middle of the conductors' range, B over it, a coin within two
+semitones); keys, near events, figures, the ground and the bed stay home's. The pool: a journey's other steps, the
+nearest first; else the preset's 3rd, 8th and 16th neighbour on the map; a user preset none (plugin); the render tool's
+--cast auto|off|"Name;Name;Name" (off by default there), --cast-only for the level check, and --trace shows each voice's
+sound. Knobs at the end of the list, group Cast: cast_on, cast_pieces, cast_split, cast_level. With no guests, or Cast
+off, the instrument renders the same samples (its dice are its own; the selftest checks it).
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and

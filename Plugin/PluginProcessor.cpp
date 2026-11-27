@@ -7,6 +7,7 @@
 
 #include "Frame.h"
 #include "PluginEditor.h"
+#include "granular/Cast.h"
 #include "granular/Presets.h"
 
 using granular::ParamDesc;
@@ -229,6 +230,7 @@ void ZodiacalProcessor::setCurrentProgram( int index )
         if ( p != nullptr ) p->setValueNotifyingHost( p->convertTo0to1( v.m_v[i] ) );
     }
     setModText( granular::factoryPreset( index ).m_mod );
+    updateCast( index, false );
     m_engine.requestFill();
 }
 
@@ -259,7 +261,7 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
             m_program = std::clamp( static_cast<int>( tree.getProperty( "program", 0 ) ), 0, getNumPrograms() - 1 );
             m_state.replaceState( tree );
             // a state saved before Depth (Phase 7.3), the chord mask (7.2) or the second conductor and Root Every (7.5)
-            // (and the near events, 26.11.2026) keeps the sound it was saved with: JUCE would leave a key the state lacks at its present value, not at the
+            // (and the near events, 26.11.2026; the cast, 27.11.2026) keeps the sound it was saved with: JUCE would leave a key the state lacks at its present value, not at the
             // parameter's neutral (0 for the first two, the default -- off, the old 240 s -- for the rest)
             for ( const ParamIdE id :
                   { ParamIdE::PLANE_DEPTH,     ParamIdE::CHORD_MASK,      ParamIdE::BRAIN_ROOT_EVERY,
@@ -271,7 +273,8 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
                     ParamIdE::NEAR_KIND,       ParamIdE::NEAR_COLOUR,     ParamIdE::NEAR_RATE,
                     ParamIdE::NEAR_LENGTH,     ParamIdE::NEAR_STEPS,      ParamIdE::NEAR_STEP,
                     ParamIdE::NEAR_APPROACH,   ParamIdE::NEAR_GLIDE,      ParamIdE::NEAR_MUTATION,
-                    ParamIdE::NEAR_SCATTER } )
+                    ParamIdE::NEAR_SCATTER,    ParamIdE::CAST_ON,         ParamIdE::CAST_PIECES,
+                    ParamIdE::CAST_SPLIT,      ParamIdE::CAST_LEVEL } )
             {
                 const auto        &d = granular::paramDesc( id );
                 const juce::String key = d.m_key;
@@ -287,6 +290,20 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
                 if ( auto *rp = dynamic_cast<juce::RangedAudioParameter *>( p ) )
                     rp->setValueNotifyingHost( rp->convertTo0to1( rp->convertFrom0to1( rp->getValue() ) ) );
             setModText( tree.getProperty( "mod", juce::String() ).toString() );
+            {   // the cast (27.11.2026): the program's pool when the state is that factory preset, else none
+                granular::ParamValues bank;
+                bool                  same = granular::presetValues( m_program, bank );
+                for ( int i = 0; i < granular::NumParams && same; ++i )
+                {
+                    const auto id = static_cast<ParamIdE>( i );
+                    if ( id >= ParamIdE::CAST_ON ) continue;   // the cast's own knobs are not the preset
+                    const auto &d = granular::paramDesc( id );
+                    if ( auto *p = m_state.getParameter( d.m_key ) )
+                        same = std::fabs( p->convertFrom0to1( p->getValue() ) - bank.m_v[i] ) <=
+                               1e-3f * std::max( 1.0f, std::fabs( bank.m_v[i] ) );
+                }
+                updateCast( same ? m_program : -1, false );
+            }
             const auto map =
                 juce::StringArray::fromTokens( tree.getProperty( "map", juce::String() ).toString(), " ", "" );
             if ( map.size() == 5 )
@@ -329,6 +346,21 @@ void ZodiacalProcessor::glideToPreset( int index, double seconds )
     if ( index < 0 || index >= granular::numPresets() ) return;
     m_program = index;
     applySound( m_blender.state( index ), seconds );
+    updateCast( index, true );
+}
+
+void ZodiacalProcessor::updateCast( int home, bool journey )
+{
+    int idx[granular::MaxGuests], n = 0;
+    if ( journey && m_journey.running() )
+        n = granular::journeyCastPool( m_journeySteps, m_journey.step(), idx );
+    else if ( home >= 0 )
+        n = granular::mapCastPool( home, idx );
+    int kept = 0;
+    for ( int k = 0; k < n; ++k )
+        if ( idx[k] < 0 || static_cast<size_t>( idx[k] ) >= m_never.size() || !m_never[static_cast<size_t>( idx[k] )] )
+            idx[kept++] = idx[k];
+    m_engine.setCastPool( granular::castGuests( home, idx, home >= 0 ? kept : 0 ) );
 }
 
 void ZodiacalProcessor::setMapOn( bool on )
@@ -379,6 +411,8 @@ void ZodiacalProcessor::startJourney( int index )
     if ( !j.parse( granular::builtinJourneyText( index ) ) || j.m_steps.empty() ) return;
     setMapOn( false );
     m_journeyIndex = index;
+    m_journeySteps.clear();
+    for ( const auto &st : j.m_steps ) m_journeySteps.push_back( st.m_preset );
     m_journey.start( j, static_cast<std::uint64_t>( juce::Time::currentTimeMillis() ) );
 }
 
@@ -412,6 +446,7 @@ void ZodiacalProcessor::timerCallback()
         m_blender.blend( m_map.m_x, m_map.m_y, m_map.m_radius, s, &m_around );
         applySound( s, m_map.m_glide );
         m_program = m_around.m_count > 0 ? m_around.m_index[0] : m_program;
+        if ( m_around.m_count > 0 ) updateCast( m_program, false );   // the nearest preset's pool
         m_mapMoved = false;
         m_lastBlend = now;
     }

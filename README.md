@@ -32,6 +32,9 @@ for, transposed as little as possible. Up to 262,144 grains sound at once.
 - **Family jam** (after Noctuary and Empyrean): **Jam** in the header -- lead the other instruments of the family on
   the network, or follow one: a follower keeps its root on the leader's, and with "Hear leader" (on by default) its
   conductors weigh the notes the leader sounds too. Off by default; off, nothing changes.
+- **Cast** (27.11.2026): up to three guest presets -- a journey's other steps, or the preset's neighbours on the map --
+  lend their clips and grain shape to some of the conductors' notes: the first conductor's and the low register's to
+  one sound, the second's and the high register's to another, recast with every piece the harmonic frame plays.
 - **Who plays**: in the cloud every grain wears the colour of who plays it -- the conductor, brain 2, the figures, a
   key, the ground and the bed, the drops -- with a legend and a line counting the notes sounding.
 - **Floor**: a ground voice of long, slow grains on the lowest voice's pitch class in the octave from C2, and a sine

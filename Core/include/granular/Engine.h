@@ -35,6 +35,7 @@
 
 #include "granular/Balance.h"
 #include "granular/Blur.h"
+#include "granular/Cast.h"
 #include "granular/ClusterBrain.h"
 #include "granular/Convolution.h"
 #include "granular/Corpus.h"
@@ -110,6 +111,7 @@ struct GrainDot
     int   m_clip = -1;       ///< its clip
     int   m_voice = -1;      ///< its voice, DropStream for a drop
     int   m_source = 0;      ///< who plays it (21.11.2026, plan E1): a GrainSourceE
+    int   m_sound = 0;       ///< its voice's sound (27.11.2026, the cast): 0 home, 1 .. 3 a guest's place
 };
 
 /** @brief Who plays a grain (GrainDot::m_source; 21.11.2026, plan E1, after Empyrean's "who plays"). */
@@ -178,6 +180,10 @@ struct EngineStats
     int   m_second = 0;         ///< the second conductor's
     int   m_played = 0;         ///< played by hand or by the host
     int   m_figures = 0;        ///< figure notes sounding (their own voices, not among m_voices)
+    int   m_guests = 0;         ///< of the voices, the ones a guest plays (27.11.2026, the cast)
+    int   m_castA = 0;          ///< the piece's sound A (0 home, 1 .. 3 a guest's place)
+    int   m_castB = 0;          ///< and B
+    int   m_castChanges = 0;    ///< casts made for new pieces since prepare
 };
 
 /** @brief The instrument (see the file comment). */
@@ -321,11 +327,31 @@ public:
     EngineStats stats() const;
     /**
      * @brief The notes sounding (for the panel's keys).
-     * @param[out] notes  receives up to MaxVoices notes
-     * @param[out] gains  receives their envelopes
+     * @param[out] notes   receives up to MaxVoices notes
+     * @param[out] gains   receives their envelopes
+     * @param[out] sounds  receives their sounds, 0 home, 1 .. 3 a guest's place (may be null; the cast, 27.11.2026)
      * @return how many
      */
-    int sounding( int *notes, float *gains ) const;
+    int sounding( int *notes, float *gains, int *sounds = nullptr ) const;
+    /**
+     * @brief The cast's pool (27.11.2026, PLAN_MOTION M1/M8): up to MaxGuests guests, from the next block on. A guest's
+     *        place is given to another preset only while no voice plays it (the request waits otherwise); its clips
+     *        load behind home's. An empty pool: no guests, and the instrument plays as before. Any thread but the
+     *        audio thread (it copies).
+     * @param[in] guests  the guests (more than MaxGuests: the first ones)
+     */
+    void setCastPool( const std::vector<CastGuest> &guests );
+    /**
+     * @brief Every conductor's note on one sound (the tests and the render tool's level check), -1 the cast's own way.
+     * @param[in] sound  0 home, 1 .. 3 a guest's place, -1 none forced
+     */
+    void forceCast( int sound ) { m_castForce.store( sound, std::memory_order_relaxed ); }
+    /**
+     * @brief A guest place's preset as it plays now (the note log).
+     * @param[in] sound  1 .. 3
+     * @return its name, empty when the place is empty
+     */
+    std::string castName( int sound ) const;
     /** @return the conductor's root (MIDI) */
     int conductorRoot() const { return m_rootView.load( std::memory_order_relaxed ); }
     /** @return the figures' notes played since prepare (Phase 7.5) */
@@ -466,6 +492,8 @@ private:
         float         m_distRate = 0.0f;    ///< ... and how fast, a second
         float         m_relMul = 1.0f;      ///< a near event's note: its gate, a share of Figure Release
         float         m_bloom = 1.0f;       ///< a near event's note: a Sequence's bloom, a factor (brighter over 1)
+        int           m_sound = 0;          ///< the cast (27.11.2026): 0 home, 1 .. 3 the guest's place it plays
+        std::uint32_t m_guest = 0;          ///< that guest's corpus (its hash; 0 home): where its grains choose
         bool   m_releasing = false;  ///< let go
         float  m_env = 0.0f;         ///< its envelope, 0 .. 1
         double m_untilNext = 0.0;    ///< samples to its next birth
@@ -529,6 +557,10 @@ private:
     void nearEmit( const NearNote &e );
     void startNearVoice( const NearNote &e );
     void unitRange( GrainRequest &q, int gen, int voice ) const;
+    int guestSlotIn( int gen, std::uint32_t guest ) const;
+    void takeCast();
+    unsigned castReady() const;
+    int castSound( int note, int source );
     void updateGround( double dt );
     void updateBed( double dt );
     void renderSub( int n );
@@ -748,6 +780,37 @@ private:
     std::atomic<int>                          m_liveView{ 0 };   ///< grains alive, for the panel
     std::atomic<float>                        m_birthRate{ 0.0f };   ///< births per second, smoothed
     std::atomic<float>                        m_gpuMs{ 0.0f };       ///< GPU ms per block, smoothed
+
+    // the cast (27.11.2026, PLAN_MOTION M1-M3)
+    /** @brief A guest's place: the preset in it and what its clips are. */
+    struct GuestPlace
+    {
+        CastGuest     m_guest;            ///< the guest
+        std::uint32_t m_hash = 0;         ///< its corpus key's hash, 0: the place is empty
+        std::string   m_key;              ///< its corpus key
+        int           m_palette = 0;      ///< its palette
+        int           m_clips = 0;        ///< its clips (GuestClips at most)
+        int           m_seed = 0;         ///< its draw
+    };
+    CastDirector                     m_cast;                         ///< who plays which note
+    std::mutex                       m_castMutex;                    ///< guards m_castPending
+    std::vector<CastGuest>           m_castPending;                  ///< a pool set, not taken yet
+    std::atomic<bool>                m_castDirty{ false };           ///< m_castPending waits
+    std::atomic<int>                 m_castForce{ -1 };              ///< forceCast()
+    std::array<GuestPlace, MaxGuests> m_placeWant;                   ///< the places as the pool asks (render thread)
+    std::array<GuestPlace, MaxGuests> m_place;                       ///< the places as they play (render thread)
+    mutable std::mutex               m_castNameMutex;                ///< guards m_castNames
+    std::array<std::string, MaxGuests> m_castNames;                  ///< the places' presets, for castName()
+    std::array<ParamValues, MaxGuests> m_castCur;                    ///< per place: this block's values with its grain
+    std::array<float, MaxGuests>     m_castGain{};                   ///< per place: its notes' gain
+    std::array<std::atomic<std::uint32_t>, 2 * MaxGuests> m_genGuest{};   ///< per generation and place: its guest's hash
+    std::array<std::atomic<int>, 2 * MaxGuests> m_genGuestLo{};      ///< ... its first unit
+    std::array<std::atomic<int>, 2 * MaxGuests> m_genGuestHi{};      ///< ... one past its last
+    std::atomic<int>                 m_homeHi[2] = { 0, 0 };         ///< per generation: one past home's last unit
+                                                                     ///< where guests follow (0: no guests)
+    std::array<GuestPlace, MaxGuests> m_wantGuests;                  ///< the places the corpus asked for has (loader)
+    std::atomic<int>                 m_castChanges{ 0 };             ///< casts made for new pieces, for stats()
+    std::atomic<int>                 m_castView{ 0 };                ///< sound A x 16 + sound B, for stats()
 
     // the corpus
     std::thread                    m_loader;                   ///< the loader thread

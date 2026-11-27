@@ -63,6 +63,7 @@ add_library(GranularCore STATIC
     Core/src/PresetMap.cpp
     Core/src/Route.cpp
     Core/src/Journeys.cpp
+    Core/src/Cast.cpp
     Core/src/Engine.cpp)
 target_include_directories(GranularCore PUBLIC Core/include PRIVATE ThirdParty/dr_libs)
 target_compile_definitions(GranularCore PRIVATE $<$<COMPILE_LANGUAGE:CXX>:_WIN32_WINNT=0x0A00 UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS>)

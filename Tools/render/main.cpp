@@ -15,9 +15,13 @@
  *     zodi_render --preset 0 --trace         the voices sounding, the level and the floor's levels every 3 s
  *     zodi_render --preset 0 --trace-every 0.5   the same every half second
  *     zodi_render --preset 0 --arrive 0      the conductors' arrival repairs (Engine::setArriveMask; 0 none, 15 all four)
+ *     zodi_render --preset 0 --cast auto     the cast (27.11.2026): guests by the preset map's rule (its 3rd, 8th and
+ *         16th nearest); --cast "Name;Name;Name" by hand; --cast off (the default) none; --cast-only 2 every
+ *         conductor's note on guest 2 (0 home), for the level check; --trace then shows each voice's sound
  *     zodi_render --list | --library
  * @author Rene Weller
  */
+#include "granular/Cast.h"
 #include "granular/Catalog.h"
 #include "granular/Engine.h"
 #include "granular/Loudness.h"
@@ -244,7 +248,35 @@ struct Options
     bool                                             m_trace = false;     ///< --trace: voices and level every 3 s
     double                                           m_traceEvery = 3.0;   ///< --trace-every s: its step
     int                                              m_arrive = -1;   ///< --arrive: the arrival repairs, -1 the default
+    std::string                                      m_cast = "off";   ///< --cast: auto, off or names by ";"
+    int                                              m_castOnly = -1;  ///< --cast-only: every conductor's note on it
+    int                                              m_home = -1;      ///< the preset's index (for --cast auto)
 };
+
+/**
+ * @brief The guests --cast names.
+ * @param[in] o  the options
+ * @return the guests (none for off)
+ */
+std::vector<CastGuest> castFor( const Options &o )
+{
+    int idx[MaxGuests], n = 0;
+    if ( o.m_cast == "auto" )
+        n = mapCastPool( o.m_home, idx );
+    else if ( o.m_cast != "off" && !o.m_cast.empty() )
+    {
+        std::stringstream ss( o.m_cast );
+        for ( std::string name; std::getline( ss, name, ';' ) && n < MaxGuests; )
+        {
+            const int i = findPreset( name );
+            if ( i >= 0 )
+                idx[n++] = i;
+            else
+                std::fprintf( stderr, "no preset \"%s\" for the cast\n", name.c_str() );
+        }
+    }
+    return castGuests( o.m_home, idx, n );
+}
 
 /**
  * @brief Renders one setting.
@@ -269,6 +301,14 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
     engine->setParams( values );
     engine->setModText( mod );
     if ( o.m_arrive >= 0 ) engine->setArriveMask( o.m_arrive );
+    const std::vector<CastGuest> guests = castFor( o );
+    if ( !guests.empty() )
+    {
+        engine->setCastPool( guests );
+        for ( size_t k = 0; k < guests.size(); ++k )
+            std::printf( "guest %zu: %s (%+.1f dB)\n", k + 1, guests[k].m_name.c_str(), guests[k].m_levelDb );
+    }
+    engine->forceCast( o.m_castOnly );
     if ( !o.m_notes.empty() ) engine->setParam( ParamIdE::AUTO, 0.0f );
     if ( !engine->prepare( cfg, &error ) )
     {
@@ -303,14 +343,23 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
             traceN += static_cast<size_t>( n );
             if ( traceN >= static_cast<size_t>( o.m_traceEvery * cfg.m_sampleRate ) )
             {
-                int       notes[64];
+                int       notes[64], sounds[64];
                 float     gains[64];
-                const int k = engine->sounding( notes, gains );
+                const int k = engine->sounding( notes, gains, sounds );
                 std::printf( "%6.1f s %6.1f dB  floor %+5.1f %+5.1f dB  ground %+5.1f %+5.1f dB  %d voices:",
                              static_cast<double>( done + n ) / cfg.m_sampleRate,
                              10.0 * std::log10( traceSum / traceN + 1e-20 ), engine->floorDb( 0 ), engine->floorDb( 1 ),
                              engine->groundGainDb( false ), engine->groundGainDb( true ), k );
-                for ( int v = 0; v < k && v < 64; ++v ) std::printf( " %d:%.2f", notes[v], gains[v] );
+                for ( int v = 0; v < k && v < 64; ++v )
+                    if ( sounds[v] > 0 )
+                        std::printf( " %d:%.2f/g%d", notes[v], gains[v], sounds[v] );   // a guest's note
+                    else
+                        std::printf( " %d:%.2f", notes[v], gains[v] );
+                if ( !guests.empty() )
+                {
+                    const EngineStats now = engine->stats();
+                    std::printf( "  cast A %d B %d", now.m_castA, now.m_castB );
+                }
                 std::putchar( '\n' );
                 traceSum = 0.0;
                 traceN = 0;
@@ -318,6 +367,8 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
         }
     }
     stats = engine->stats();
+    if ( !guests.empty() )
+        std::printf( "cast: %d new casts, A %d B %d at the end\n", stats.m_castChanges, stats.m_castA, stats.m_castB );
     return true;
 }
 
@@ -388,6 +439,10 @@ int main( int argc, char **argv )
             o.m_trace = true;
             o.m_traceEvery = std::max( 0.1, std::atof( next().c_str() ) );
         }
+        else if ( a == "--cast" )
+            o.m_cast = next();
+        else if ( a == "--cast-only" )
+            o.m_castOnly = std::atoi( next().c_str() );
         else if ( a == "--no-ceiling" )
             o.m_ceiling = false;
         else if ( a == "--measure-bank" ) o.m_bank = next();
@@ -501,6 +556,12 @@ int main( int argc, char **argv )
 
     ParamValues values;
     if ( !valuesFor( o, values ) ) return 1;
+    if ( !o.m_preset.empty() )
+    {
+        char      *end = nullptr;
+        const long index = std::strtol( o.m_preset.c_str(), &end, 10 );
+        o.m_home = ( end && *end == 0 ) ? static_cast<int>( index ) : findPreset( o.m_preset );
+    }
     std::string mod = o.m_mod;
     if ( !o.m_haveMod && !o.m_preset.empty() )
     {

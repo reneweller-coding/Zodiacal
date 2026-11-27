@@ -668,6 +668,115 @@ void Engine::startVoice( int note, float vel, int source )
                 : source == 0 || nearN < ( others + 1 >= 4 ? 2 : 1 ) ? 0
                 : farN < 2                                           ? 2
                                                                      : 1;
+    // the cast (27.11.2026): a conductor's note may be a guest's; a key's stays home's
+    if ( source == 1 || source == 4 )
+    {
+        v.m_sound = castSound( note, source );
+        v.m_guest = v.m_sound > 0 ? m_place[static_cast<size_t>( v.m_sound - 1 )].m_hash : 0u;
+    }
+}
+
+/**
+ * @brief The guests' places that can play now: filled, loaded into the generation births choose from, Cast on.
+ * @return bit k set for place k (1 .. MaxGuests)
+ */
+unsigned Engine::castReady() const
+{
+    if ( m_cur[ParamIdE::CAST_ON] < 0.5f ) return 0u;
+    const int gen = m_currentGen.load( std::memory_order_relaxed );
+    if ( gen < 0 ) return 0u;
+    unsigned ready = 0u;
+    for ( int k = 0; k < MaxGuests; ++k )
+    {
+        const size_t g = static_cast<size_t>( gen * MaxGuests + k );
+        const auto  &place = m_place[static_cast<size_t>( k )];
+        if ( place.m_hash != 0u && m_genGuest[g].load( std::memory_order_relaxed ) == place.m_hash &&
+             m_genGuestHi[g].load( std::memory_order_relaxed ) > m_genGuestLo[g].load( std::memory_order_relaxed ) )
+            ready |= 1u << ( k + 1 );
+    }
+    return ready;
+}
+
+/**
+ * @brief The sound of a conductor's new note (PLAN_MOTION M3): forced, else the cast's by register or by conductor.
+ * @param[in] note    MIDI note
+ * @param[in] source  1 the first conductor, 4 the second
+ * @return 0 home, 1 .. MaxGuests a guest's place
+ */
+int Engine::castSound( int note, int source )
+{
+    const unsigned ready = castReady();
+    if ( ready == 0u ) return 0;   // no guests: no draw, the instrument as before
+    const int force = m_castForce.load( std::memory_order_relaxed );
+    if ( force >= 0 ) return force > 0 && ( ready >> force & 1u ) ? force : 0;
+    // the split: the middle of the lowest and the highest note the conductors may play
+    int lo = std::min( m_bp.m_low, m_bp.m_high ), hi = std::max( m_bp.m_low, m_bp.m_high );
+    if ( m_brain2On )
+    {
+        lo = std::min( lo, m_bp2.m_low );
+        hi = std::max( hi, m_bp2.m_high );
+    }
+    return m_cast.choose( source == 4, m_brain2On, note, 0.5f * static_cast<float>( lo + hi ),
+                          m_cur[ParamIdE::CAST_SPLIT], ready );
+}
+
+void Engine::setCastPool( const std::vector<CastGuest> &guests )
+{
+    {
+        std::lock_guard<std::mutex> lock( m_castMutex );
+        m_castPending.assign( guests.begin(), guests.begin() + std::min<size_t>( guests.size(), MaxGuests ) );
+    }
+    m_castDirty.store( true, std::memory_order_release );
+}
+
+std::string Engine::castName( int sound ) const
+{
+    if ( sound < 1 || sound > MaxGuests ) return {};
+    std::lock_guard<std::mutex> lock( m_castNameMutex );
+    return m_castNames[static_cast<size_t>( sound - 1 )];
+}
+
+/**
+ * @brief Takes a pool set (setCastPool) and gives each guest's place to its new guest while no voice plays it.
+ */
+void Engine::takeCast()
+{
+    if ( m_castDirty.load( std::memory_order_acquire ) )
+    {
+        std::unique_lock<std::mutex> lock( m_castMutex, std::try_to_lock );
+        if ( lock.owns_lock() )
+        {
+            m_castDirty.store( false, std::memory_order_relaxed );
+            for ( int k = 0; k < MaxGuests; ++k )
+            {
+                GuestPlace &w = m_placeWant[static_cast<size_t>( k )];
+                w = GuestPlace{};
+                if ( k >= static_cast<int>( m_castPending.size() ) ) continue;
+                w.m_guest = m_castPending[static_cast<size_t>( k )];
+                const ParamValues &gv = w.m_guest.m_values;
+                w.m_palette = static_cast<int>( gv[ParamIdE::PALETTE] );
+                w.m_clips = std::clamp( static_cast<int>( gv[ParamIdE::PALETTE_CLIPS] ), 1, GuestClips );
+                w.m_seed = static_cast<int>( gv[ParamIdE::PALETTE_SEED] );
+                w.m_key = corpusKey( w.m_palette, w.m_clips, w.m_seed );
+                std::uint32_t h = 2166136261u;
+                for ( const char c : w.m_key ) h = ( h ^ static_cast<unsigned char>( c ) ) * 16777619u;
+                w.m_hash = h | 1u;   // never 0: 0 is home
+            }
+        }
+    }
+    for ( int k = 0; k < MaxGuests; ++k )
+    {
+        const GuestPlace &w = m_placeWant[static_cast<size_t>( k )];
+        GuestPlace       &place = m_place[static_cast<size_t>( k )];
+        if ( w.m_hash == place.m_hash && w.m_guest.m_name == place.m_guest.m_name ) continue;
+        bool busy = false;   // a voice still plays the place (releasing ones too): the new guest waits
+        for ( const auto &v : m_voices )
+            busy = busy || ( v.m_note >= 0 && v.m_sound == k + 1 );
+        if ( busy ) continue;
+        place = w;
+        std::lock_guard<std::mutex> lock( m_castNameMutex );
+        m_castNames[static_cast<size_t>( k )] = place.m_hash != 0u ? place.m_guest.m_name : std::string();
+    }
 }
 
 /**
@@ -772,6 +881,9 @@ void Engine::seedConductors( std::uint64_t seed )
     clearFigures();
     // the near events' dice from the seed alone too (26.11.2026; Noctuary's constant)
     m_near.reset( 0x4E454152ull + static_cast<std::uint64_t>( seed ) + 1 );
+    // the cast's dice from the seed alone (27.11.2026): with no guests it never draws
+    m_cast.reset( ( static_cast<std::uint64_t>( seed ) * 0xBF58476D1CE4E5B9ull ) ^ 0xCA57ull );
+    m_castChanges.store( 0 );
     m_nearEventsView.store( 0 );
     m_nearNotes.store( 0 );
     m_nearHolds = false;
@@ -1484,13 +1596,46 @@ void Engine::startNearVoice( const NearNote &e )
 void Engine::unitRange( GrainRequest &q, int gen, int voice ) const
 {
     q.m_unitLo = q.m_unitHi = 0;
+    if ( voice >= 0 && voice < MaxVoices )
+        if ( const std::uint32_t guest = m_voices[static_cast<size_t>( voice )].m_guest; guest != 0u )
+            if ( const int k = guestSlotIn( gen, guest ); k >= 0 )
+            {   // a guest's note (27.11.2026): its own clips only
+                const size_t g = static_cast<size_t>( ( gen & 1 ) * MaxGuests + k );
+                q.m_unitLo = m_genGuestLo[g].load( std::memory_order_relaxed );
+                q.m_unitHi = m_genGuestHi[g].load( std::memory_order_relaxed );
+                return;
+            }
     const int lo = m_nearLo[gen & 1].load( std::memory_order_relaxed ),
               hi = m_nearHi[gen & 1].load( std::memory_order_relaxed );
-    if ( hi <= lo ) return;
+    const int homeHi = m_homeHi[gen & 1].load( std::memory_order_relaxed );
+    if ( hi <= lo )
+    {   // guests behind the palette: every other voice the palette's (none: every unit, as before)
+        q.m_unitHi = homeHi;
+        return;
+    }
     const bool nearEvent = voice >= FigureStream && voice < FigureStream + FigureVoices &&
                            m_figVoices[static_cast<size_t>( voice - FigureStream )].m_source == NearSource;
     q.m_unitLo = nearEvent ? lo : 0;
     q.m_unitHi = nearEvent ? hi : lo;
+}
+
+/**
+ * @brief Where a guest's clips stand in a generation.
+ * @param[in] gen    the generation
+ * @param[in] guest  the guest's hash
+ * @return its place there (0 .. MaxGuests - 1), -1 when the generation does not hold it
+ */
+int Engine::guestSlotIn( int gen, std::uint32_t guest ) const
+{
+    if ( gen < 0 || guest == 0u ) return -1;
+    for ( int k = 0; k < MaxGuests; ++k )
+    {
+        const size_t g = static_cast<size_t>( ( gen & 1 ) * MaxGuests + k );
+        if ( m_genGuest[g].load( std::memory_order_relaxed ) == guest &&
+             m_genGuestHi[g].load( std::memory_order_relaxed ) > m_genGuestLo[g].load( std::memory_order_relaxed ) )
+            return k;
+    }
+    return -1;
 }
 
 /** @brief Remakes the scale when Scale or Root changed. */
@@ -1514,15 +1659,23 @@ float Engine::centsOf( int note ) const
 /** @brief Asks the loader for the corpus the parameters name, when it differs from the one asked for. */
 void Engine::requestCorpus()
 {
+    takeCast();
     const int palette = static_cast<int>( param( ParamIdE::PALETTE ) );
     const int clips = static_cast<int>( param( ParamIdE::PALETTE_CLIPS ) );
     const int seed = static_cast<int>( param( ParamIdE::PALETTE_SEED ) );
     const int   colour = std::clamp( static_cast<int>( param( ParamIdE::NEAR_COLOUR ) ), 0, NumNearColours - 1 );
     std::string key = corpusKey( palette, clips, seed );
     if ( colour > 0 ) key += std::string( ", near " ) + NearColourNames[colour];
+    const bool castOn = param( ParamIdE::CAST_ON ) >= 0.5f;
+    for ( int k = 0; k < MaxGuests && castOn; ++k )   // the guests' places (27.11.2026): none, Cast off, as before
+        if ( m_place[static_cast<size_t>( k )].m_hash != 0u )
+            key += ", guest " + std::to_string( k + 1 ) + " " + m_place[static_cast<size_t>( k )].m_key;
     {
         std::lock_guard<std::mutex> lock( m_loadMutex );
         if ( m_external || key == m_wantKey ) return;
+        m_wantGuests = m_place;
+        if ( !castOn )
+            for ( auto &g : m_wantGuests ) g = GuestPlace{};
         m_wantKey = key;
         m_wantPalette = palette;
         m_wantClips = clips;
@@ -1658,6 +1811,7 @@ void Engine::loaderLoop()
     {
         int         palette = 0, clips = 0, seed = 0, room = -1, colour = 0;
         std::string key, library;
+        std::array<GuestPlace, MaxGuests> guests;
         {
             std::unique_lock<std::mutex> lock( m_loadMutex );
             m_loadCv.wait( lock,
@@ -1688,6 +1842,7 @@ void Engine::loaderLoop()
             clips = m_wantClips;
             seed = m_wantSeed;
             colour = m_wantColour;
+            guests = m_wantGuests;
             library = m_library;
             m_loadingKey = key;
             m_progress.m_cancel.store( false );
@@ -1709,6 +1864,38 @@ void Engine::loaderLoop()
         picked.insert( picked.end(), nearClips.begin(), nearClips.end() );
         CorpusData corpus = loadCorpus( picked, library, key, &m_progress, m_cfg.m_loaderThreads,
                                         static_cast<std::uint32_t>( seed ), ClipSeconds );
+        const size_t homeClips = corpus.m_clips.size();
+        // the guests' clips after them (27.11.2026): each guest's own draw of its palette, its own excerpts, only its
+        // notes choose from them (a clip home has too is loaded again: the guest's excerpt is its own)
+        int guestLo[MaxGuests], guestHi[MaxGuests];
+        for ( int k = 0; k < MaxGuests; ++k )
+        {
+            guestLo[k] = guestHi[k] = static_cast<int>( corpus.m_units.size() );
+            const GuestPlace &g = guests[static_cast<size_t>( k )];
+            if ( g.m_hash == 0u || m_progress.m_cancel.load() ) continue;
+            CorpusData more =
+                loadCorpus( paletteClips( g.m_palette, g.m_clips, static_cast<std::uint32_t>( g.m_seed ) ), library,
+                            g.m_key, &m_progress, m_cfg.m_loaderThreads, static_cast<std::uint32_t>( g.m_seed ),
+                            ClipSeconds );
+            const std::int64_t frames = corpus.frames();
+            const int          units = static_cast<int>( corpus.m_units.size() );
+            const int          clipsBefore = static_cast<int>( corpus.m_clips.size() );
+            corpus.m_audio.insert( corpus.m_audio.end(), more.m_audio.begin(), more.m_audio.end() );
+            for ( CorpusClip &c : more.m_clips )
+            {
+                c.m_offset += frames;
+                c.m_firstUnit += units;
+                corpus.m_clips.push_back( std::move( c ) );
+            }
+            for ( CorpusUnit u : more.m_units )
+            {
+                u.m_clip += clipsBefore;
+                corpus.m_units.push_back( u );
+            }
+            corpus.m_unitDb.insert( corpus.m_unitDb.end(), more.m_unitDb.begin(), more.m_unitDb.end() );
+            corpus.m_failed += more.m_failed;
+            guestHi[k] = static_cast<int>( corpus.m_units.size() );
+        }
         {
             std::lock_guard<std::mutex> lock( m_loadMutex );
             if ( m_loaderQuit ) return;
@@ -1728,15 +1915,25 @@ void Engine::loaderLoop()
             corpus.m_unitDb.resize( static_cast<size_t>( last.m_firstUnit ) );
             corpus.m_clips.pop_back();
         }
-        // the near colour's units: its clips at the end (the trim takes them first)
-        int nearLo = static_cast<int>( corpus.m_units.size() ), nearHi = nearLo;
-        for ( size_t k = corpus.m_clips.size(); k-- > 0; )
+        // the near colour's units: its clips at the end of home's (the trim takes the guests' first, then them)
+        const size_t homeLeft = std::min( homeClips, corpus.m_clips.size() );
+        const int    homeEnd = homeLeft < corpus.m_clips.size() ? corpus.m_clips[homeLeft].m_firstUnit
+                                                                : static_cast<int>( corpus.m_units.size() );
+        int nearLo = homeEnd, nearHi = nearLo;
+        for ( size_t k = homeLeft; k-- > 0; )
         {
             const CorpusClip &c = corpus.m_clips[k];
             if ( std::find( nearClips.begin(), nearClips.end(), c.m_catalog ) == nearClips.end() ) break;
             nearLo = c.m_firstUnit;
         }
+        const int paletteHi = nearLo;
         if ( nearLo >= nearHi ) nearLo = nearHi = 0;
+        bool anyGuest = false;
+        for ( int k = 0; k < MaxGuests; ++k )
+        {
+            guestHi[k] = std::min( guestHi[k], static_cast<int>( corpus.m_units.size() ) );
+            anyGuest = anyGuest || guestHi[k] > guestLo[k];
+        }
         if ( !m_prepared || corpus.m_units.empty() )
         {
             m_loadFailed.store( corpus.m_units.empty() );
@@ -1755,6 +1952,15 @@ void Engine::loaderLoop()
         m_loaderWaits.store( false );
         m_nearLo[target].store( nearLo );
         m_nearHi[target].store( nearHi );
+        m_homeHi[target].store( anyGuest ? paletteHi : 0 );
+        for ( int k = 0; k < MaxGuests; ++k )
+        {
+            const size_t g = static_cast<size_t>( target * MaxGuests + k );
+            const bool   has = guestHi[k] > guestLo[k];
+            m_genGuest[g].store( has ? guests[static_cast<size_t>( k )].m_hash : 0u );
+            m_genGuestLo[g].store( has ? guestLo[k] : 0 );
+            m_genGuestHi[g].store( has ? guestHi[k] : 0 );
+        }
         std::string error;
         if ( !m_gpu.isOpen() || !m_gpu.upload( corpus, target, &error ) )
         {
@@ -1817,6 +2023,8 @@ bool Engine::useCorpus( CorpusData &&corpus )
     for ( int waited = 0; m_genLive[target].load() > 0 && waited < 20000; ++waited ) Sleep( 1 );
     m_nearLo[target].store( 0 );   // a corpus made elsewhere has no near colour
     m_nearHi[target].store( 0 );
+    m_homeHi[target].store( 0 );   // and no guests
+    for ( int k = 0; k < MaxGuests; ++k ) m_genGuest[static_cast<size_t>( target * MaxGuests + k )].store( 0u );
     if ( !m_gpu.upload( corpus, target, nullptr ) ) return false;
     auto info = std::make_shared<CorpusData>();
     info->m_clips = std::move( corpus.m_clips );
@@ -1944,10 +2152,16 @@ EngineStats Engine::stats() const
     s.m_voices = voices;
     for ( const auto &v : m_figVoices )
         if ( v.m_note >= 0 && !v.m_releasing ) ++s.m_figures;
+    for ( const auto &v : m_voices )
+        if ( v.m_note >= 0 && v.m_sound > 0 ) ++s.m_guests;
+    const int ab = m_castView.load( std::memory_order_relaxed );
+    s.m_castA = ab / 16;
+    s.m_castB = ab % 16;
+    s.m_castChanges = m_castChanges.load( std::memory_order_relaxed );
     return s;
 }
 
-int Engine::sounding( int *notes, float *gains ) const
+int Engine::sounding( int *notes, float *gains, int *sounds ) const
 {
     int n = 0;
     for ( const auto &v : m_voices )
@@ -1955,6 +2169,7 @@ int Engine::sounding( int *notes, float *gains ) const
         {
             notes[n] = v.m_note;
             gains[n] = v.m_env;
+            if ( sounds != nullptr ) sounds[n] = v.m_sound;
             ++n;
         }
     return n;
@@ -2075,7 +2290,10 @@ void Engine::pushRequest( const GrainRequest &r, int gen, int voice, float pan, 
     d.m_voice = voice;
     // who plays it (plan E1): the chord's voices say so themselves; the other streams are their own layer
     if ( voice >= 0 && voice < MaxVoices )
+    {
         d.m_source = m_voices[static_cast<size_t>( voice )].m_source;
+        d.m_sound = m_voices[static_cast<size_t>( voice )].m_sound;
+    }
     else if ( voice == DropStream )
         d.m_source = GRAIN_DROP;
     else if ( voice >= FigureStream )
@@ -2103,7 +2321,10 @@ void Engine::pushRequest( const GrainRequest &r, int gen, int voice, float pan, 
  */
 void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, bool bed, int side, bool figure )
 {
-    const ParamValues &p = m_cur;
+    // a guest's note (27.11.2026): home's values with the guest's grain shape (m_castCur), at the guest's level
+    const bool         guest = v.m_sound > 0 && !ground && !bed && !figure;
+    const ParamValues &p = guest ? m_castCur[static_cast<size_t>( v.m_sound - 1 )] : m_cur;
+    const float        guestGain = guest ? m_castGain[static_cast<size_t>( v.m_sound - 1 )] : 1.0f;
     const float        fdt = static_cast<float>( dt );
     // the envelope: linear rise, exponential fall (-60 dB over Release); the ground's slower, it carries
     const float attack = ground   ? std::max( p[ParamIdE::ATTACK], 2.0f )
@@ -2177,7 +2398,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     const float level = ( ground   ? GroundLevel * ( side != 0 ? 0.70710678f : 1.0f )
                           : bed    ? BedLevel
                           : figure ? VoiceLevel * velGain * FigureLift * p[ParamIdE::FIGURE_LEVEL] * m_figMatch
-                                   : VoiceLevel * velGain * planeGain ) *
+                                   : VoiceLevel * velGain * planeGain * guestGain ) *
                         std::sqrt( v.m_env ) / std::sqrt( overlap );
     const float farAt = p[ParamIdE::DISTANCE] + planes * PlaneSpan * static_cast<float>( plane - 1 );
     const float farSpread = 0.15f + ( PlaneSpread - 0.15f ) * planes;
@@ -2369,6 +2590,15 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         else
         {
             r.m_gen = ( r.m_flags & REQ_FOLLOW ) ? v.m_anchorGen : birthGen();
+            if ( v.m_guest != 0u && guestSlotIn( r.m_gen, v.m_guest ) < 0 )
+            {   // a guest's note chooses in a generation that holds its guest (a corpus fade's other one)
+                const int other = r.m_gen == m_prevGen ? m_currentGen.load( std::memory_order_relaxed ) : m_prevGen;
+                if ( other >= 0 && guestSlotIn( other, v.m_guest ) >= 0 )
+                {
+                    r.m_gen = other;
+                    r.m_flags &= ~REQ_FOLLOW;
+                }
+            }
             pushRequest( r, r.m_gen, index, pan, r.m_centre, len, gain );
         }
         // the next birth: Poisson to an even pulse, lifted by the burst's excitation
@@ -3869,6 +4099,22 @@ void Engine::renderBlock()
     {
         if ( m_bp.m_on ) m_brain.requestFill();
         if ( m_bp2.m_on ) m_brain2.requestFill();
+    }
+    {   // the cast (27.11.2026): a new piece's sounds; the guests' values for this block (no guests: nothing drawn)
+        const unsigned ready = castReady();
+        m_cast.step( m_brain.pieceCount(), m_cur[ParamIdE::CAST_PIECES] >= 0.5f, ready );
+        for ( int k = 0; k < MaxGuests; ++k )
+        {
+            const GuestPlace &place = m_place[static_cast<size_t>( k )];
+            if ( place.m_hash == 0u ) continue;
+            ParamValues &gv = m_castCur[static_cast<size_t>( k )];
+            gv = m_cur;
+            for ( int i = 0; i < NumParams; ++i )
+                if ( isGuestParam( static_cast<ParamIdE>( i ) ) ) gv.m_v[i] = place.m_guest.m_values.m_v[i];
+            m_castGain[static_cast<size_t>( k )] = dbToGain( place.m_guest.m_levelDb + m_cur[ParamIdE::CAST_LEVEL] );
+        }
+        m_castView.store( m_cast.a() * 16 + m_cast.b(), std::memory_order_relaxed );
+        m_castChanges.store( m_cast.changes(), std::memory_order_relaxed );
     }
     auto freqOf = [this]( int note ) { return frequencyOf( note ); };
     // Phase 7.5: the two conductors hear each other (Noctuary 20fac56) -- each weighs its choices against the other's

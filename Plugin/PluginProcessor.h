@@ -234,6 +234,14 @@ private:
      * @param[in] seconds  the glide
      */
     void applySound( const granular::MorphState &s, double seconds );
+    /**
+     * @brief Hands the engine the cast's pool for a preset (27.11.2026, PLAN_MOTION M8): in a journey its other steps,
+     *        the nearest first; else the preset's 3rd, 8th and 16th neighbour on the map; none for -1. Presets marked
+     *        "never again" are left out.
+     * @param[in] home     the factory preset that plays, -1 none (a user preset)
+     * @param[in] journey  it is a journey's step
+     */
+    void updateCast( int home, bool journey );
 
     juce::AudioProcessorValueTreeState                       m_state;    ///< the host's parameters
     granular::Engine                                         m_engine;   ///< the instrument
@@ -252,6 +260,7 @@ private:
     int                     m_routeIndex = -1;                                ///< the built-in route, -1 none
     granular::JourneyPlayer m_journey;                                        ///< the journey played
     int                     m_journeyIndex = -1;                              ///< the built-in journey, -1 none
+    std::vector<std::string> m_journeySteps;   ///< its steps' presets (the cast's pool)
     std::vector<bool>       m_never;   ///< per factory preset: never again (setNeverAgain)
     double                  m_lastTick = 0.0;                                 ///< the timer's last tick (ms)
     frame::JamBus           m_jam{ App };            ///< the family jam's bus (Jam.h)
