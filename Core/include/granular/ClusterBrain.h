@@ -1108,6 +1108,13 @@ struct BrainParams
      *        speak and then answers, rather than keeping its own clock. 0 as before.
      */
     float m_answer = 0.0f;
+    /**
+     * @brief Pace (27.11.2026): how often anything begins -- the mean gap between events, the shortest gap, the holds
+     *        and the frame's dwell are all divided by it, so as many voices sound as before and they change Pace times
+     *        as often. 1 as before. The library's conductors begin a note a minute between them; the pieces' lengths
+     *        (minutes, from the albums) stay.
+     */
+    float m_pace = 1.0f;
     /** @} */
     // ---- the review against ambient harmony (25.09.2026)
     /**
@@ -2406,7 +2413,8 @@ public:
         // A gust (Cascade, R5.5) is the one thing allowed under it: while the excitation is up
         // the floor comes down with it, so events can breed events as the rule intends.
         {
-            const double least = std::min( 20.0, 0.5 * static_cast<double>( p.m_rateSeconds ) * formPace( p ) ) / ( 1.0 + m_excite );
+            const double least = std::min( 20.0, 0.5 * static_cast<double>( p.m_rateSeconds ) * formPace( p ) ) /
+                                 ( ( 1.0 + m_excite ) * paceOf( p ) );
             if ( !m_filling && m_sinceOn > 0.03 && m_sinceOn < least )
             {
                 m_timer = least - m_sinceOn;
@@ -2851,7 +2859,8 @@ private:
         }
 
         {   // Anti 2, as in Free mode: no decision inside twenty seconds of the last one.
-            const double least = std::min( 20.0, 0.5 * static_cast<double>( p.m_rateSeconds ) * formPace( p ) ) / ( 1.0 + m_excite );
+            const double least = std::min( 20.0, 0.5 * static_cast<double>( p.m_rateSeconds ) * formPace( p ) ) /
+                                 ( ( 1.0 + m_excite ) * paceOf( p ) );
             if ( !m_filling && m_sinceOn > 0.03 && m_sinceOn < least )
             {
                 m_timer = least - m_sinceOn;
@@ -3730,7 +3739,8 @@ private:
      */
     double holdFor( int note, int low, int high, const BrainParams &p, bool lowest )
     {
-        const float hmin = std::min( p.m_holdMin, p.m_holdMax ), hmax = std::max( p.m_holdMin, p.m_holdMax );
+        const float pace = static_cast<float>( paceOf( p ) );
+        const float hmin = std::min( p.m_holdMin, p.m_holdMax ) / pace, hmax = std::max( p.m_holdMin, p.m_holdMax ) / pace;
         double      hold = hmin + p.shaped( m_rng.uniform() ) * ( hmax - hmin );
         m_holdWhy = "hold";   // for M_OffWhy only
         m_holdDrawn = hold;   // for keepArrival(): the hold before Layers scaled it
@@ -4862,7 +4872,7 @@ private:
         // library's rates is a slow tide rather than a change of tempo.
         double mean = std::max( 0.5, static_cast<double>( p.m_rateSeconds ) );
         if ( p.m_rateBreath > 0.0f ) mean *= std::pow( 2.0, static_cast<double>( p.m_rateBreath * m_breathValue ) );
-        return mean * formPace( p );
+        return mean * formPace( p ) / paceOf( p );
     }
 
     /**
@@ -5388,7 +5398,7 @@ private:
         m_frame.m_chord = chord;
         m_frame.m_away = root == 0 ? 0 : m_frame.m_away + 1;
         m_frame.m_root = root;
-        const double unit = clampv( static_cast<double>( p.m_rateSeconds ) / 3.0, 4.0, 20.0 );
+        const double unit = clampv( static_cast<double>( p.m_rateSeconds ) / ( 3.0 * paceOf( p ) ), 4.0, 20.0 );
         m_frame.m_left = unit * static_cast<double>( 3 + m_frameRng.below( 3 ) ) * ( m_frame.m_mood < 0 ? 1.25 : 1.0 );
         ++m_frame.m_serial;
     }
@@ -5601,6 +5611,12 @@ private:
         const float cut = clampv( p.m_form, 0.0f, 1.0f ) * ( 1.0f - pieceArc() ) * std::max( 1.2f, 0.5f * static_cast<float>( d ) );
         return clampv( d - static_cast<int>( std::lround( cut ) ), std::min( d, 3 ), d );
     }
+    /**
+     * @brief Pace within its range.
+     * @param[in] p  the knobs: Pace
+     * @return 0.5 .. 4; 1 as before
+     */
+    static double paceOf( const BrainParams &p ) { return static_cast<double>( clampv( p.m_pace, 0.5f, 4.0f ) ); }
     /**
      * @brief Form's say over the clock (27.11.2026): the events gather where the piece stands highest -- at Form 1 the
      *        mean gap is half itself there and double at the piece's edges (Rate Breath's range), and since the number
