@@ -5,6 +5,7 @@
  */
 #include "PluginEditor.h"
 
+#include "CastView.h"
 #include "MapView.h"
 
 #include "Theme.h"
@@ -48,8 +49,7 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
             { "Tuning", F::FILTER, { P::SCALE, P::ROOT, P::CHORD_MASK } },
             { "Floor", F::ENVELOPE,
               { P::FLOOR, P::GROUND, P::GROUND_LENGTH, P::SUB, P::SUB_TONE, P::SUB_CEILING, P::FLOOR_SPREAD } },
-            { "Bed", F::ENVELOPE, { P::BED, P::BED_LENGTH } },
-            { "Cast", F::SOURCE, { P::CAST_ON, P::CAST_PIECES, P::CAST_SPLIT, P::CAST_LEVEL, P::NOTE_VARY } } } },
+            { "Bed", F::ENVELOPE, { P::BED, P::BED_LENGTH } } } },
         { "Conductor",
           { { "Holds", F::MOTION, { P::BRAIN_HOLD_MIN, P::BRAIN_HOLD_MAX, P::BRAIN_BASS_HOLD } },
             { "Chords",
@@ -315,6 +315,14 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         tab->onClick = [this, index] { showPage( index ); };
         addAndMakeVisible( tab );
         m_pages.push_back( std::make_unique<ParamPageView>( proc, page.second, &m_live ) );
+        addChildComponent( *m_pages.back() );
+        ++index;
+    }
+    {   // the cast (27.11.2026): who plays what, its knobs above -- a big page, in the picture's place
+        auto *tab = m_tabs.add( new frame::FlatTab( "Cast" ) );
+        tab->onClick = [this, index] { showPage( index ); };
+        addAndMakeVisible( tab );
+        m_pages.push_back( std::make_unique<CastPage>( proc, &m_live ) );
         addChildComponent( *m_pages.back() );
         ++index;
     }
@@ -679,5 +687,6 @@ bool ZodiacalEditor::isBigPage( int index ) const
     if ( index < 0 || index >= static_cast<int>( m_pages.size() ) ) return false;
     const juce::Component *p = m_pages[static_cast<size_t>( index )].get();
     return dynamic_cast<const MapPage *>( p ) != nullptr || dynamic_cast<const JourneyPage *>( p ) != nullptr ||
+           dynamic_cast<const CastPage *>( p ) != nullptr ||
            dynamic_cast<const MatrixView *>( p ) != nullptr;   // the matrix's 32 rows take the picture's place too
 }

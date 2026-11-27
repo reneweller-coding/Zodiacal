@@ -858,6 +858,20 @@ ground voice before FloorMatch. The fifth only where the tuning's lies within 20
 has no tone a semitone beside it; the octave only under 215 Hz and where no tone of the frame stands a semitone beside
 the ground. A tone never slides: when the ground moves it fades (three seconds), takes its new pitch and comes back.
 
+### 5.8 Motion -- the corpus's parts kept, and a Cast page (27.11.2026, evening)
+
+Every change of a place in the cast had read home's palette and every guest again from disk -- up to four whole loads
+in a row after a journey's step, as the places came free one after the other. The loader now keeps the corpus's parts
+by their keys (home's palette with its near colour, each guest; `Engine::m_parts`) and reads only what this load names
+and no earlier one read; a part's key names what is in it, so two presets with the same palette, clips and draw share
+one. Only the parts the load names are kept -- the host holds one corpus's audio at most, and none once no guest is
+asked for (Cast off: as before). `corpusClipsRead()` counts what was read; the selftest's cast part checks that a new
+guest reads its own 4 clips and not home's 6 again.
+
+The Cast page: a big page beside the map -- the Cast knobs (they left the Harmony page) over a picture of who plays
+what: home and its three guests by name, this piece's sounds A and B, the piece's progress with its form as it
+unfolds, and the conductors' notes that sound, each in the row of the sound it plays (`Engine::castPicture`).
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and

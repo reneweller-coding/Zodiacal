@@ -1937,6 +1937,7 @@ void testCast()
            "cast: a forced guest plays, its grains on its own clips, home's on the palette's" );
 
     // a new guest for place 1 waits while a voice plays it
+    const int readBefore = cast->corpusClipsRead();
     cast->setCastPool( { guest( "Guest B", 7.0f, 5.0f ) } );
     run( *cast, 1.0, L1, R1 );
     const bool waited = cast->stats().m_guests > 0 && cast->castName( 1 ) == "Guest A";
@@ -1947,6 +1948,11 @@ void testCast()
     run( *cast, 0.5, L1, R1 );
     check( waited && cast->castName( 1 ) == "Guest B",
            "cast: a guest's place is given to a new guest only once no voice plays it" );
+    // ... and only that guest is read from disk for it: home's palette is kept from the load before (27.11.2026)
+    const bool loaded = cast->waitCorpus( 120.0 );
+    const int  read = cast->corpusClipsRead() - readBefore;
+    std::printf( "  [probe] cast: %d clips read for the new guest (it has 4, home 6)\n", read );
+    check( loaded && read == 4, "cast: a new guest reads its own clips, not home's again" );
 }
 
 /**

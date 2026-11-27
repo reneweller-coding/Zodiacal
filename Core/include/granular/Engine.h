@@ -58,6 +58,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <queue>
@@ -112,6 +113,30 @@ struct GrainDot
     int   m_voice = -1;      ///< its voice, DropStream for a drop
     int   m_source = 0;      ///< who plays it (21.11.2026, plan E1): a GrainSourceE
     int   m_sound = 0;       ///< its voice's sound (27.11.2026, the cast): 0 home, 1 .. 3 a guest's place
+};
+
+/**
+ * @brief The cast as the panel's Cast page draws it (27.11.2026): this piece's two sounds, which places are seated,
+ *        and the conductors' notes that sound with the sound each plays (Engine::castPicture; the guests' names come
+ *        from Engine::castName).
+ */
+struct CastPicture
+{
+    static constexpr int MaxNotes = 16;   ///< notes it holds at most
+    bool  m_on = false;                   ///< Cast is on
+    int   m_a = 0;                        ///< this piece's sound A (the first conductor's, or the low notes): 0 home
+    int   m_b = 0;                        ///< and B (the second's, or the high notes)
+    int   m_piece = 0;                    ///< the pieces the first conductor has played
+    int   m_grade = -1;                   ///< the piece's kind: 0 still, 1 field, 2 pendulum, 3 loop; -1 no frame
+    float m_phase = 0.0f;                 ///< how far through the piece, 0 .. 1
+    float m_arc = 0.0f;                   ///< its form's height there, 0 .. 1
+    bool  m_seated[4] = { true, false, false, false };   ///< per place 1 .. 3: a guest sits there (0: home)
+    bool  m_waiting[4] = {};                             ///< per place: a new guest waits for the old one's voices
+    int   m_count = 0;                                   ///< notes below
+    int   m_note[MaxNotes] = {};                         ///< the conductors' notes that sound, MIDI
+    int   m_sound[MaxNotes] = {};                        ///< the sound each plays: 0 home, 1 .. 3 a place
+    int   m_source[MaxNotes] = {};                       ///< its conductor, 1 or 2
+    float m_gain[MaxNotes] = {};                         ///< its envelope, 0 .. 1
 };
 
 /** @brief Who plays a grain (GrainDot::m_source; 21.11.2026, plan E1, after Empyrean's "who plays"). */
@@ -356,8 +381,18 @@ public:
      * @return its name, empty when the place is empty
      */
     std::string castName( int sound ) const;
+    /**
+     * @brief The cast as the panel's Cast page draws it, as the last block left it (27.11.2026). Any thread.
+     * @return the picture
+     */
+    CastPicture castPicture() const;
     /** @return the guests the card's limit cut (all or part of their clips) since the engine was made */
     int castTrimmed() const { return m_castTrimmed.load( std::memory_order_relaxed ); }
+    /**
+     * @return the clips the loader has read from disk since the engine was made; a part of the corpus kept from a
+     *         load before (home's palette, a guest) is not read again (27.11.2026)
+     */
+    int corpusClipsRead() const { return m_partClipsRead.load( std::memory_order_relaxed ); }
     /** @return the conductor's root (MIDI) */
     int conductorRoot() const { return m_rootView.load( std::memory_order_relaxed ); }
     /** @return the figures' notes played since prepare (Phase 7.5) */
@@ -832,6 +867,14 @@ private:
     std::array<GuestPlace, MaxGuests> m_wantGuests;                  ///< the places the corpus asked for has (loader)
     std::atomic<int>                 m_castChanges{ 0 };             ///< casts made for new pieces, for stats()
     std::atomic<int>                 m_castView{ 0 };                ///< sound A x 16 + sound B, for stats()
+    std::atomic<int>                 m_picHead{ 0 };      ///< castPicture(): the grade + 1, Cast on, seats, packed
+    std::atomic<int>                 m_picPiece{ 0 };     ///< castPicture(): the piece
+    std::atomic<float>               m_picPhase{ 0.0f };  ///< castPicture(): its phase
+    std::atomic<float>               m_picArc{ 0.0f };    ///< castPicture(): its form's height
+    std::atomic<int>                 m_picCount{ 0 };     ///< castPicture(): notes
+    std::array<std::atomic<std::uint32_t>, CastPicture::MaxNotes> m_picNotes{};   ///< castPicture(): packed notes
+    /** @brief Publishes castPicture()'s values (render thread, at a block's start). */
+    void publishCastPicture();
     Rng                              m_varyRng;                      ///< Vary's dice (nobody else's; none drawn at 0)
 
     // the corpus
@@ -856,6 +899,10 @@ private:
     std::string                    m_library;                  ///< where the library is
     bool                           m_external = false;         ///< useCorpus() replaced the palette
     std::atomic<bool>              m_loadFailed{ false };      ///< the last load had nothing
+    std::map<std::string, std::shared_ptr<const CorpusData>> m_parts;   ///< parts kept from loads before, by key
+                                                                       ///< (the loader thread's alone)
+    std::string                    m_partsLibrary;             ///< the library they were read from
+    std::atomic<int>               m_partClipsRead{ 0 };       ///< corpusClipsRead()
     std::atomic<bool>              m_loaderWaits{ false };     ///< the loader waits for grains of the old corpus to end
     int                               m_wantRoom = -1;    ///< the room's impulse asked for, -1 none (under m_loadMutex)
     int                               m_readyRoom = -1;   ///< the one loaded (under m_loadMutex)

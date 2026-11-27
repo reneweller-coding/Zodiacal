@@ -754,6 +754,63 @@ void Engine::setCastPool( const std::vector<CastGuest> &guests )
     m_castDirty.store( true, std::memory_order_release );
 }
 
+void Engine::publishCastPicture()
+{
+    // Relaxed atomics: a picture may tear between two notes and it never matters.
+    int head = ( std::clamp( m_brain.pieceGrade(), -1, 14 ) + 1 ) | ( m_cur[ParamIdE::CAST_ON] >= 0.5f ? 1 << 4 : 0 );
+    for ( int k = 0; k < MaxGuests; ++k )
+    {
+        const GuestPlace &place = m_place[static_cast<size_t>( k )], &want = m_placeWant[static_cast<size_t>( k )];
+        if ( place.m_hash != 0u ) head |= 1 << ( 5 + k );
+        if ( want.m_hash != place.m_hash || want.m_guest.m_name != place.m_guest.m_name ) head |= 1 << ( 8 + k );
+    }
+    m_picHead.store( head, std::memory_order_relaxed );
+    m_picPiece.store( m_brain.pieceCount(), std::memory_order_relaxed );
+    m_picPhase.store( static_cast<float>( m_brain.piecePhase() ), std::memory_order_relaxed );
+    m_picArc.store( m_brain.pieceArc(), std::memory_order_relaxed );
+    int n = 0;
+    for ( const auto &v : m_voices )
+    {
+        if ( n >= CastPicture::MaxNotes ) break;
+        if ( v.m_note < 0 || ( v.m_source != 1 && v.m_source != 4 ) || v.m_env < 0.01f ) continue;
+        const auto gain = static_cast<std::uint32_t>( std::clamp( v.m_env, 0.0f, 1.0f ) * 255.0f );
+        m_picNotes[static_cast<size_t>( n++ )].store(
+            static_cast<std::uint32_t>( v.m_note & 127 ) | ( static_cast<std::uint32_t>( v.m_sound & 3 ) << 7 ) |
+                ( ( v.m_source == 4 ? 2u : 1u ) << 9 ) | ( gain << 11 ),
+            std::memory_order_relaxed );
+    }
+    m_picCount.store( n, std::memory_order_relaxed );
+}
+
+CastPicture Engine::castPicture() const
+{
+    CastPicture p;
+    const int   head = m_picHead.load( std::memory_order_relaxed );
+    const int   ab = m_castView.load( std::memory_order_relaxed );
+    p.m_a = ab / 16;
+    p.m_b = ab % 16;
+    p.m_grade = ( head & 15 ) - 1;
+    p.m_on = ( head >> 4 ) & 1;
+    for ( int k = 0; k < MaxGuests; ++k )
+    {
+        p.m_seated[k + 1] = ( head >> ( 5 + k ) ) & 1;
+        p.m_waiting[k + 1] = ( head >> ( 8 + k ) ) & 1;
+    }
+    p.m_piece = m_picPiece.load( std::memory_order_relaxed );
+    p.m_phase = m_picPhase.load( std::memory_order_relaxed );
+    p.m_arc = m_picArc.load( std::memory_order_relaxed );
+    p.m_count = std::clamp( m_picCount.load( std::memory_order_relaxed ), 0, CastPicture::MaxNotes );
+    for ( int i = 0; i < p.m_count; ++i )
+    {
+        const std::uint32_t v = m_picNotes[static_cast<size_t>( i )].load( std::memory_order_relaxed );
+        p.m_note[i] = static_cast<int>( v & 127u );
+        p.m_sound[i] = static_cast<int>( ( v >> 7 ) & 3u );
+        p.m_source[i] = static_cast<int>( ( v >> 9 ) & 3u );
+        p.m_gain[i] = static_cast<float>( ( v >> 11 ) & 255u ) / 255.0f;
+    }
+    return p;
+}
+
 std::string Engine::castName( int sound ) const
 {
     if ( sound < 1 || sound > MaxGuests ) return {};
@@ -1904,8 +1961,39 @@ void Engine::loaderLoop()
         for ( int c : nearColourClips( colour, NearClips, static_cast<std::uint32_t>( seed ) ) )
             if ( std::find( picked.begin(), picked.end(), c ) == picked.end() ) nearClips.push_back( c );
         picked.insert( picked.end(), nearClips.begin(), nearClips.end() );
-        CorpusData corpus = loadCorpus( picked, library, key, &m_progress, m_cfg.m_loaderThreads,
-                                        static_cast<std::uint32_t>( seed ), ClipSeconds );
+        // The parts kept from the loads before (27.11.2026, PLAN_MOTION M16). Every change of one place in the cast
+        // read home's palette and every guest again from disk -- up to four whole loads in a row after a journey's
+        // step, as the places came free one after the other. Home (its palette with its near colour) and each guest
+        // are a part with a key of their own that names what is in it, so a part this load names and an earlier one
+        // read is taken from here and only a new guest is read. Only the parts this load names are kept -- the host
+        // holds one corpus at most, as the card has it -- and none once no guest is asked for.
+        std::string homeKey = corpusKey( palette, clips, seed );
+        if ( colour > 0 ) homeKey += std::string( ", near " ) + NearColourNames[colour];
+        bool guestsAsked = false;
+        for ( const GuestPlace &g : guests ) guestsAsked = guestsAsked || g.m_hash != 0u;
+        if ( library != m_partsLibrary ) m_parts.clear();
+        m_partsLibrary = library;
+        for ( auto it = m_parts.begin(); it != m_parts.end(); )
+        {
+            bool named = it->first == homeKey;
+            for ( const GuestPlace &g : guests ) named = named || ( g.m_hash != 0u && it->first == g.m_key );
+            it = named ? std::next( it ) : m_parts.erase( it );
+        }
+        auto part = [&]( const std::string &partKey, const std::vector<int> &list,
+                         int partSeed ) -> std::shared_ptr<const CorpusData>
+        {
+            const auto it = m_parts.find( partKey );
+            if ( it != m_parts.end() ) return it->second;
+            auto made = std::make_shared<const CorpusData>( loadCorpus( list, library, partKey, &m_progress,
+                                                                        m_cfg.m_loaderThreads,
+                                                                        static_cast<std::uint32_t>( partSeed ),
+                                                                        ClipSeconds ) );
+            m_partClipsRead.fetch_add( static_cast<int>( list.size() ), std::memory_order_relaxed );
+            if ( !m_progress.m_cancel.load() ) m_parts[partKey] = made;   // a cancelled part may be short
+            return made;
+        };
+        CorpusData corpus = *part( homeKey, picked, seed );   // a copy: the guests join it and the trim cuts it
+        corpus.m_key = key;
         const size_t homeClips = corpus.m_clips.size();
         // the guests' clips after them (27.11.2026): each guest's own draw of its palette, its own excerpts, only its
         // notes choose from them (a clip home has too is loaded again: the guest's excerpt is its own)
@@ -1915,15 +2003,15 @@ void Engine::loaderLoop()
             guestLo[k] = guestHi[k] = static_cast<int>( corpus.m_units.size() );
             const GuestPlace &g = guests[static_cast<size_t>( k )];
             if ( g.m_hash == 0u || m_progress.m_cancel.load() ) continue;
-            CorpusData more =
-                loadCorpus( paletteClips( g.m_palette, g.m_clips, static_cast<std::uint32_t>( g.m_seed ) ), library,
-                            g.m_key, &m_progress, m_cfg.m_loaderThreads, static_cast<std::uint32_t>( g.m_seed ),
-                            ClipSeconds );
+            const std::shared_ptr<const CorpusData> kept =
+                part( g.m_key, paletteClips( g.m_palette, g.m_clips, static_cast<std::uint32_t>( g.m_seed ) ),
+                      g.m_seed );
+            const CorpusData  &more = *kept;
             const std::int64_t frames = corpus.frames();
             const int          units = static_cast<int>( corpus.m_units.size() );
             const int          clipsBefore = static_cast<int>( corpus.m_clips.size() );
             corpus.m_audio.insert( corpus.m_audio.end(), more.m_audio.begin(), more.m_audio.end() );
-            for ( CorpusClip &c : more.m_clips )
+            for ( CorpusClip c : more.m_clips )
             {
                 c.m_offset += frames;
                 c.m_firstUnit += units;
@@ -1938,6 +2026,7 @@ void Engine::loaderLoop()
             corpus.m_failed += more.m_failed;
             guestHi[k] = static_cast<int>( corpus.m_units.size() );
         }
+        if ( !guestsAsked ) m_parts.clear();   // nothing to keep home for: as before the cast, no audio on the host
         {
             std::lock_guard<std::mutex> lock( m_loadMutex );
             if ( m_loaderQuit ) return;
@@ -4287,6 +4376,7 @@ void Engine::renderBlock()
         }
         m_castView.store( m_cast.a() * 16 + m_cast.b(), std::memory_order_relaxed );
         m_castChanges.store( m_cast.changes(), std::memory_order_relaxed );
+        publishCastPicture();   // the Cast page's picture (27.11.2026)
     }
     auto freqOf = [this]( int note ) { return frequencyOf( note ); };
     // Phase 7.5: the two conductors hear each other (Noctuary 20fac56) -- each weighs its choices against the other's

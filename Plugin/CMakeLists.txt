@@ -19,7 +19,7 @@ juce_add_plugin(Zodiacal
 # The program's icon is Deploy/zodiacal.ico (Deploy/make_art.py draws each size), laid over JUCE's own.
 get_target_property(_zodiacal_code Zodiacal JUCE_GENERATED_SOURCES_DIRECTORY)
 configure_file("${CMAKE_SOURCE_DIR}/Deploy/zodiacal.ico" "${_zodiacal_code}/icon.ico" COPYONLY)
-target_sources(Zodiacal PRIVATE PluginProcessor.cpp PluginEditor.cpp GrainView.cpp MapView.cpp Theme.cpp Frame.cpp Jam.cpp)
+target_sources(Zodiacal PRIVATE PluginProcessor.cpp PluginEditor.cpp GrainView.cpp MapView.cpp CastView.cpp Theme.cpp Frame.cpp Jam.cpp)
 juce_add_binary_data(ZodiacalData
     HEADER_NAME ZodiacalData.h
     NAMESPACE ZodiacalData
