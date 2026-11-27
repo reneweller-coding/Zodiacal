@@ -264,7 +264,7 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
             // a state saved before Depth (Phase 7.3), the chord mask (7.2), the second conductor and Root Every (7.5),
             // the near events (26.11.2026) or the cast with Vary, Form, Answer and Pace (27.11.2026) keeps the sound it
             // was saved with: JUCE would leave a key the state lacks at its present value, not at the parameter's
-            // neutral -- 0 for Depth, the mask, Cast, Vary, Form and Answer (their defaults play what an old state did
+            // neutral -- 0 for Depth and the mask (their defaults play what an old state did
             // not), the default for the rest (off, the old 240 s, Pace 1, the cast's pieces, split and level)
             for ( const ParamIdE id :
                   { ParamIdE::PLANE_DEPTH,     ParamIdE::CHORD_MASK,      ParamIdE::BRAIN_ROOT_EVERY,
@@ -283,10 +283,10 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
             {
                 const auto        &d = granular::paramDesc( id );
                 const juce::String key = d.m_key;
-                const bool         zero = id == ParamIdE::PLANE_DEPTH || id == ParamIdE::CHORD_MASK ||
-                                  id == ParamIdE::CAST_ON || id == ParamIdE::NOTE_VARY ||
-                                  id == ParamIdE::PIECE_FORM || id == ParamIdE::BRAIN2_ANSWER ||
-                                  id == ParamIdE::FLOOR_SPREAD;
+                // (27.11.2026, for now: the cast, Vary, Form, Answer and Spread load at their DEFAULTS -- nothing of
+                // them is released, the only older states are the listener's own sessions, and he is to hear what is
+                // new. Before a release they may want to be among the zeros: an old project as it was saved.)
+                const bool zero = id == ParamIdE::PLANE_DEPTH || id == ParamIdE::CHORD_MASK;
                 if ( !tree.getChildWithProperty( "id", key ).isValid() )
                     if ( auto *p = m_state.getParameter( key ) )
                         p->setValueNotifyingHost( p->convertTo0to1( zero ? 0.0f : d.m_def ) );

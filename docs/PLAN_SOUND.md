@@ -840,7 +840,7 @@ grains (the corpus levels them per unit), so a guest's notes now play at home's 
 
 After the reviews of the same evening (Noctuary's PLAN_MOTION.md M16): the cast's knobs and Spread are the listener's
 (`keptByPresets` in Presets.h -- no preset change, journey step or map move sets them back); a state saved before
-today loads them neutral (Cast off, Vary, Form, Answer and Spread 0); a place does not take a guest another place
+today loads them at their defaults (for now: nothing of this is released; before a release, neutral); a place does not take a guest another place
 holds; `--cast-only` is clamped; a reloaded journey state keeps its pool (ROOT is not compared); the render tool
 prints "guests trimmed". Open: every change of a place reloads the whole corpus; a large home palette trims guests.
 
