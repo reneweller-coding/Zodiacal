@@ -890,6 +890,12 @@ and Empyrean had a hole of 10 to 15 dB there against Robert Rich's; Zodiacal sto
 otherwise). The cast's B changes where a piece begins, A -- when it changes sides -- 30 to 70 % through the piece
 (CastDirector::step takes the piece's phase): the two sounds never change together.
 
+### 5.11 Four voices, not two (28.11.2026; Rene: "deutlich duenner ... teils nur zwei Noten gleichzeitig")
+
+The family conductor tops up: under min(Density, 4) sounding voices the next note comes within four seconds, one at a
+time, not at the event rate. Density had been a ceiling only (what sounds settles at Hold over Event Rate, 2.8 voices in
+the median). Noctuary's docs/PLAN_MOTION.md M19.
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and
