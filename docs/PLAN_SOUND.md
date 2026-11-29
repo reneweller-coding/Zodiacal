@@ -931,6 +931,15 @@ With them the family conductor's Hold Brain had let the background go (holds of 
 The audit's golden is measured again with them (29.11.2026, afternoon), after Noctuary's M29: the top-up never
 slower than the conductor's own clock, and its notes under the Onset Guard.
 
+### 5.15 The mode's tones, and the rest of thirty seconds again (29.11.2026, night; Noctuary's PLAN_MOTION.md M30, M31)
+
+Checked against Robert Rich's arhythmic recordings (rich_measure, four check renders of 420 s): the harmony moved 3.1 ..
+8.8 times a minute (his 7.5 .. 15). Over 200 Hz the family conductor's frame now lets the mode's tones come and go
+beside the chord in force (the chord's own still first; Rene: "Ja, bitte beides umsetzen"), and a pitch let go rests
+thirty seconds again at any pace (4 x the rate had made it eight at a decision every two seconds; 52 % of the golden
+sample's onsets were restrikes). After: 7.9 .. 11.4 moves a minute, 6 .. 7 notes sounding (his 5 .. 8), rubs 0.17 ..
+0.27 (his 0.15 .. 0.25), restrikes none. Hold Brain holds at most 20 s (M30; the bank's phrases last 10 .. 18 s).
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and

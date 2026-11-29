@@ -957,7 +957,11 @@ void Engine::readBrainParams()
     // the conductors' onsets over the audit's 400 presets struck a pitch let go less than 30 s before. Nine tenths of
     // the rate and thirty seconds at the least, two minutes at the most -- but for a conductor that hurries no more than
     // four of its decisions, or a narrow register would empty. The second conductor by its own rate, below.
-    auto pitchRest = []( float rate ) { return std::min( std::max( 0.9f * rate, std::min( 30.0f, 4.0f * rate ) ), 120.0f ); };
+    // Thirty seconds again at any pace (29.11.2026, evening): at Rich's pace -- a decision every two seconds -- the rest
+    // had shrunk to eight, and Empyrean's conductors struck 54 .. 86 % of their notes on a pitch let go less than thirty
+    // seconds before, the fault Rene heard on H-Beta Bell. The frame now lets the mode's tones in over 200 Hz, so a
+    // register has the pitches to rest.
+    auto pitchRest = []( float rate ) { return std::min( std::max( 0.9f * rate, 30.0f ), 120.0f ); };
     m_bp.m_retrigger = pitchRest( m_bp.m_rateSeconds );
 
     m_brain2On = m_cur[ParamIdE::BRAIN2_ON] >= 0.5f;
