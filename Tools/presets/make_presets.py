@@ -16,6 +16,7 @@ With --levels (written by `zodi_render --measure-bank`), every preset's Master i
 seconds, as played with the conductor, sit at the target (the family's level, Empyrean's TARGET_DB).
 """
 import rich_pace   # 29.11.2026: the conductor at Rich's pace
+import near_layer  # 29.11.2026: the near events in most of the bank
 import argparse
 import hashlib
 import json
@@ -500,6 +501,8 @@ def preset(group, gi, arch, ai, mi=0):
     # sollten wir weglassen, wenn wir es nicht substantiell verbessern koennen." The rule keeps its own stream.
     for k in [k for k in v if k.startswith("figure")]:
         v.pop(k)
+    # 29.11.2026: the near events where they fit (near_layer.py: its own stream, from the name alone)
+    near_layer.near(v, name, gname + "/" + MOOD_TITLES[mi])
     # Phase 7.3, session two: the slow form -- Env 6 one swell over 90 - 240 s (Swell: 8 shape seconds a round), the
     # rows in mod_text; its octave rows, where a preset drew Env 6 for them, swell along
     v["env6_shape"] = 0

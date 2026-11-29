@@ -911,6 +911,25 @@ Layers off, the second conductor 30 / its Notes (Tools/presets/rich_pace.py, run
 same); every note holds at least its attack and 4 s more. After the tonal balance a bell takes 3 dB at 775 Hz, times
 Balance (by ear the mids had carried 47 .. 50 % of the loudness against Rich's 44 %: the milder of Noctuary's two).
 
+### 5.14 The near events in most of the bank (29.11.2026; Rene: "schalte die Nah-Ebene bei Zodiacal ein bei der Mehrzahl der Presets, wo sie passt")
+
+The near events of item 14 below (Noctuary's Near.h on the figure voices, a colour of their own) had been off in every
+preset. Tools/presets/near_layer.py gives them to 7322 of the 10,240 (72 %), from each preset's name, group and values
+alone: only where the conductor plays; a tonal preset in 85 of 100, a field palette's or a noisy texture's in 55,
+Dust's in 25; a colour of the palette's kind (bowls and bells over Bowls & Bells and Water, a voice over Choir & Chant,
+a bow over Strings, a flute over Breath, Night Country and the drones, piano and mallets over Keys, a guitar over
+Plucked, the radio over Tape & Radio, the cities and the machines, now and then the palette's own grains); a Phrase
+where the colour sings or holds, a Sequence mostly where it is struck, never over Pulse, Lattice, Burst, Rain or
+Cinder, seldom in Slow and Night; the values round hoerprobe2611's hand settings (a Phrase every 40 - 100 s, 10 - 18 s
+long; a Sequence every 50 - 120 s, 18 - 32 s, five to eleven steps of 0.35 - 0.65 s). 6370 Phrases, 952 Sequences;
+Flute 1466, Bowl 1361, Bell 1000, Radio 783, Voice 736, Palette 669, Bowed 467, Mallet 327, Guitar 272, Piano 241.
+Applied to the bank as checked in (its levels and its pace stay); make_presets.py runs the same rule. Not measured
+again: the levels, the map's descriptors and the journeys are the bank's without them (ASK before a re-measure).
+With them the family conductor's Hold Brain had let the background go (holds of 6 .. 10 s run out under a phrase:
+24,315 s of silence in the audit where its golden had 2,176) and M27's relaxation had waived the rests (the selftest's
+"a pitch let go rests" red): Noctuary's M28 fixes both -- 634 s, the selftest green, the harmony 14.7 moves a minute.
+The audit's golden is still the bank's of before Rich's pace and the near events (ons, changes, figure counts).
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and
