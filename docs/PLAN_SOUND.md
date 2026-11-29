@@ -928,7 +928,8 @@ again: the levels, the map's descriptors and the journeys are the bank's without
 With them the family conductor's Hold Brain had let the background go (holds of 6 .. 10 s run out under a phrase:
 24,315 s of silence in the audit where its golden had 2,176) and M27's relaxation had waived the rests (the selftest's
 "a pitch let go rests" red): Noctuary's M28 fixes both -- 634 s, the selftest green, the harmony 14.7 moves a minute.
-The audit's golden is still the bank's of before Rich's pace and the near events (ons, changes, figure counts).
+The audit's golden is measured again with them (29.11.2026, afternoon), after Noctuary's M29: the top-up never
+slower than the conductor's own clock, and its notes under the Onset Guard.
 
 ## 6. Not to do
 
