@@ -371,6 +371,8 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         static const float BalanceLo[BalanceMatch::Bands] = { -26.0f, -6.6f, -4.3f, -10.8f, -25.1f, -40.0f };
         static const float BalanceHi[BalanceMatch::Bands] = { -14.0f, -5.1f, -1.8f, -4.9f, -20.9f, -38.0f };
         m_balance.prepare( config.m_sampleRate );
+        m_midDipDb = 1.0f;   // the mid dip set again for this rate (render)
+        m_midDipState.reset();
         m_balance.setRanges( BalanceLo, BalanceHi );
         // The sub as the references measure it, from 22.1 Hz (29.11.2026, as Noctuary and the generators): their third
         // octaves begin there, and what lies under it is no sub anyone hears.
@@ -4068,6 +4070,17 @@ void Engine::mixDown( int n )
     // the tonal balance, on everything with the floor in it
     m_balance.set( cur( ParamIdE::BALANCE ) );
     m_balance.process( nl, nr, n );
+    {   // the mids taken down after the balance (29.11.2026): -3.0 dB at 775 Hz times Balance
+        const float dip = -3.0f * std::clamp( cur( ParamIdE::BALANCE ), 0.0f, 1.0f );
+        if ( dip != m_midDipDb )
+        {
+            static const ToneBand Dip[1] = { { ToneBandE::BELL, 775.0f, 1.1f } };
+            if ( m_midDipDb > 0.0f ) m_midDip.prepare( m_cfg.m_sampleRate, Dip, 1 );
+            m_midDipDb = dip;
+            m_midDip.setGains( &m_midDipDb );
+        }
+    }
+    m_midDip.process( m_midDipState, nl, nr, n );
     // The patina (Noctuary's): the master's age -- tape wow, lost highs, a noise floor -- with a DC blocker ahead of
     // its own clipper, only while it is on.
     m_patina.set( cur( ParamIdE::PATINA ), cur( ParamIdE::PATINA_WOW ), cur( ParamIdE::PATINA_HISS ),

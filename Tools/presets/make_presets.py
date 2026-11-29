@@ -15,6 +15,7 @@ values that differ from the parameters' defaults are written (Params.cpp's table
 With --levels (written by `zodi_render --measure-bank`), every preset's Master is set so that its loudest three
 seconds, as played with the conductor, sit at the target (the family's level, Empyrean's TARGET_DB).
 """
+import rich_pace   # 29.11.2026: the conductor at Rich's pace
 import argparse
 import hashlib
 import json
@@ -651,6 +652,7 @@ def main():
             lv = lv[0]
         if lv is not None and lv > -80:
             v["master"] = max(-24.0, min(12.0, args.target - lv))
+        rich_pace.paced(v)   # the conductor at Rich's pace (29.11.2026, rich_pace.py)
         rows.append('    { "%s", "%s", "%s", "%s" },' % (name, gname, fmt(v), mod))
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("// Zodiacal's factory bank: written by Tools/presets/make_presets.py -- do not edit.\n\n")

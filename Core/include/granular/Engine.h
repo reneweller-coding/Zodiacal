@@ -993,6 +993,11 @@ private:
     ImageMatch         m_image;                ///< the width per band
     BalanceMatch       m_balance;              ///< the tonal balance
     TruePeakLimiter    m_limiter;              ///< the ceiling
+    /// The mids taken down after the tonal balance (29.11.2026, as Noctuary's): a bell at 775 Hz, Q 1.1, -3 dB times
+    /// Balance. By ear its mids carried 47 .. 50 % of the loudness (Choir Psalm, Haze Drone) against Robert Rich's 44 %: the milder of Noctuary's two (hoerprobe2911 B).
+    ToneEq             m_midDip;
+    ToneEq::State      m_midDipState;           ///< its filters' memory
+    float              m_midDipDb = 1.0f;       ///< its gain now (1: not set yet)
     // The Subsonic (29.11.2026, Noctuary's): a fourth-order Butterworth high-pass at 25 Hz, two second-order stages
     Svf                m_subHpL[2];             ///< its two stages, left
     Svf                m_subHpR[2];             ///< its two stages, right

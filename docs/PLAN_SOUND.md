@@ -904,6 +904,13 @@ Choir Psalm: -56 dB under 16 Hz, the sub at 35 .. 56 Hz as it was); the tonal ba
 from 22.1 Hz, as their references do (Noctuary's docs/PLAN_MOTION.md M20); the phrase shape Saw Up falls back over
 7 % of its cycle instead of 0.5 %.
 
+### 5.13 Rich's pace and fewer mids (29.11.2026, after Noctuary's PLAN_MOTION.md M22 .. M26)
+
+Holds had been a median 33 .. 89 s, a Chords exchange every 17 s. Now Hold 6 .. 10 s, Rate 8 / Notes s, Bass Hold 3.75,
+Layers off, the second conductor 30 / its Notes (Tools/presets/rich_pace.py, run by make_presets.py; the defaults the
+same); every note holds at least its attack and 4 s more. After the tonal balance a bell takes 3 dB at 775 Hz, times
+Balance (by ear the mids had carried 47 .. 50 % of the loudness against Rich's 44 %: the milder of Noctuary's two).
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and
