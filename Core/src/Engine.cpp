@@ -372,6 +372,9 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         static const float BalanceHi[BalanceMatch::Bands] = { -14.0f, -5.1f, -1.8f, -4.9f, -20.9f, -38.0f };
         m_balance.prepare( config.m_sampleRate );
         m_balance.setRanges( BalanceLo, BalanceHi );
+        // The sub as the references measure it, from 22.1 Hz (29.11.2026, as Noctuary and the generators): their third
+        // octaves begin there, and what lies under it is no sub anyone hears.
+        m_balance.setLowEdge( 22.1f );
         // The floor's aims: FloorMatch's meters read a tonal floor at about half its power, so the floor ends over
         // its aims. Phase 7.1 (18.11.2026), by the audit set (sound_audit.py): the bass at Rich's calm upper quartile
         // (-6.2, the user's choice), the sub under his median (-21.2) -- what it held at 25-40 Hz no ear counts as bass.
@@ -403,6 +406,16 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_groundHarmPow = m_groundHarmGain = 0.0f;
     m_limiter.prepare( config.m_sampleRate );
     m_limiter.set( -1.0f, 120.0f );
+    {   // the Subsonic at 25 Hz: two stages at Q 0.541 and 1.307 (29.11.2026)
+        static constexpr float Q[2] = { 0.5411961f, 1.3065630f };
+        for ( int s = 0; s < 2; ++s )
+        {
+            m_subHpL[s].setQ( 25.0f, Q[s], static_cast<float>( config.m_sampleRate ) );
+            m_subHpR[s].copyCoefficients( m_subHpL[s] );
+            m_subHpL[s].reset();
+            m_subHpR[s].reset();
+        }
+    }
     m_master = dbToGain( m_cur[ParamIdE::MASTER] );
     {
         std::lock_guard<std::mutex> lock( m_dotMutex );
@@ -4092,6 +4105,16 @@ void Engine::mixDown( int n )
         m_dc[1] = r;
         nl[i] = m_dc[2];
         nr[i] = m_dc[3];
+    }
+    // Subsonic (29.11.2026): 24 dB/oct under 25 Hz, where a mastering engineer cuts -- nothing to hear down there,
+    // but headroom taken, the limiter driven and speaker cones moved for nothing.
+    for ( int s = 0; s < n; ++s )
+    {
+        float lp, bp, hp;
+        m_subHpL[0].tick( nl[s], lp, bp, hp );
+        m_subHpL[1].tick( hp, lp, bp, nl[s] );
+        m_subHpR[0].tick( nr[s], lp, bp, hp );
+        m_subHpR[1].tick( hp, lp, bp, nr[s] );
     }
     if ( m_cfg.m_ceiling )
     {   // the soft clip that rounds the sample peaks, then the true-peak limiter for what lies between them

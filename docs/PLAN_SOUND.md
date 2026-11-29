@@ -896,6 +896,14 @@ The family conductor tops up: under min(Density, 4) sounding voices the next not
 time, not at the event rate. Density had been a ceiling only (what sounds settles at Hold over Event Rate, 2.8 voices in
 the median). Noctuary's docs/PLAN_MOTION.md M19.
 
+### 5.12 A subsonic filter, and the sub as it is heard (29.11.2026; Rene: "extrem viel echten Tiefbass 0-30 Hz")
+
+Zodiacal had only its 5 Hz DC blocker: the corpus's field recordings and drones left -33 .. -36 dB of the whole
+under 22 Hz (real masters -38 .. -55). Now a fourth-order Butterworth at 25 Hz before the ceiling (Haze Drone and
+Choir Psalm: -56 dB under 16 Hz, the sub at 35 .. 56 Hz as it was); the tonal balance and the floor measure the sub
+from 22.1 Hz, as their references do (Noctuary's docs/PLAN_MOTION.md M20); the phrase shape Saw Up falls back over
+7 % of its cycle instead of 0.5 %.
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and

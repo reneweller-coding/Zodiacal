@@ -115,7 +115,7 @@ struct Shapes
         const EnvPoint wobble[] = { { 0, 0 }, { 2, 1 }, { 6, -1 }, { 8, 0 } };
         const EnvPoint riseIn[] = { { 0, -1 }, { 12, 0, -0.4f } };
         const EnvPoint fallIn[] = { { 0, 1 }, { 12, 0, -0.4f } };
-        const EnvPoint sawUp[] = { { 0, 0 }, { 4, 1 }, { 4.02f, 0 } };
+        const EnvPoint sawUp[] = { { 0, 0 }, { 3.72f, 1 }, { 4, 0 } };   // back over 7 %, not 0.5 (29.11.2026)
         m_s[0] = shape( swell, 9, 0, 8 );
         m_s[1] = shape( pulse, 3, 0, 2 );
         m_s[2] = shape( bloom, 5, 1, 3 );

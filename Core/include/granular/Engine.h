@@ -993,6 +993,9 @@ private:
     ImageMatch         m_image;                ///< the width per band
     BalanceMatch       m_balance;              ///< the tonal balance
     TruePeakLimiter    m_limiter;              ///< the ceiling
+    // The Subsonic (29.11.2026, Noctuary's): a fourth-order Butterworth high-pass at 25 Hz, two second-order stages
+    Svf                m_subHpL[2];             ///< its two stages, left
+    Svf                m_subHpR[2];             ///< its two stages, right
     std::vector<float> m_fx[12];    ///< near L R, far L R, wet L R, dry near L R, far low L R, all grains L R
     std::vector<float> m_fx2[10];   ///< blur L R, room in L R, room out L R, feedback in L R, hall L R
     float              m_prevLoopMix = 0.0f;   ///< the long loop's mix of the last block
