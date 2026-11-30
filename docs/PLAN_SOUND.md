@@ -964,6 +964,11 @@ The family conductor: half the rest under C5, a wide register opens upward only 
 to an octave from middle C, the tenor wanted until two voices, over C5 half as welcome an octave. Zodiacal's
 conductors (512 presets): middle note G4 -> E4, over C6 9 -> 2 %, onsets unchanged (16.4 a minute).
 
+### 5.19 A piece on one chord at most three to six minutes (30.11.2026, afternoon; Noctuary's PLAN_MOTION M36)
+
+Still and field pieces (one in ten, one in five) had been drawn as long as the others, up to twenty-two minutes on one
+chord; now 180 .. 360 s at the most, from the sections' dice.
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and

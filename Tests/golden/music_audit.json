@@ -212,46 +212,46 @@
  ],
  "totals": {
   "presets": 200,
-  "ons": 172966,
-  "notes": 172210,
-  "restrike": 63699,
+  "ons": 173750,
+  "notes": 172984,
+  "restrike": 63258,
   "doubling": 0,
-  "short": 36,
-  "short_half": 12,
+  "short": 41,
+  "short_half": 13,
   "self_unison": 0,
   "one_note": 0,
-  "figure_ons": 54717,
-  "figure_same_as_previous": 10287,
-  "figure_restrike": 12925,
+  "figure_ons": 54255,
+  "figure_same_as_previous": 10224,
+  "figure_restrike": 12731,
   "figure_rub": 0,
-  "figure_shorter_than_attack": 35,
+  "figure_shorter_than_attack": 38,
   "figure_moved": 0,
   "figure_left": 0,
   "own_rub": 0.0,
   "cross_rub": 0.0,
-  "changes_per_hour": 864.83,
-  "silence_s": 114.18099999999961
+  "changes_per_hour": 868.75,
+  "silence_s": 126.64529999999885
  },
  "bands": {
   "ons": [
-   147021.1,
-   198910.9
+   147687.5,
+   199812.5
   ],
   "notes": [
-   146378.5,
-   198041.5
+   147036.4,
+   198931.6
   ],
   "changes_per_hour": [
-   735.1055,
-   994.5545
+   738.4375,
+   999.0625
   ],
   "figure_ons": [
-   46509.45,
-   62924.55
+   46116.75,
+   62393.25
   ],
   "restrike": [
    0,
-   127398.0
+   126516.0
   ],
   "doubling": [
    0,
@@ -259,7 +259,7 @@
   ],
   "short": [
    0,
-   76
+   81
   ],
   "self_unison": [
    0,
@@ -275,7 +275,7 @@
   ],
   "silence_s": [
    0,
-   1914.181
+   1926.6453
   ],
   "one_note": [
    0,
@@ -283,11 +283,11 @@
   ],
   "figure_same_as_previous": [
    0,
-   13373.1
+   13291.2
   ],
   "figure_restrike": [
    0,
-   25850.0
+   25462.0
   ],
   "figure_rub": [
    0,
@@ -295,7 +295,7 @@
   ],
   "figure_shorter_than_attack": [
    0,
-   85
+   88
   ]
  }
 }
