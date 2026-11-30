@@ -132,7 +132,7 @@ int CastDirector::pick( unsigned ready, int notA, int notB )
     return n == 0 ? 0 : can[m_rng.below( n )];
 }
 
-void CastDirector::step( int pieces, bool perPiece, unsigned ready, float phase )
+void CastDirector::step( int pieces, bool perPiece, unsigned ready, float phase, int sections )
 {
     if ( m_a > 0 && !( ready >> m_a & 1u ) ) m_a = 0;   // a guest whose place was given away
     if ( m_b > 0 && !( ready >> m_b & 1u ) ) m_b = 0;
@@ -171,6 +171,13 @@ void CastDirector::step( int pieces, bool perPiece, unsigned ready, float phase 
         m_aAt = 0.3f + 0.4f * m_rng.uniform();
         ++m_changes;
     }
+    else if ( pieces == m_piece && sections != m_section && m_b > 0 )
+    {   // a new section of the piece (M34, 30.11.2026): B another guest, A as it is
+        const int b = pick( ready, m_a, m_b );
+        if ( b > 0 ) m_b = b;
+        ++m_changes;
+    }
+    m_section = sections;
     m_piece = pieces;
     if ( m_b == 0 )
     {   // the opening, or the pool arrived: B the first guest that is not A

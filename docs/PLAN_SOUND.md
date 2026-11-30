@@ -952,6 +952,12 @@ journeys play (drawn at random) six keep every rule as heard; Night Mist Keys an
 over the references (0.11, 0.12 of the tone pairs, the 90th percentile 0.10) -- from the grains, not the notes, which
 rub in none. Bass 5 .. 9 %, presence 13 .. 19 %, mids 33 .. 45 % of what is heard: within the references.
 
+### 5.17 Sections (30.11.2026, morning; Noctuary's PLAN_MOTION M34)
+
+A piece goes through sections of 75 .. 210 s, and at each CastDirector::step gives sound B another guest (its new
+argument `sections`, the conductor's sectionCount()): the check renders cast 3 .. 4 times in ten minutes instead of once
+or twice. The conductors play as before.
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and
