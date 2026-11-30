@@ -1731,7 +1731,7 @@ void testPitchRest()
                                {
                                    ++onsets;
                                    for ( const auto &[w, when, f] : gone )
-                                       if ( w == which && t - when < 30.0 &&
+                                       if ( w == which && t - when < ( f < 523.25 ? 15.0 : 30.0 ) &&   // M35
                                             std::fabs( 1200.0 * std::log2( hz / f ) ) < 25.0 )
                                        {
                                            ++restrikes;
@@ -1745,7 +1745,7 @@ void testPitchRest()
     }
     std::printf( "  [probe] conductors, an hour: %d onsets, %d on a pitch the same conductor let go under 30 s before\n",
                  onsets, restrikes );
-    check( onsets > 200 && restrikes == 0, "conductors: a pitch let go rests 30 s before it is struck again (" +
+    check( onsets > 200 && restrikes == 0, "conductors: a pitch let go rests 30 s (15 under C5) before it is struck again (" +
                                                std::to_string( restrikes ) + " of " + std::to_string( onsets ) + ")" );
 }
 

@@ -958,6 +958,12 @@ A piece goes through sections of 75 .. 210 s, and at each CastDirector::step giv
 argument `sections`, the conductor's sectionCount()): the check renders cast 3 .. 4 times in ten minutes instead of once
 or twice. The conductors play as before.
 
+### 5.18 The conductors' notes lower (30.11.2026, midday; Noctuary's PLAN_MOTION M35)
+
+The family conductor: half the rest under C5, a wide register opens upward only after 20 silent seconds, three voices
+to an octave from middle C, the tenor wanted until two voices, over C5 half as welcome an octave. Zodiacal's
+conductors (512 presets): middle note G4 -> E4, over C6 9 -> 2 %, onsets unchanged (16.4 a minute).
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and
