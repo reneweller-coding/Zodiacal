@@ -940,6 +940,18 @@ thirty seconds again at any pace (4 x the rate had made it eight at a decision e
 sample's onsets were restrikes). After: 7.9 .. 11.4 moves a minute, 6 .. 7 notes sounding (his 5 .. 8), rubs 0.17 ..
 0.27 (his 0.15 .. 0.25), restrikes none. Hold Brain holds at most 20 s (M30; the bank's phrases last 10 .. 18 s).
 
+### 5.16 Harmonic and in tune, checked over the bank (30.11.2026, night; Noctuary's PLAN_MOTION M32)
+
+The family conductor keeps the frame a veto at every relaxation, sounds no interval more than 40 cents off an
+equal-tempered one and lets a chord it cannot fill still move. Zodiacal's audit of 512 presets changed little (it had no
+wolves; presets with nine pitch classes a minute 8 -> 6, all in Free mode). As it sounds -- the spectrum's standing
+tones, not the notes -- two of four check renders had stood over the references' 90th percentile of pairs off an
+equal-tempered interval (Scan Chant 0.26, Reverse Bell 0.22: Otonality 1-11's eleventh harmonic, 71.4 Hz over G sharp);
+after, with the frame's scale leaving such degrees out: 0.16 and 0.14 (cast on, five minutes). Of eight presets its
+journeys play (drawn at random) six keep every rule as heard; Night Mist Keys and Night Reverse Firefly rub a little
+over the references (0.11, 0.12 of the tone pairs, the 90th percentile 0.10) -- from the grains, not the notes, which
+rub in none. Bass 5 .. 9 %, presence 13 .. 19 %, mids 33 .. 45 % of what is heard: within the references.
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and
