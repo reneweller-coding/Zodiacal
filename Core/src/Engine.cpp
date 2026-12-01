@@ -39,7 +39,11 @@ constexpr float StrandLifeMost = 12.0f;        ///< ... and at most (Coherence 0
 constexpr float StrandDetune = 0.6f;           ///< a strand's own detune, a share of Detune's spread ...
 constexpr float StrandCentsLeast = 3.0f;       ///< ... this many cents at least
 constexpr float StrandSpray = 0.05f;           ///< seconds a strand may begin off its unit at most
-constexpr int   DefaultStrands = 6;            ///< strands a voice plays as (hoerprobe wolke3011 D)
+constexpr float StrandsAtDensity = 40.0f;      ///< at this Density (its default) a voice plays as ...
+constexpr float DefaultStrands = 6.0f;         ///< ... this many strands (hoerprobe wolke3011 D) ...
+constexpr float StrandsPerDoubling = 0.9f;     ///< ... and this many more for each doubling of it (the bank's
+                                               ///< Density 5.5 .. 3930, its 5th to 95th percentile: 3 .. 12)
+constexpr float StrandsLeast = 3.0f;           ///< strands a voice plays as at least
 constexpr float StrandLiftDb = 2.6f;           ///< their level over the grains' cloud's: six check presets sounded
                                                ///< 2.4 .. 4.3 dB under it as strands (they read on into a recording's
                                                ///< decays, where grains chose its stronger places), median 2.6 -- the
@@ -132,17 +136,18 @@ bool alignGrains()
 }
 
 /**
- * @brief How many strands a voice plays its cloud as (30.11.2026, scheduleVoice): DefaultStrands (01.12.2026, the
- *        user of hoerprobe wolke3011 D: "D gefaellt mir besser. Es sollte aber auch fuer Presets wie Rain River
- *        Standard werden"); the environment's ZODIACAL_STRANDS sets another count for listening, 0 the grains as before.
- * @return 0 .. MaxStrands
+ * @brief How many strands a voice plays its cloud as, when the environment says (30.11.2026, scheduleVoice): its
+ *        ZODIACAL_STRANDS, for listening -- 0 the grains as before. Strands are the rule (01.12.2026, the user of
+ *        hoerprobe wolke3011 D: "D gefaellt mir besser. Es sollte aber auch fuer Presets wie Rain River Standard
+ *        werden"), as many as Density says (scheduleVoice, StrandsAtDensity).
+ * @return 0 .. MaxStrands, or -1 when Density says
  */
 int strands()
 {
     static const int count = []
     {
         const char *e = std::getenv( "ZODIACAL_STRANDS" );
-        return e != nullptr ? std::clamp( std::atoi( e ), 0, MaxStrands ) : DefaultStrands;
+        return e != nullptr ? std::clamp( std::atoi( e ), 0, MaxStrands ) : -1;
     }();
     return count;
 }
@@ -1040,6 +1045,9 @@ void Engine::seedConductors( std::uint64_t seed )
                     36 + std::clamp( static_cast<int>( m_cur[ParamIdE::ROOT] ), 0, 11 ) );
     // the figures' dice from the seed alone as well (Phase 7.5)
     m_figRng.seed( ( static_cast<std::uint64_t>( seed ) * 0xD1B54A32D192ED03ull ) ^ 0xF16Full );
+    // the bed's as well (01.12.2026): a voice plays as a few strands, each keeping its draw for seconds, and with the
+    // bed drawing from the voices' dice, the bed on or off gave its voice other strands -- 6 dB of its power
+    m_bedRng.seed( ( static_cast<std::uint64_t>( seed ) * 0xBF58476D1CE4E5B9ull ) ^ 0xBEDull );
     clearFigures();
     // the near events' dice from the seed alone too (26.11.2026; Noctuary's constant)
     m_near.reset( 0x4E454152ull + static_cast<std::uint64_t>( seed ) + 1 );
@@ -2518,6 +2526,7 @@ void Engine::pushRequest( const GrainRequest &r, int gen, int voice, float pan, 
  */
 void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, bool bed, int side, bool figure )
 {
+    Rng &rng = bed ? m_bedRng : m_rng;   // the bed's own dice (01.12.2026, m_bedRng)
     // a guest's note (27.11.2026): home's values with the guest's grain shape (m_castCur), at the guest's level
     const bool         guest = v.m_sound > 0 && !ground && !bed && !figure;
     const ParamValues &p = guest ? m_castCur[static_cast<size_t>( v.m_sound - 1 )] : m_cur;
@@ -2559,7 +2568,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     }
     // the swarm: the voice's own walk, half shared with every voice
     const float swarm = p[ParamIdE::SWARM], rate = p[ParamIdE::SWARM_RATE];
-    for ( float &w : v.m_walk ) walk( w, rate, fdt, m_rng );
+    for ( float &w : v.m_walk ) walk( w, rate, fdt, rng );
     float sw[4];
     for ( int k = 0; k < 4; ++k ) sw[k] = 0.7071f * ( v.m_walk[k] + m_globalWalk[k] );
     const float panOff = swarm * 0.8f * sw[0];
@@ -2638,15 +2647,26 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                            12.0 );
     auto cloud = [&]( GrainRequest &q )
     {
-        // not the ground's (01.12.2026): its few long grains have no noise to lose, and on one phase their detuned
-        // fifth harmonic fell 2 dB against the fundamental (testGroundHarmonics, Phase 7.1's harmonics beside the sine)
-        if ( !alignGrains() || ground ) return;
+        // not the ground's nor the bed's (01.12.2026): their few long grains have no noise to lose; on one phase the
+        // ground's detuned fifth harmonic fell 2 dB against its fundamental (testGroundHarmonics, Phase 7.1's
+        // harmonics beside the sine), and a bed on its voice's note cancelled it as often as it added (testBedAndTame:
+        // power x0.53 with the bed)
+        if ( !alignGrains() || ground || bed ) return;
         q.m_alignHz = static_cast<float>( pitchHz );
         q.m_alignPhase = static_cast<float>( std::fmod( v.m_phase + pitchHz * q.m_onsetSample / fs, 8.0 ) );
         q.m_alignOverlap = overlap;
         q.m_flags |= REQ_ALIGN;
     };
-    const int strandCount = strands();
+    // how many strands (01.12.2026, the user: "Ja, bitte mach das mit Density und Reverse"): Density's octaves over
+    // its default, StrandsPerDoubling each -- the level takes the count unrounded, so a Density that moves moves it
+    // without a step; a strand over the count lives its life out and is not born again
+    const int   fixedStrands = strands();
+    const float strandsWant =
+        fixedStrands >= 0
+            ? static_cast<float>( fixedStrands )
+            : std::clamp( DefaultStrands + StrandsPerDoubling * std::log2( std::max( density, 1e-3f ) / StrandsAtDensity ),
+                          StrandsLeast, static_cast<float>( MaxStrands ) );
+    const int strandCount = static_cast<int>( std::lround( strandsWant ) );
     if ( strandCount > 0 && !ground && !bed && !figure )
     {   // the strands (30.11.2026; the user, of short grains' noise: "Kriegen wir das irgendwie weg?" -- and "Bleibt
         // denn dabei das wolkige ... erhalten?"): the voice's cloud as strandCount places of the library, each read on
@@ -2659,19 +2679,23 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         // a Hann window every hop sums to one in phase; the strands' sines squared add to strandCount / 2: the
         // power of the grains' cloud (the mean square of a Hann window, 3 / 8), lifted by what was measured
         const float strandLevel = VoiceLevel * velGain * planeGain * guestGain * swell * v.m_env *
-                                  std::sqrt( 0.75f / static_cast<float>( strandCount ) ) * dbToGain( StrandLiftDb );
+                                  std::sqrt( 0.75f / strandsWant ) * dbToGain( StrandLiftDb );
         const float variety = p[ParamIdE::VARIETY];
         const int   current = m_currentGen.load( std::memory_order_relaxed );
-        for ( int k = 0; k < strandCount; ++k )
+        bool begun = false;   // a strand of the voice sounds already
+        for ( const Strand &st : v.m_strands ) begun = begun || st.m_live;
+        for ( int k = 0; k < MaxStrands; ++k )
         {
             Strand &st = v.m_strands[k];
+            if ( !st.m_live && k >= strandCount ) continue;
             if ( !st.m_live )
-            {   // a voice's first strands come staggered over a life: it sounds whole at once
+            {   // a voice's first strands come staggered over a life: it sounds whole at once; one Density adds later
+                // fades in
                 st.m_live = true;
                 st.m_choose = true;
-                st.m_life = lifeBase * std::exp( 0.25f * m_rng.bipolar() );
-                st.m_age = st.m_life * k / strandCount;
-                st.m_untilNext = m_rng.uniform() * hop;
+                st.m_life = lifeBase * std::exp( 0.25f * rng.bipolar() );
+                st.m_age = begun ? 0.0 : st.m_life * k / strandCount;
+                st.m_untilNext = rng.uniform() * hop;
             }
             double tk = st.m_untilNext;
             while ( tk < n )
@@ -2679,9 +2703,14 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                 const int onset = static_cast<int>( tk );
                 double    age = st.m_age + tk;
                 if ( age >= st.m_life || ( st.m_gen >= 0 && st.m_gen != current && st.m_gen != m_prevGen ) )
-                {   // its life is over (or its corpus gone): it begins anew elsewhere
+                {   // its life is over (or its corpus gone): it begins anew elsewhere -- or, over the count, ends
+                    if ( k >= strandCount )
+                    {
+                        st = Strand{};
+                        break;
+                    }
                     st.m_choose = true;
-                    st.m_life = lifeBase * std::exp( 0.25f * m_rng.bipolar() );
+                    st.m_life = lifeBase * std::exp( 0.25f * rng.bipolar() );
                     st.m_age = -tk;
                     age = 0.0;
                 }
@@ -2689,25 +2718,26 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                 std::memcpy( r.m_template, tmpl, sizeof( tmpl ) );
                 if ( st.m_choose )
                 {   // its colour, place and detune for its life
-                    const float octaveDraw = m_rng.uniform();
+                    const float octaveDraw = rng.uniform();
                     st.m_oct = octaveDraw < p[ParamIdE::OCTAVES] * 0.35f
                                    ? ( v.m_note < OctaveUpBelow ? 12.0f : 0.0f )
                                : octaveDraw < p[ParamIdE::OCTAVES] * 0.5f ? -12.0f
                                                                           : 0.0f;
-                    st.m_octave = m_rng.uniform() < p[ParamIdE::REGISTER];
-                    const float u1 = std::max( m_rng.uniform(), 1e-7f ), u2 = m_rng.uniform();
+                    st.m_octave = rng.uniform() < p[ParamIdE::REGISTER];
+                    st.m_reverse = rng.uniform() < p[ParamIdE::REVERSE];
+                    const float u1 = std::max( rng.uniform(), 1e-7f ), u2 = rng.uniform();
                     st.m_cents = std::max( StrandDetune * p[ParamIdE::DETUNE] * v.m_detuneMul, StrandCentsLeast ) *
                                  std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( 6.2831853f * u2 );
-                    st.m_pan = p[ParamIdE::WIDTH] * ( 1.0f - 0.6f * swarm ) * panSpread * m_rng.bipolar();
-                    st.m_far = std::clamp( farAt + farSpread * m_rng.bipolar(), 0.0f, 1.0f );
-                    st.m_bus = nearVoice && m_rng.uniform() < planes ? 2 : 0;
+                    st.m_pan = p[ParamIdE::WIDTH] * ( 1.0f - 0.6f * swarm ) * panSpread * rng.bipolar();
+                    st.m_far = std::clamp( farAt + farSpread * rng.bipolar(), 0.0f, 1.0f );
+                    st.m_bus = nearVoice && rng.uniform() < planes ? 2 : 0;
                 }
                 r.m_centre = static_cast<float>( v.m_note ) + st.m_oct;
                 r.m_harmony = p[ParamIdE::HARMONY];
                 r.m_shift = p[ParamIdE::SHIFT];
                 const float overC4 = std::max( 0.0f, ( r.m_centre - 60.0f ) / 12.0f );
                 const float underC4 = std::max( 0.0f, ( 60.0f - r.m_centre ) / 12.0f );
-                r.m_bright = std::clamp( p[ParamIdE::BRIGHT] * v.m_brightMul + brightOff + 0.05f * m_rng.bipolar() -
+                r.m_bright = std::clamp( p[ParamIdE::BRIGHT] * v.m_brightMul + brightOff + 0.05f * rng.bipolar() -
                                              BrightPerOctave * overC4 - DarkPerOctave * underC4,
                                          0.0f, 1.0f );
                 r.m_noise = p[ParamIdE::NOISE];
@@ -2732,8 +2762,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                 r.m_spray = std::min( p[ParamIdE::SPRAY], StrandSpray );
                 r.m_stream = StrandStream + index * MaxStrands + k;
                 r.m_onsetSample = onset;
-                r.m_seed = static_cast<std::uint32_t>( m_rng.next() );
-                r.m_flags = REQ_STRAND | ( st.m_octave ? REQ_OCTAVE : 0 );
+                r.m_seed = static_cast<std::uint32_t>( rng.next() );
+                r.m_flags = REQ_STRAND | ( st.m_octave ? REQ_OCTAVE : 0 ) | ( st.m_reverse ? REQ_REVERSE : 0 );
                 r.m_alignHz = static_cast<float>( pitchHz );
                 if ( st.m_choose )
                 {
@@ -2756,6 +2786,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                 pushRequest( r, r.m_gen, index, pan, r.m_centre, r.m_length / fs, gain );
                 tk += hop;
             }
+            if ( !st.m_live ) continue;   // it ended
             st.m_untilNext = tk - n;
             st.m_age += n;
         }
@@ -2769,7 +2800,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         std::memcpy( r.m_template, tmpl, sizeof( tmpl ) );
         // Phase 7.1 (18.11.2026): the octave up only for voices under C5, and the brightness asked for falls with the
         // register, 0.08 an octave over C4 -- a high voice reads darker units, not a bright one moved further up
-        const float octaveDraw = m_rng.uniform();
+        const float octaveDraw = rng.uniform();
         const float oct = octaveDraw < p[ParamIdE::OCTAVES] * 0.35f  ? ( v.m_note < OctaveUpBelow ? 12.0f : 0.0f )
                           : octaveDraw < p[ParamIdE::OCTAVES] * 0.5f ? -12.0f
                                                                      : 0.0f;
@@ -2780,7 +2811,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         // 25.11.2026 (Rene: "tiefe Toene enthalten zuviele hohe Anteile"): under C4 it falls too, so a low voice reads
         // darker units instead of the preset's brightness moved two octaves down
         const float underC4 = std::max( 0.0f, ( 60.0f - r.m_centre ) / 12.0f );
-        r.m_bright = std::clamp( p[ParamIdE::BRIGHT] * v.m_brightMul + brightOff + 0.05f * m_rng.bipolar() -
+        r.m_bright = std::clamp( p[ParamIdE::BRIGHT] * v.m_brightMul + brightOff + 0.05f * rng.bipolar() -
                                      BrightPerOctave * overC4 -
                                      DarkPerOctave * underC4,
                                  0.0f, 1.0f );
@@ -2791,37 +2822,37 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         const float variety = p[ParamIdE::VARIETY];
         r.m_temperature = 0.005f + 0.25f * variety * variety;
         // a Gaussian detune from two uniforms
-        const float u1 = std::max( m_rng.uniform(), 1e-7f ), u2 = m_rng.uniform();
+        const float u1 = std::max( rng.uniform(), 1e-7f ), u2 = rng.uniform();
         const float g = std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( 6.2831853f * u2 );
         r.m_cents = tune + centsOff + p[ParamIdE::DETUNE] * v.m_detuneMul * g;
-        const float len = length * std::exp( p[ParamIdE::LENGTH_JITTER] * 0.7f * m_rng.bipolar() );
+        const float len = length * std::exp( p[ParamIdE::LENGTH_JITTER] * 0.7f * rng.bipolar() );
         r.m_length = std::max( 16.0f, len * fs );
         const float pan =
-            std::clamp( v.m_pan + panOff + p[ParamIdE::WIDTH] * ( 1.0f - 0.6f * swarm ) * panSpread * m_rng.bipolar(),
+            std::clamp( v.m_pan + panOff + p[ParamIdE::WIDTH] * ( 1.0f - 0.6f * swarm ) * panSpread * rng.bipolar(),
                         -1.0f, 1.0f );
         const float theta = ( pan + 1.0f ) * 0.78539816f;
         const float gain = level;
         r.m_gainL = std::cos( theta ) * 1.41421356f * gain;
         r.m_gainR = std::sin( theta ) * 1.41421356f * gain;
-        r.m_far = std::clamp( farAt + farSpread * m_rng.bipolar(), 0.0f, 1.0f );
+        r.m_far = std::clamp( farAt + farSpread * rng.bipolar(), 0.0f, 1.0f );
         // a near voice's grain past the blur and the ensemble with Depth's chance (all of them took a noise preset's
         // presence up 5-6 dB and its ticks by a hundred a minute: rain stood dry in front)
-        r.m_bus = nearVoice && m_rng.uniform() < planes ? 2 : 0;
+        r.m_bus = nearVoice && rng.uniform() < planes ? 2 : 0;
         r.m_shape = p[ParamIdE::SHAPE];
         r.m_flat = p[ParamIdE::FLAT];
         r.m_sourceWidth = p[ParamIdE::SOURCE_WIDTH] * panSpread;
         r.m_spray = p[ParamIdE::SPRAY];
         r.m_stream = index;
         r.m_onsetSample = onset;
-        r.m_seed = static_cast<std::uint32_t>( m_rng.next() );
+        r.m_seed = static_cast<std::uint32_t>( rng.next() );
         r.m_flags = 0;
-        if ( m_rng.uniform() < p[ParamIdE::REVERSE] ) r.m_flags |= REQ_REVERSE;
-        if ( m_rng.uniform() < p[ParamIdE::REGISTER] )
+        if ( rng.uniform() < p[ParamIdE::REVERSE] ) r.m_flags |= REQ_REVERSE;
+        if ( rng.uniform() < p[ParamIdE::REGISTER] )
             r.m_flags |= REQ_OCTAVE;   // the kernel moves it to the centre's octave, the drawn octave included
         else
             r.m_cents += 100.0f * oct;   // it keeps its own octave, and the drawn octave moves it
         // a follower reads on from its voice's anchor; the first grain and the first after a new chord choose
-        if ( v.m_anchor >= 0 && !( newChord && births == 1 ) && m_rng.uniform() < p[ParamIdE::COHERENCE] )
+        if ( v.m_anchor >= 0 && !( newChord && births == 1 ) && rng.uniform() < p[ParamIdE::COHERENCE] )
             r.m_flags |= REQ_FOLLOW;
         // a follower reads on in its anchor's corpus while that is still played; a choice takes the fade's
         const bool anchorLive =
@@ -2839,9 +2870,9 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             r.m_onsetWeight = 2.0f;
             r.m_temperature = 0.01f;
             r.m_cents = tune + centsOff + 3.0f * g;   // with the voices' walk: the intervals stay
-            r.m_length = std::max( 16.0f, length * std::exp( 0.15f * m_rng.bipolar() ) * fs );
+            r.m_length = std::max( 16.0f, length * std::exp( 0.15f * rng.bipolar() ) * fs );
             const float gp = std::clamp(
-                GroundSide * static_cast<float>( side ) + 0.1f * m_rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
+                GroundSide * static_cast<float>( side ) + 0.1f * rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
             const float gt = ( gp + 1.0f ) * 0.78539816f;
             r.m_gainL = std::cos( gt ) * 1.41421356f * gain;
             r.m_gainR = std::sin( gt ) * 1.41421356f * gain;
@@ -2851,7 +2882,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             r.m_sourceWidth = 0.3f;
             r.m_spray = 0.02f;
             r.m_flags = REQ_OCTAVE;
-            if ( v.m_anchor >= 0 && !( newChord && births == 1 ) && m_rng.uniform() < 0.95f ) r.m_flags |= REQ_FOLLOW;
+            if ( v.m_anchor >= 0 && !( newChord && births == 1 ) && rng.uniform() < 0.95f ) r.m_flags |= REQ_FOLLOW;
             r.m_bus = 1;
             if ( ( r.m_flags & REQ_FOLLOW ) && !anchorLive ) r.m_flags &= ~REQ_FOLLOW;
             r.m_gen = ( r.m_flags & REQ_FOLLOW ) ? v.m_anchorGen : birthGen();
@@ -2869,20 +2900,20 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             r.m_onsetWeight = 2.0f;
             r.m_temperature = 0.02f;
             r.m_cents = tune + centsOff + 5.0f * g;
-            r.m_length = std::max( 16.0f, length * std::exp( 0.2f * m_rng.bipolar() ) * fs );
-            const float bp = std::clamp( v.m_pan + 0.5f * m_rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
+            r.m_length = std::max( 16.0f, length * std::exp( 0.2f * rng.bipolar() ) * fs );
+            const float bp = std::clamp( v.m_pan + 0.5f * rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
             const float bt = ( bp + 1.0f ) * 0.78539816f;
             r.m_gainL = std::cos( bt ) * 1.41421356f * gain;
             r.m_gainR = std::sin( bt ) * 1.41421356f * gain;
             r.m_far =
-                std::clamp( std::max( 0.65f, p[ParamIdE::DISTANCE] + planes * PlaneSpan ) + farSpread * m_rng.bipolar(),
+                std::clamp( std::max( 0.65f, p[ParamIdE::DISTANCE] + planes * PlaneSpan ) + farSpread * rng.bipolar(),
                             0.0f, 1.0f );   // far, and with Depth behind the far voices
             r.m_shape = 0.0f;
             r.m_flat = 0.5f;
             r.m_sourceWidth = 0.6f;
             r.m_spray = 0.05f;
             r.m_flags = REQ_OCTAVE;
-            if ( v.m_anchor >= 0 && !( newChord && births == 1 ) && m_rng.uniform() < 0.9f ) r.m_flags |= REQ_FOLLOW;
+            if ( v.m_anchor >= 0 && !( newChord && births == 1 ) && rng.uniform() < 0.9f ) r.m_flags |= REQ_FOLLOW;
             if ( ( r.m_flags & REQ_FOLLOW ) && !anchorLive ) r.m_flags &= ~REQ_FOLLOW;
             r.m_gen = ( r.m_flags & REQ_FOLLOW ) ? v.m_anchorGen : birthGen();
             cloud( r );
@@ -2893,7 +2924,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             const float pure = p[ParamIdE::FIGURE_PURE];
             r.m_centre = static_cast<float>( v.m_note );
             r.m_harmony = std::max( p[ParamIdE::HARMONY], 0.6f + 0.35f * pure );
-            r.m_bright = std::clamp( p[ParamIdE::BRIGHT] - 0.15f * pure + 0.5f * brightOff + 0.03f * m_rng.bipolar() -
+            r.m_bright = std::clamp( p[ParamIdE::BRIGHT] - 0.15f * pure + 0.5f * brightOff + 0.03f * rng.bipolar() -
                                          BrightPerOctave * std::max( 0.0f, ( r.m_centre - 60.0f ) / 12.0f ),
                                      0.0f, 1.0f );
             r.m_noise = p[ParamIdE::NOISE] * ( 1.0f - pure );
@@ -2908,21 +2939,21 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             r.m_temperature = ( 0.005f + 0.25f * variety * variety ) * ( 1.0f - 0.8f * pure );
             r.m_cents = tune + centsOff + p[ParamIdE::DETUNE] * g * ( 1.0f - pure ) + v.m_bend;
             r.m_length =
-                std::max( 16.0f, length * ( strike ? 2.0f : 1.0f ) * std::exp( 0.15f * m_rng.bipolar() ) * fs );
+                std::max( 16.0f, length * ( strike ? 2.0f : 1.0f ) * std::exp( 0.15f * rng.bipolar() ) * fs );
             const float fp =
-                std::clamp( v.m_pan + 0.15f * ( 1.0f - pure ) * m_rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
+                std::clamp( v.m_pan + 0.15f * ( 1.0f - pure ) * rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
             const float ft = ( fp + 1.0f ) * 0.78539816f;
             r.m_gainL = std::cos( ft ) * 1.41421356f * gain;
             r.m_gainR = std::sin( ft ) * 1.41421356f * gain;
             const float depth = nearEvent ? v.m_dist : p[ParamIdE::FIGURE_DEPTH];   // a near event's moves
-            r.m_far = std::clamp( depth + 0.04f * m_rng.bipolar(), 0.0f, 1.0f );
-            r.m_bus = m_rng.uniform() < 1.0f - depth ? 2 : 0;   // near: past the blur, as a near voice
+            r.m_far = std::clamp( depth + 0.04f * rng.bipolar(), 0.0f, 1.0f );
+            r.m_bus = rng.uniform() < 1.0f - depth ? 2 : 0;   // near: past the blur, as a near voice
             r.m_shape = 0.0f;
             r.m_flat = 0.3f;
             r.m_sourceWidth = p[ParamIdE::SOURCE_WIDTH] * ( 1.0f - 0.9f * pure );
             r.m_flags = REQ_OCTAVE;
             if ( v.m_anchor >= 0 && !( newChord && births == 1 ) &&
-                 m_rng.uniform() < std::max( p[ParamIdE::COHERENCE], 0.7f ) )
+                 rng.uniform() < std::max( p[ParamIdE::COHERENCE], 0.7f ) )
                 r.m_flags |= REQ_FOLLOW;
             if ( ( r.m_flags & REQ_FOLLOW ) && !anchorLive ) r.m_flags &= ~REQ_FOLLOW;
             r.m_gen = ( r.m_flags & REQ_FOLLOW ) ? v.m_anchorGen : birthGen();
@@ -2947,7 +2978,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         // the next birth: Poisson to an even pulse, lifted by the burst's excitation
         v.m_excite += branch / BurstTau;
         const float rateNow = std::max( 1e-3f, base + v.m_excite );
-        const float e = -std::log( std::max( m_rng.uniform(), 1e-7f ) );
+        const float e = -std::log( std::max( rng.uniform(), 1e-7f ) );
         const double gap = ( ( 1.0f - pulse ) * e + pulse ) / rateNow * fs;
         v.m_excite *= std::exp( -static_cast<float>( gap / fs ) / BurstTau );
         t += std::max( gap, 1.0 );
@@ -3403,9 +3434,9 @@ void Engine::updateBed( double dt )
         slot->m_source = 3;
         slot->m_aim = fill;
         slot->m_age = ++m_voiceClock;
-        slot->m_untilNext = m_rng.uniform() * m_cfg.m_gpuBlock;
-        slot->m_pan = 0.6f * m_rng.bipolar();
-        for ( float &w : slot->m_walk ) w = m_rng.bipolar();
+        slot->m_untilNext = m_bedRng.uniform() * m_cfg.m_gpuBlock;
+        slot->m_pan = 0.6f * m_bedRng.bipolar();
+        for ( float &w : slot->m_walk ) w = m_bedRng.bipolar();
     }
 }
 

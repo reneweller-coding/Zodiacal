@@ -578,7 +578,7 @@ void testGpu()
     // 9. the strand (30.11.2026): a tone of three partials no single one of which is its pitch (220, 550, 1210 Hz),
     //    held on one place and moved up three semitones, grains of 80 ms every 40 ms: read on where the last grain goes
     //    on best (WSOLA) it stands as the tone (as one long grain of it does: three partials beat in 10 ms of it too);
-    //    read at the place every time it beats at the grains' rate
+    //    read at the place every time it beats at the grains' rate; read backwards (Reverse, 01.12.2026) it stands too
     {
         CorpusData         wc;
         std::vector<float> L, R;
@@ -587,9 +587,9 @@ void testGpu()
         GrainEngine wg;
         if ( wg.open( cfg, &error ) && wg.upload( wc, 0, &error ) )
         {
-            double    rms[3] = {}, flutter[3] = {};
+            double    rms[4] = {}, flutter[4] = {};
             const int hop = static_cast<int>( 0.04 * cfg.sampleRate );
-            for ( int k = 0; k < 3; ++k )
+            for ( int k = 0; k < 4; ++k )
             {
                 wg.clearGrains();
                 std::vector<float> got;
@@ -599,7 +599,7 @@ void testGpu()
                 {
                     GrainRequest q = request( slot );
                     int          count = 0;
-                    if ( next < ( b + 1 ) * cfg.blockSize && ( k < 2 || born == 0 ) )
+                    if ( next < ( b + 1 ) * cfg.blockSize && ( k != 2 || born == 0 ) )
                     {
                         slot = ( slot + 1 ) % cfg.maxGrains;
                         q.m_template[9] = 1.0f;
@@ -614,8 +614,11 @@ void testGpu()
                         q.m_gainL = q.m_gainR = 0.2f;
                         q.m_stream = 0;
                         q.m_onsetSample = next - b * cfg.blockSize;
-                        q.m_flags = k == 1 ? REQ_STRAND : REQ_ANCHOR;
-                        if ( born > 0 ) q.m_flags = k == 1 ? ( REQ_STRAND | REQ_FOLLOW ) : REQ_FOLLOW;
+                        q.m_flags = k == 1 ? REQ_STRAND : k == 3 ? ( REQ_STRAND | REQ_REVERSE ) : REQ_ANCHOR;
+                        if ( born > 0 )
+                            q.m_flags = k == 1   ? ( REQ_STRAND | REQ_FOLLOW )
+                                        : k == 3 ? ( REQ_STRAND | REQ_FOLLOW | REQ_REVERSE )
+                                                 : REQ_FOLLOW;
                         q.m_hop = static_cast<float>( hop );
                         q.m_alignHz = static_cast<float>( 220.0 * std::pow( 2.0, 3.0 / 12.0 ) );
                         if ( k == 2 )
@@ -654,6 +657,10 @@ void testGpu()
                        std::to_string( flutter[0] ) + " at one place, " +
                        std::to_string( 20.0 * std::log10( std::max( rms[1], 1e-12 ) / std::max( rms[0], 1e-12 ) ) ) +
                        " dB" );
+            check( flutter[3] < flutter[2] + 0.02 && rms[3] > 0.7 * rms[1],
+                   "and read backwards: flutter " + std::to_string( flutter[3] ) + ", " +
+                       std::to_string( 20.0 * std::log10( std::max( rms[3], 1e-12 ) / std::max( rms[1], 1e-12 ) ) ) +
+                       " dB against forwards" );
         }
         else
             check( false, "the strand test's corpus goes up: " + error );
@@ -861,6 +868,12 @@ void testModulation()
     // Depth 0: a near voice is dry (Phase 7.3), and with no hall to sustain it the resonated note stands 5-12 times
     // over the noise, not 20 -- the resonators are tested here, the planes in testPlanes
     r->setParam( ParamIdE::PLANE_DEPTH, 0.0f );
+    // no floor, ground, sub or bed (01.12.2026): they read the noise too and level themselves by what they hear, and
+    // as strands drew other places for the voice the noise's share at 220 Hz moved four-fold without the resonators
+    r->setParam( ParamIdE::FLOOR, 0.0f );
+    r->setParam( ParamIdE::GROUND, 0.0f );
+    r->setParam( ParamIdE::SUB, 0.0f );
+    r->setParam( ParamIdE::BED, 0.0f );
     double shares[2];
     for ( int pass = 0; pass < 2; ++pass )
     {
@@ -1093,7 +1106,9 @@ void testBedAndTame()
             check( false, "an engine for the bed" );
             return;
         }
-        e->noteOn( 57, 0.8f, 0 );   // one voice: A3
+        // one voice: A3 -- for the bed A4 (01.12.2026): the bed from C3 played its A3, and a voice of a few strands
+        // of these sines and the bed's long grains on one pitch added or cancelled as their phases met (x1.1 .. x2.6)
+        e->noteOn( pass < 2 ? 69 : 57, 0.8f, 0 );
         std::vector<float> L, R;
         run( *e, 16.0, L, R );
         L.erase( L.begin(), L.begin() + 8 * 48000 );   // the bed comes in over seconds, the tamer listens over six

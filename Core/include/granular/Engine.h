@@ -538,6 +538,7 @@ private:
         float  m_oct = 0.0f;         ///< the octave it drew
         bool   m_octave = false;     ///< moved to its voice's register (REQ_OCTAVE)
         bool   m_choose = true;      ///< its next grain chooses (it begins)
+        bool   m_reverse = false;    ///< it reads backwards (Reverse, 01.12.2026)
     };
     /** @brief One voice: a cloud of grains round a note. */
     struct Voice
@@ -828,6 +829,7 @@ private:
     int                             m_figActive = 0;        ///< how many play (0: none composed)
     float                           m_figMatch = 1.0f;      ///< the chord's voices together (their power's root)
     Rng                             m_figRng;               ///< their dice, from the seed alone
+    Rng                             m_bedRng;               ///< the bed's dice, from the seed alone (01.12.2026)
     std::atomic<int>                m_figPlayed{ 0 };       ///< notes they played since prepare
     std::atomic<int>                m_figClash{ 0 };        ///< of them, the ones that rubbed against a conductor's
     std::atomic<int>                m_figTones{ 0 };        ///< of them, the ones on a conductor's note

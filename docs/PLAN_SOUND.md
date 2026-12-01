@@ -991,12 +991,21 @@ Rich's range (0.25 .. 0.33). Rene: D, for every preset, Rain River too.
 - Level: as strands the presets sounded 2.4 .. 4.3 dB under the grains (they read on into a recording's decays where
   grains chose its stronger places); StrandLiftDb 2.6 brings them within -1.5 .. +1.3 dB of before (median -0.9).
   The bank's levels were measured with the grains and are not measured again.
-- The bed, the ground, the figures and the near events keep their grains; the bed's and the figures' start on their
-  voice's phase (ZODIACAL_ALIGN=0 turns it off), the ground's not: its fifth harmonic fell 2 dB against the
-  fundamental (testGroundHarmonics, which now reads both sides' power).
-- On the chord voices Density, Pulse, Burst, Length Jitter, the window (Shape, Flat) and Reverse no longer act;
-  Length and Coherence set a strand's life, Spray at most 50 ms. ZODIACAL_STRANDS=0 plays the grains as before
-  (for comparing), another number that many strands (at most 12).
+- The bed, the ground, the figures and the near events keep their grains; the figures' (and the near events') start
+  on their voice's phase (ZODIACAL_ALIGN=0 turns it off), the ground's and the bed's not -- few long grains with no
+  noise to lose: the ground's fifth harmonic fell 2 dB against its fundamental (testGroundHarmonics, which now reads
+  both sides' power), a bed on its voice's note cancelled it as often as it added. The bed draws its own dice
+  (m_bedRng): with a voice of a few strands, each keeping its draw for seconds, the bed on or off gave the voice
+  other strands.
+- Density sets how many strands (01.12.2026; Rene: "Ja, bitte mach das mit Density und Reverse"): six at 40 a second
+  (its default), 0.9 more for each doubling, 3 .. 12 (the bank's 5th .. 95th percentile 5.5 .. 3930 a second; the
+  check presets 4 .. 7); the level takes the count unrounded, and a strand over the count lives its life out.
+  Reverse is the share of strands read backwards, as seamless as forwards (a grain matched hop frames over its first
+  frame; the selftest's flutter 0.059 against the tone's 0.058); their scan goes down the clip. Check renders: within
+  -1.4 .. +0.5 dB of six strands; Reverse Pad backwards as loud as forwards, its high noise 0.29 against 0.24.
+- On the chord voices Pulse, Burst, Length Jitter and the window (Shape, Flat) no longer act; Length and Coherence
+  set a strand's life, Spray at most 50 ms. ZODIACAL_STRANDS=0 plays the grains as before (for comparing), another
+  number that many strands whatever Density says (at most 12).
 
 ## 6. Not to do
 

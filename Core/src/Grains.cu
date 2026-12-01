@@ -511,7 +511,8 @@ __global__ void __launch_bounds__( SelectThreads )
         if ( r.m_flags & REQ_STRAND )
         {   // a strand reads on: where its scan has come to, moved to go on from its last grain (wsolaStart)
             const float rate = grainRate( r, c, st.m_semis, fs );
-            double      target = st.m_pos + static_cast<double>( r.m_scan ) * c.m_rate;
+            const bool  rev = ( r.m_flags & REQ_REVERSE ) != 0;   // backwards its scan goes down the clip too
+            double      target = st.m_pos + ( rev ? -1.0 : 1.0 ) * static_cast<double>( r.m_scan ) * c.m_rate;
             if ( c.m_loop )
             {
                 target = fmod( target, static_cast<double>( max( 1, c.m_frames ) ) );
@@ -520,12 +521,16 @@ __global__ void __launch_bounds__( SelectThreads )
             else   // a clip that does not loop holds its last stretch
                 target = fmin( fmax( target, 0.0 ), fmax( 0.0, static_cast<double>( c.m_frames ) - 2.0 -
                                                                    static_cast<double>( rate ) * r.m_length ) );
-            const double natural = st.m_last + static_cast<double>( st.m_lastRate ) * r.m_hop;
+            // read backwards (01.12.2026), a grain overlaps its last one over its stretch's upper part, which
+            // begins hop frames over its first frame -- where the last grain's first frame is: matched there, it
+            // starts that much lower
+            const double shift = rev ? static_cast<double>( rate ) * r.m_hop : 0.0;
+            const double natural = rev ? st.m_last : st.m_last + static_cast<double>( st.m_lastRate ) * r.m_hop;
             const float  period = r.m_alignHz > 0.0f ? rate * fs / r.m_alignHz : 0.0f;
             const int    reach =
                 static_cast<int>( fminf( fmaxf( period, WsolaLeast * c.m_rate ), WsolaMost * c.m_rate ) );
             const float  span = rate * fmaxf( r.m_length - r.m_hop, 0.0f );
-            const double at = wsolaStart( c, audio, target, natural, span, reach, red );   // every thread
+            const double at = wsolaStart( c, audio, target + shift, natural, span, reach, red ) - shift;   // all
             if ( tid != 0 ) return;
             // the anchor's lift at most: a strand reading into a quiet stretch keeps its quiet (a decay stays one)
             float gain = st.m_gain;
