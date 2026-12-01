@@ -78,6 +78,9 @@ constexpr int BedStream = MaxVoices + 5;             ///< the bed's first stream
 constexpr int FigureVoices = 8;                      ///< the figures' voices (Phase 7.5): never a chord voice
 constexpr int FigureStream = MaxVoices + 5 + BedVoices;             ///< the figures' first stream
 constexpr int Streams = MaxVoices + 5 + BedVoices + FigureVoices;   ///< streams the GPU remembers
+constexpr int MaxStrands = 12;                                      ///< strands a voice has at most (30.11.2026)
+constexpr int StrandStream = Streams;                               ///< the strands' streams, MaxStrands a voice
+constexpr int AllStreams = Streams + MaxVoices * MaxStrands;        ///< every stream the GPU remembers
 constexpr int MaxFigures = 4;                                       ///< figures at most (Phase 7.5, Empyrean's)
 constexpr int FigureNotes = 6;                                      ///< notes a figure has at most
 constexpr int FigureAvoid = FigureNotes + 2;   ///< pitches a figure's note may be told to avoid (Empyrean d9c2fc3)
@@ -517,9 +520,29 @@ private:
         float        m_vel;     ///< its velocity
         std::int64_t m_stamp;   ///< the timeline sample it belongs to
     };
+    /**
+     * @brief A strand of a voice (30.11.2026): one place of one recording read on without a seam (Grains.cu
+     *        wsolaStart), fading in and out over its life; a voice's strands, staggered, are its cloud.
+     */
+    struct Strand
+    {
+        bool   m_live = false;       ///< it has begun
+        double m_age = 0.0;          ///< samples since it began, at the block's start
+        double m_life = 0.0;         ///< samples it lives
+        double m_untilNext = 0.0;    ///< samples to its next grain
+        float  m_cents = 0.0f;       ///< its own detune
+        float  m_pan = 0.0f;         ///< its place, off its voice's
+        float  m_far = 0.0f;         ///< its far share
+        int    m_bus = 0;            ///< its bus
+        int    m_gen = -1;           ///< the generation it reads in
+        float  m_oct = 0.0f;         ///< the octave it drew
+        bool   m_octave = false;     ///< moved to its voice's register (REQ_OCTAVE)
+        bool   m_choose = true;      ///< its next grain chooses (it begins)
+    };
     /** @brief One voice: a cloud of grains round a note. */
     struct Voice
     {
+        Strand m_strands[MaxStrands];   ///< its strands (30.11.2026), when the engine plays strands
         int    m_note = -1;          ///< its note, -1 free
         int           m_source = 0;   ///< 0 played, 1 the conductor, 2 the ground, 3 the bed, 4 the second conductor
         float  m_vel = 1.0f;         ///< its velocity
@@ -545,6 +568,7 @@ private:
         bool   m_releasing = false;  ///< let go
         float  m_env = 0.0f;         ///< its envelope, 0 .. 1
         double m_untilNext = 0.0;    ///< samples to its next birth
+        double m_phase = 0.0;        ///< its cloud oscillator's phase, cycles modulo eight (30.11.2026)
         float  m_excite = 0.0f;      ///< the Hawkes process's excitation, births per second
         float  m_walk[4] = {};       ///< its own swarm: pan, brightness, pitch, density
         float  m_pan = 0.0f;         ///< where it stands

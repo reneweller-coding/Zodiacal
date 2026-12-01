@@ -969,6 +969,35 @@ conductors (512 presets): middle note G4 -> E4, over C6 9 -> 2 %, onsets unchang
 Still and field pieces (one in ten, one in five) had been drawn as long as the others, up to twenty-two minutes on one
 chord; now 180 .. 360 s at the most, from the sections' dice.
 
+### 5.20 The cloud as strands (30.11. .. 01.12.2026; Rene: "Dort hoert man immer noch die einzelnen Grains sehr deutlich" -- then, of shorter grains: "Kriegen wir das irgendwie weg?")
+
+Single grains stood out; shorter and more of them (hoerprobe wolke3011 B, C: a quarter and an eighth as long, each
+grain started on its voice's running phase, Grains.cu alignStart) stood less out but added a noise band -- a sum of
+grains from random places is noise as wide as one over their length. Each chord voice now plays as six strands
+(Engine.cpp DefaultStrands, scheduleVoice): a strand reads one place of the library on without a seam -- grains of
+80 ms every 40 ms, each starting within a period of where its last one goes on, where the waveform fits it best
+(WSOLA, Grains.cu wsolaStart: normalised cross-correlation over the overlap) --, a few cents of its own (0.6 of
+Detune, 3 at least), its own place, far share and octave; it fades in and out as a sine over 3 .. 12 s (ten grain
+lengths, shorter at low Coherence), staggered so the six powers add to a constant, and then chooses a new place. The
+cloud comes from the strands, as Empyrean's from its partials. The selftest's strand stands as still as the tone
+itself (flutter 0.058 against the tone's 0.058, 0.18 read at one place).
+
+Six check presets (60 s, A as before, C an eighth as long, D strands), noise in the mids / highs: Cloud Bowl 0.24 /
+0.30, 0.17 / 0.31, 0.10 / 0.14; Scan Bow highs 0.38, 0.45, 0.30; Slow Cloud Keys highs 0.37, -, 0.20; Mosaic Chime
+highs 0.34, 0.49, 0.22; presence peaks a minute down by a third. Choir Psalm about as A (its noise is the breath in
+the recordings); Rain River stays rain, continuous instead of 16 events a minute. The slow fluctuation stays in
+Rich's range (0.25 .. 0.33). Rene: D, for every preset, Rain River too.
+
+- Level: as strands the presets sounded 2.4 .. 4.3 dB under the grains (they read on into a recording's decays where
+  grains chose its stronger places); StrandLiftDb 2.6 brings them within -1.5 .. +1.3 dB of before (median -0.9).
+  The bank's levels were measured with the grains and are not measured again.
+- The bed, the ground, the figures and the near events keep their grains; the bed's and the figures' start on their
+  voice's phase (ZODIACAL_ALIGN=0 turns it off), the ground's not: its fifth harmonic fell 2 dB against the
+  fundamental (testGroundHarmonics, which now reads both sides' power).
+- On the chord voices Density, Pulse, Burst, Length Jitter, the window (Shape, Flat) and Reverse no longer act;
+  Length and Coherence set a strand's life, Spray at most 50 ms. ZODIACAL_STRANDS=0 plays the grains as before
+  (for comparing), another number that many strands (at most 12).
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and

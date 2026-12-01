@@ -498,6 +498,167 @@ void testGpu()
             check( false, "the chord test's corpus goes up: " + error );
     }
 
+    // 8. the cloud's phase (30.11.2026): sixty short grains of a sine read at random places add up to the tone when they
+    //    start on its running phase, and to a fluttering sum of random phases when they do not
+    {
+        GrainEngine ag;
+        if ( ag.open( cfg, &error ) && ag.upload( c, 0, &error ) )
+        {
+            double rms[3] = {}, flutter[3] = {};
+            for ( int k = 0; k < 3; ++k )
+            {
+                ag.clearGrains();
+                std::vector<float>        got;
+                std::vector<GrainRequest> qs;
+                std::uint32_t             dice = 77u;
+                int                       slot = 0;
+                const int                 blocks = static_cast<int>( 1.0 * cfg.sampleRate ) / cfg.blockSize;
+                for ( int b = 0; b < blocks; ++b )
+                {
+                    qs.clear();
+                    for ( int g = 0; g < 8; ++g )
+                    {
+                        GrainRequest q = request( slot );
+                        slot = ( slot + 1 ) % cfg.maxGrains;
+                        q.m_template[9] = 1.0f;   // A: the 220 Hz clip
+                        q.m_harmony = 1.0f;
+                        q.m_shift = 0.0f;
+                        q.m_length = static_cast<float>( 0.02 * cfg.sampleRate );
+                        q.m_flat = 0.0f;
+                        q.m_spray = 1.0f;   // anywhere in a second round the unit
+                        q.m_gainL = q.m_gainR = 0.05f;
+                        dice = dice * 1664525u + 1013904223u;
+                        q.m_seed = dice;
+                        q.m_onsetSample = static_cast<int>( ( dice >> 8 ) % static_cast<std::uint32_t>( cfg.blockSize ) );
+                        if ( k >= 1 )
+                        {
+                            q.m_flags |= REQ_ALIGN;
+                            q.m_alignOverlap = k == 2 ? 60.0f : 0.0f;   // 2: the level given back
+                            q.m_alignHz = 220.0f;
+                            q.m_alignPhase = static_cast<float>( std::fmod(
+                                220.0 * ( static_cast<double>( b ) * cfg.blockSize + q.m_onsetSample ) / cfg.sampleRate,
+                                8.0 ) );
+                        }
+                        qs.push_back( q );
+                    }
+                    ag.render( qs.data(), static_cast<int>( qs.size() ), cfg.maxGrains, out.data() );
+                    got.insert( got.end(), out.begin(), out.begin() + cfg.blockSize );
+                }
+                got.erase( got.begin(), got.begin() + static_cast<std::ptrdiff_t>( 0.2 * cfg.sampleRate ) );
+                double s2 = 0.0;
+                for ( float x : got ) s2 += static_cast<double>( x ) * x;
+                rms[k] = std::sqrt( s2 / static_cast<double>( got.size() ) );
+                // the flutter: the rms of 10 ms stretches against their mean
+                std::vector<double> parts;
+                const size_t        hop = static_cast<size_t>( 0.01 * cfg.sampleRate );
+                for ( size_t i = 0; i + hop <= got.size(); i += hop )
+                {
+                    double p = 0.0;
+                    for ( size_t j = i; j < i + hop; ++j ) p += static_cast<double>( got[j] ) * got[j];
+                    parts.push_back( std::sqrt( p / static_cast<double>( hop ) ) );
+                }
+                double mean = 0.0, var = 0.0;
+                for ( double p : parts ) mean += p / static_cast<double>( parts.size() );
+                for ( double p : parts ) var += ( p - mean ) * ( p - mean ) / static_cast<double>( parts.size() );
+                flutter[k] = std::sqrt( var ) / std::max( mean, 1e-12 );
+            }
+            check( rms[1] > 3.0 * rms[0] && flutter[1] < 0.5 * flutter[0],
+                   "short grains on the running phase add up to the tone: " + std::to_string( rms[1] / rms[0] ) +
+                       " times the random phases' level, flutter " + std::to_string( flutter[1] ) + " against " +
+                       std::to_string( flutter[0] ) );
+            const double db = 20.0 * std::log10( std::max( rms[2], 1e-12 ) / std::max( rms[0], 1e-12 ) );
+            check( std::fabs( db ) < 3.0 && flutter[2] < 0.5 * flutter[0],
+                   "and, their overlap known, at the random phases' level: " + std::to_string( db ) + " dB, flutter " +
+                       std::to_string( flutter[2] ) );
+        }
+        else
+            check( false, "the phase test's corpus goes up: " + error );
+    }
+
+    // 9. the strand (30.11.2026): a tone of three partials no single one of which is its pitch (220, 550, 1210 Hz),
+    //    held on one place and moved up three semitones, grains of 80 ms every 40 ms: read on where the last grain goes
+    //    on best (WSOLA) it stands as the tone (as one long grain of it does: three partials beat in 10 ms of it too);
+    //    read at the place every time it beats at the grains' rate
+    {
+        CorpusData         wc;
+        std::vector<float> L, R;
+        harmonic( { 220.0, 550.0, 1210.0 }, 4.0, L, R );
+        addClip( wc, L.data(), R.data(), static_cast<std::int64_t>( L.size() ), 44100.0, 57, false, "A3 bell", -1, -1 );
+        GrainEngine wg;
+        if ( wg.open( cfg, &error ) && wg.upload( wc, 0, &error ) )
+        {
+            double    rms[3] = {}, flutter[3] = {};
+            const int hop = static_cast<int>( 0.04 * cfg.sampleRate );
+            for ( int k = 0; k < 3; ++k )
+            {
+                wg.clearGrains();
+                std::vector<float> got;
+                int                slot = 0, next = 0, born = 0;
+                const int          blocks = static_cast<int>( 1.2 * cfg.sampleRate ) / cfg.blockSize;
+                for ( int b = 0; b < blocks; ++b )
+                {
+                    GrainRequest q = request( slot );
+                    int          count = 0;
+                    if ( next < ( b + 1 ) * cfg.blockSize && ( k < 2 || born == 0 ) )
+                    {
+                        slot = ( slot + 1 ) % cfg.maxGrains;
+                        q.m_template[9] = 1.0f;
+                        q.m_harmony = 1.0f;
+                        q.m_shift = 0.0f;
+                        q.m_cents = 300.0f;
+                        q.m_length = static_cast<float>( 2 * hop );
+                        q.m_shape = 0.0f;
+                        q.m_flat = 0.0f;
+                        q.m_spray = 0.0f;
+                        q.m_scan = 0.0f;
+                        q.m_gainL = q.m_gainR = 0.2f;
+                        q.m_stream = 0;
+                        q.m_onsetSample = next - b * cfg.blockSize;
+                        q.m_flags = k == 1 ? REQ_STRAND : REQ_ANCHOR;
+                        if ( born > 0 ) q.m_flags = k == 1 ? ( REQ_STRAND | REQ_FOLLOW ) : REQ_FOLLOW;
+                        q.m_hop = static_cast<float>( hop );
+                        q.m_alignHz = static_cast<float>( 220.0 * std::pow( 2.0, 3.0 / 12.0 ) );
+                        if ( k == 2 )
+                        {   // the tone as it is: one grain over all of it
+                            q.m_flags = 0;
+                            q.m_length = static_cast<float>( 1.3 * cfg.sampleRate );
+                            q.m_flat = 0.95f;
+                        }
+                        count = 1;
+                        ++born;
+                        next += hop;
+                    }
+                    wg.render( &q, count, cfg.maxGrains, out.data() );
+                    got.insert( got.end(), out.begin(), out.begin() + cfg.blockSize );
+                }
+                got.erase( got.begin(), got.begin() + static_cast<std::ptrdiff_t>( 0.2 * cfg.sampleRate ) );
+                double s2 = 0.0;
+                for ( float x : got ) s2 += static_cast<double>( x ) * x;
+                rms[k] = std::sqrt( s2 / static_cast<double>( got.size() ) );
+                std::vector<double> parts;
+                const size_t        part = static_cast<size_t>( 0.01 * cfg.sampleRate );
+                for ( size_t i = 0; i + part <= got.size(); i += part )
+                {
+                    double p = 0.0;
+                    for ( size_t j = i; j < i + part; ++j ) p += static_cast<double>( got[j] ) * got[j];
+                    parts.push_back( std::sqrt( p / static_cast<double>( part ) ) );
+                }
+                double mean = 0.0, var = 0.0;
+                for ( double p : parts ) mean += p / static_cast<double>( parts.size() );
+                for ( double p : parts ) var += ( p - mean ) * ( p - mean ) / static_cast<double>( parts.size() );
+                flutter[k] = std::sqrt( var ) / std::max( mean, 1e-12 );
+            }
+            check( flutter[1] < flutter[2] + 0.02 && flutter[1] < 0.5 * flutter[0] && rms[1] > 0.0,
+                   "a strand read on where its last grain goes on stands as the tone: flutter " +
+                       std::to_string( flutter[1] ) + " (the tone's own " + std::to_string( flutter[2] ) + ") against " +
+                       std::to_string( flutter[0] ) + " at one place, " +
+                       std::to_string( 20.0 * std::log10( std::max( rms[1], 1e-12 ) / std::max( rms[0], 1e-12 ) ) ) +
+                       " dB" );
+        }
+        else
+            check( false, "the strand test's corpus goes up: " + error );
+    }
+
     // 7. a quarter of a million slots summed in one block
     GrainEngine big;
     GrainConfig bc = cfg;
@@ -854,16 +1015,16 @@ void testGroundHarmonics()
         return;
     }
     e->noteOn( 74, 0.8f, 0 );   // D5: the ground on D2 (73.4 Hz)
-    // eighteen seconds measured, on the middle: the ground is two halves, left and right (Phase 7.3), and over six
-    // seconds which octave its few grains were drawn into moved the fifth by 5 dB
+    // eighteen seconds measured, both sides' power: the ground is two halves, left and right (Phase 7.3) -- on the
+    // middle, how the halves' partials met moved the fifth by 4 dB (-8.4 .. -12.5 dB as the voice's grains or strands
+    // drew other dice before the ground's, 01.12.2026)
     run( *e, 24.0, L, R );
     L.erase( L.begin(), L.begin() + 6 * 48000 );
     R.erase( R.begin(), R.begin() + 6 * 48000 );
-    for ( size_t i = 0; i < L.size(); ++i ) L[i] = 0.5f * ( L[i] + R[i] );
-    const double f0 = 73.416, p1 = powerNear( L, f0, 25.0, DefaultSampleRate );
-    const double p2 = powerNear( L, 2.0 * f0, 25.0, DefaultSampleRate ),
-                 p3 = powerNear( L, 3.0 * f0, 25.0, DefaultSampleRate );
-    const double p5 = powerNear( L, 5.0 * f0, 25.0, DefaultSampleRate );
+    const double f0 = 73.416;
+    auto         both = [&]( double hz )
+    { return 0.5 * ( powerNear( L, hz, 25.0, DefaultSampleRate ) + powerNear( R, hz, 25.0, DefaultSampleRate ) ); };
+    const double p1 = both( f0 ), p2 = both( 2.0 * f0 ), p3 = both( 3.0 * f0 ), p5 = both( 5.0 * f0 );
     auto         db = []( double a, double b )
     { return std::to_string( 10.0 * std::log10( std::max( a, 1e-30 ) / std::max( b, 1e-30 ) ) ); };
     check( p1 > 0.01 && p2 > p1 / 16.0 && p3 > p1 / 16.0,

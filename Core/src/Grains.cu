@@ -26,6 +26,18 @@ constexpr float  NoiseFit = 0.35f;          ///< how well a noise unit "fits" an
 constexpr float  OctavesOfBright = 6.6439f; ///< octaves from 100 Hz to 10 kHz, the brightness axis
 constexpr int    BlockBudget = 4 << 20;     ///< units scored per block at most, over all requests (a dense haze samples)
 constexpr int    LeastCap = 4096;           ///< units a request scores at least (all of them when there are fewer)
+// the cloud's phase (30.11.2026, alignStart)
+constexpr float AlignMaxPeriod = 4096.0f;   ///< a heard period longer than this many of the clip's frames is not aligned
+constexpr int   AlignMaxFrames = 8192;      ///< frames the phase is read over at most (four periods, fewer down there)
+constexpr int   AlignOctaves = 6;           ///< octaves of the note it looks in for the partial to align ...
+constexpr int   AlignLowest = -3;           ///< ... from this one (three under the note to two over it)
+constexpr float AlignCoherence = 0.7f;      ///< how much of the in-phase sum's lift a grain's level gives back (real grains
+                                            ///< hold only part of it: detune, vibrato -- Choir Psalm 0.44, Cloud Bowl 0.82,
+                                            ///< Mosaic Chime 0.97 kept each level)
+// the strands (30.11.2026, wsolaStart)
+constexpr int   WsolaProducts = 1024;   ///< products a candidate's likeness sums at most (a longer overlap in steps)
+constexpr float WsolaLeast = 0.004f;    ///< seconds of its clip a strand's grain may move by at least ...
+constexpr float WsolaMost = 0.02f;      ///< ... and at most (a period of its voice's pitch between)
 // Phase 7.2 (19.11.2026): harmony
 constexpr float ForeignCost = 1.5f;       ///< cost of a unit's power on notes its voice's template does not hold
 constexpr float ForeignEdge = 0.05f;      ///< a template weight under this is a foreign note
@@ -78,14 +90,16 @@ struct DevGrain
 };
 static_assert( sizeof( DevGrain ) == 64, "a slot is 64 bytes" );
 
-/** @brief A voice's last grain, for the scan. */
+/** @brief A voice's last grain, for the scan; or a strand's (REQ_STRAND). */
 struct DevStream
 {
-    double m_pos;     ///< where in its clip it last read, frames
-    int    m_clip;    ///< which clip, -1 none yet
-    int    m_gen;     ///< in which generation
-    float  m_semis;   ///< its transposition
-    float  m_gain;    ///< its unit's gain
+    double m_pos;        ///< where in its clip it last read, frames (a strand: where it began)
+    int    m_clip;       ///< which clip, -1 none yet
+    int    m_gen;        ///< in which generation
+    float  m_semis;      ///< its transposition
+    float  m_gain;       ///< its unit's gain
+    double m_last;       ///< a strand: the frame its last grain began at ...
+    float  m_lastRate;   ///< ... and that grain's frames per sample
 };
 
 /**
@@ -158,6 +172,228 @@ __device__ __forceinline__ float presTrim( float pres, float semis, float bright
 }
 
 /**
+ * @brief A grain's speed through its clip.
+ * @param[in] r      the request (its cents)
+ * @param[in] clip   its clip
+ * @param[in] semis  its transposition, semitones
+ * @param[in] fs     the engine's rate
+ * @return frames of the clip per output sample, positive
+ */
+__device__ __forceinline__ float grainRate( const GrainRequest &r, const DevClip &clip, float semis, float fs )
+{
+    const float base = clip.m_rate / fs;
+    const float rate = exp2f( ( semis + r.m_cents * 0.01f ) * ( 1.0f / 12.0f ) ) * base;
+    return fminf( fmaxf( rate, base * 0.125f ), base * 8.0f );
+}
+
+/**
+ * @brief The cloud's phase (30.11.2026; the user: "ganz viele kleine kurze Grains ... so dass echte, dichte Wolken
+ *        entstehen, wie eben in Empyrean"). Short grains read at random phases add up to a partial that flutters at
+ *        the rate they come and go, and smear its pitch over a window's width; the grain is moved by less than a
+ *        period instead, so that its partial at the heard frequency m_alignHz starts on the voice's running phase --
+ *        the voice's grains then add up to one standing tone, as Empyrean's partials, whatever each one's colour.
+ *        The phase is the source's own, read over four periods round the grain's middle. Every thread of the block
+ *        calls it (they share the sums); a grain played backwards, a noise unit's -- whatever it reads -- or a period
+ *        out of range is left where it was.
+ *        Added in phase, the partial of N overlapping grains stands N / 2 times as high where it stood sqrt(3 N / 8)
+ *        at random phases: the grain comes in quieter by as much as its partial's share tau of its power lifts the
+ *        sum, 1 / sqrt( 1 + AlignCoherence tau ( 2 N / 3 - 1 ) ), so the voice keeps its level and its noise
+ *        recedes behind the tone.
+ * @param[in] r           the request (REQ_ALIGN, m_alignHz, m_alignPhase)
+ * @param[in] clip        its clip
+ * @param[in] audio       its generation's audio
+ * @param[in] start       the frame it would start reading at
+ * @param[in] semis       its transposition, semitones
+ * @param[in] length      its length, samples
+ * @param[in] fs          the engine's rate
+ * @param[in] red         shared scratch, 3 x AlignOctaves floats per thread
+ * @param[out] cohere     receives the gain factor that keeps the voice's level (1 when it is left where it was)
+ * @return the frame it starts reading at
+ */
+__device__ double alignStart( const GrainRequest &r, const DevClip &clip, const short2 *__restrict__ audio, double start,
+                              float semis, float length, float fs, float *red, float &cohere )
+{
+    cohere = 1.0f;
+    if ( !( r.m_flags & REQ_ALIGN ) || ( r.m_flags & REQ_REVERSE ) || !( r.m_alignHz > 0.0f ) || clip.m_frames < 64 )
+        return start;
+    const int    tid = threadIdx.x, nt = blockDim.x;
+    const float  rate = grainRate( r, clip, semis, fs );
+    const double mid = start + 0.5 * static_cast<double>( rate ) * static_cast<double>( length );
+    // the octaves round the note: a clip whose note is not known keeps its own octave, so the partial the grain holds
+    // on the note's pitch class may lie octaves off m_alignHz -- the strongest of them is the one aligned
+    float re[AlignOctaves], im[AlignOctaves], pw[AlignOctaves];
+    for ( int o = 0; o < AlignOctaves; ++o )
+    {
+        re[o] = im[o] = pw[o] = 0.0f;
+        const float P = rate * fs / ( r.m_alignHz * exp2f( static_cast<float>( o + AlignLowest ) ) );
+        if ( !( P >= 3.0f && P <= AlignMaxPeriod ) ) continue;
+        const int   M = min( AlignMaxFrames, max( 16, static_cast<int>( 4.0f * P ) ) );
+        const int   i0 = static_cast<int>( floor( mid ) ) - M / 2;
+        const float off = static_cast<float>( static_cast<double>( i0 ) - start );   // the first frame from the start
+        const float w0 = 6.2831853f / P;
+        for ( int j = tid; j < M; j += nt )
+        {
+            int idx = i0 + j;
+            if ( clip.m_loop )
+            {
+                idx %= clip.m_frames;
+                if ( idx < 0 ) idx += clip.m_frames;
+            }
+            else if ( idx < 0 || idx >= clip.m_frames )
+                continue;
+            const short2 s = audio[clip.m_offset + idx];
+            const float  x = static_cast<float>( s.x ) + static_cast<float>( s.y );
+            const float  w =
+                0.5f - 0.5f * __cosf( 6.2831853f * ( static_cast<float>( j ) + 0.5f ) / static_cast<float>( M ) );
+            float sn, cs;
+            __sincosf( w0 * ( off + static_cast<float>( j ) ), &sn, &cs );
+            re[o] += x * w * cs;
+            im[o] -= x * w * sn;
+            pw[o] += x * x * w;
+        }
+    }
+    for ( int o = 0; o < AlignOctaves; ++o )
+    {
+        red[( 3 * o ) * nt + tid] = re[o];
+        red[( 3 * o + 1 ) * nt + tid] = im[o];
+        red[( 3 * o + 2 ) * nt + tid] = pw[o];
+    }
+    __syncthreads();
+    for ( int half = nt / 2; half > 0; half >>= 1 )
+    {
+        if ( tid < half )
+            for ( int k = 0; k < 3 * AlignOctaves; ++k ) red[k * nt + tid] += red[k * nt + tid + half];
+        __syncthreads();
+    }
+    // the strongest octave, by its amplitude (the sums over half the window's length)
+    int   best = -1;
+    float bestAmp = 0.0f, bestP = 0.0f;
+    for ( int o = 0; o < AlignOctaves; ++o )
+    {
+        const float P = rate * fs / ( r.m_alignHz * exp2f( static_cast<float>( o + AlignLowest ) ) );
+        if ( !( P >= 3.0f && P <= AlignMaxPeriod ) ) continue;
+        const int   M = min( AlignMaxFrames, max( 16, static_cast<int>( 4.0f * P ) ) );
+        const float a = hypotf( red[( 3 * o ) * nt], red[( 3 * o + 1 ) * nt] ) / ( 0.5f * static_cast<float>( M ) );
+        if ( a > bestAmp )
+        {
+            bestAmp = a;
+            best = o;
+            bestP = P;
+        }
+    }
+    const float sre = best >= 0 ? red[( 3 * best ) * nt] : 0.0f, sim = best >= 0 ? red[( 3 * best + 1 ) * nt] : 0.0f;
+    const float power = best >= 0 ? red[( 3 * best + 2 ) * nt] : 0.0f;
+    __syncthreads();   // red may be used again by the caller
+    if ( best < 0 || ( sre == 0.0f && sim == 0.0f ) ) return start;
+    // the partial's share of the window's power: A = 2 a for the window's sums, its power A^2 / 2 against the mean
+    // square (the window's sum is half its length)
+    const int   M = min( AlignMaxFrames, max( 16, static_cast<int>( 4.0f * bestP ) ) );
+    const float tau = fminf( 1.0f, 2.0f * bestAmp * bestAmp / fmaxf( power / ( 0.5f * static_cast<float>( M ) ), 1e-12f ) );
+    const float N = fmaxf( r.m_alignOverlap, 1.0f );
+    cohere = rsqrtf( 1.0f + AlignCoherence * tau * fmaxf( 2.0f * N / 3.0f - 1.0f, 0.0f ) );
+    const double have = static_cast<double>( atan2f( sim, sre ) ) * ( 1.0 / 6.283185307179586 );   // cycles at start
+    // the voice's running phase at the onset, in the octave found (m_alignPhase is kept modulo eight cycles: three
+    // octaves down still know where they are)
+    double want = static_cast<double>( r.m_alignPhase ) * exp2( static_cast<double>( best + AlignLowest ) );
+    want -= floor( want );
+    double d = want - have;
+    d -= floor( d + 0.5 );   // -0.5 .. 0.5 of a period
+    return start + d * static_cast<double>( bestP );
+}
+
+/**
+ * @brief One frame of a clip, its channels summed (0 outside a clip that does not loop).
+ * @param[in] clip   the clip
+ * @param[in] audio  its generation's audio
+ * @param[in] idx    the frame
+ * @return the frame's mono value
+ */
+__device__ __forceinline__ float monoAt( const DevClip &clip, const short2 *__restrict__ audio, int idx )
+{
+    if ( clip.m_loop )
+    {
+        idx %= clip.m_frames;
+        if ( idx < 0 ) idx += clip.m_frames;
+    }
+    else if ( idx < 0 || idx >= clip.m_frames )
+        return 0.0f;
+    const short2 v = audio[clip.m_offset + idx];
+    return static_cast<float>( v.x ) + static_cast<float>( v.y );
+}
+
+/**
+ * @brief Where a strand's grain starts (30.11.2026; the user: "Kriegen wir das irgendwie weg?" -- the noise short
+ *        grains from random places add). WSOLA: of the frames within reach of where the strand's scan has come to,
+ *        the one whose stretch of the clip is most like the stretch its last grain goes on into, over the samples the
+ *        two overlap -- the new grain continues the last one's waveform, every partial of it, and the strand sums to
+ *        the recording itself, held, slowed or transposed, without a noise of its own. Every thread of the block
+ *        calls it (they share the candidates).
+ * @param[in] clip     its clip
+ * @param[in] audio    its generation's audio
+ * @param[in] target   the frame the scan has come to
+ * @param[in] natural  the frame the strand's last grain reads at the new one's onset
+ * @param[in] span     frames the two overlap over
+ * @param[in] reach    frames it may move by, either way
+ * @param[in] red      shared scratch, WsolaProducts + 2 x blockDim floats
+ * @return the frame it starts reading at
+ */
+__device__ double wsolaStart( const DevClip &clip, const short2 *__restrict__ audio, double target, double natural,
+                              float span, int reach, float *red )
+{
+    const int tid = threadIdx.x, nt = blockDim.x;
+    if ( clip.m_frames < 64 || span < 16.0f || reach < 1 ) return target;
+    const int step = max( 1, static_cast<int>( ceilf( span / static_cast<float>( WsolaProducts ) ) ) );
+    const int count = min( WsolaProducts, static_cast<int>( span ) / step );
+    const int n0 = static_cast<int>( floor( natural ) );
+    const int t0 = static_cast<int>( floor( target ) );
+    int       lo = t0 - reach, hi = t0 + reach;
+    if ( !clip.m_loop )
+    {   // both stretches inside the clip: past its end there is nothing to go on into
+        lo = max( lo, 0 );
+        hi = min( hi, clip.m_frames - 1 - count * step );
+        if ( hi < lo || n0 < 0 || n0 + count * step >= clip.m_frames ) return target;
+    }
+    float *a = red, *score = red + WsolaProducts, *where = red + WsolaProducts + nt;
+    for ( int j = tid; j < count; j += nt ) a[j] = monoAt( clip, audio, n0 + j * step );
+    __syncthreads();
+    float myScore = -1e30f;
+    int   myOff = 0;
+    for ( int c = lo + tid; c <= hi; c += nt )
+    {
+        float ab = 0.0f, bb = 0.0f;
+        for ( int j = 0; j < count; ++j )
+        {
+            const float b = monoAt( clip, audio, c + j * step );
+            ab += a[j] * b;
+            bb += b * b;
+        }
+        const float sc = ab * rsqrtf( bb + 1.0f );
+        if ( sc > myScore )
+        {
+            myScore = sc;
+            myOff = c - lo;
+        }
+    }
+    score[tid] = myScore;
+    where[tid] = static_cast<float>( myOff );   // under 2 reach: exact as a float
+    __syncthreads();
+    for ( int half = nt / 2; half > 0; half >>= 1 )
+    {
+        if ( tid < half && score[tid + half] > score[tid] )
+        {
+            score[tid] = score[tid + half];
+            where[tid] = where[tid + half];
+        }
+        __syncthreads();
+    }
+    const float  best = score[0];
+    const double off = static_cast<double>( where[0] );
+    __syncthreads();   // red may be used again by the caller
+    if ( !( best > 0.0f ) ) return target;   // nothing like it (silence): where the scan says
+    return static_cast<double>( lo ) + off + ( natural - static_cast<double>( n0 ) );
+}
+
+/**
  * @brief Writes a newborn grain into its slot.
  * @param[out] g      the slot
  * @param[in]  r      the request
@@ -168,13 +404,12 @@ __device__ __forceinline__ float presTrim( float pres, float semis, float bright
  * @param[in]  gen    its generation
  * @param[in]  fs     the engine's rate
  * @param[in]  units  its generation's units (the gains of the stretch it reads)
+ * @return the frame it starts at (kept inside a clip that does not loop)
  */
-__device__ void bear( DevGrain &g, const GrainRequest &r, const DevClip &clip, double start, float semis, float gain,
+__device__ double bear( DevGrain &g, const GrainRequest &r, const DevClip &clip, double start, float semis, float gain,
                       int gen, float fs, const float4 *__restrict__ units )
 {
-    const float base = clip.m_rate / fs;
-    float       rate = exp2f( ( semis + r.m_cents * 0.01f ) * ( 1.0f / 12.0f ) ) * base;
-    rate = fminf( fmaxf( rate, base * 0.125f ), base * 8.0f );
+    const float rate = grainRate( r, clip, semis, fs );
     const bool  rev = ( r.m_flags & REQ_REVERSE ) != 0;
     const float inc = rev ? -rate : rate;
     int         length = max( 1, static_cast<int>( r.m_length ) );
@@ -200,6 +435,7 @@ __device__ void bear( DevGrain &g, const GrainRequest &r, const DevClip &clip, d
         }
         gain = fminf( gain, least * SpanLiftSlack );
     }
+    const double first = start;
     if ( rev ) start += static_cast<double>( rate ) * length;   // backwards over the same stretch
     const int age = -r.m_onsetSample;
     // the read position belongs to the age, which is negative before the onset
@@ -226,6 +462,7 @@ __device__ void bear( DevGrain &g, const GrainRequest &r, const DevClip &clip, d
     g.m_hi = clip.m_offset + clip.m_frames;
     g.m_loop = clip.m_loop;
     g.m_bus = r.m_bus;
+    return first;
 }
 
 /**
@@ -244,12 +481,15 @@ __device__ void bear( DevGrain &g, const GrainRequest &r, const DevClip &clip, d
  * @param[in]     fs       the engine's rate
  * @param[in]     cap      units one request scores at most (an even sample of the rest)
  * @param[in]     phase    0: the requests that choose; 1: the ones that follow (after the anchors are written)
+ * @param[in]     audio0   generation 0's audio (the cloud's phase is read from it)
+ * @param[in]     audio1   generation 1's
  */
 __global__ void __launch_bounds__( SelectThreads )
     chooseKernel( const GrainRequest *__restrict__ req, const float4 *__restrict__ units0,
                   const float4 *__restrict__ units1, int nUnits0, int nUnits1, const DevClip *__restrict__ clips0,
                   const DevClip *__restrict__ clips1, DevGrain *__restrict__ grains, DevStream *__restrict__ streams,
-                  int nStreams, GrainChoice *__restrict__ choices, float fs, int cap, int phase )
+                  int nStreams, GrainChoice *__restrict__ choices, float fs, int cap, int phase,
+                  const short2 *__restrict__ audio0, const short2 *__restrict__ audio1 )
 {
     const GrainRequest &r = req[blockIdx.x];
     const int           tid = threadIdx.x;
@@ -260,13 +500,54 @@ __global__ void __launch_bounds__( SelectThreads )
     const float4 *__restrict__ units = gen ? units1 : units0;
     const int nUnits = gen ? nUnits1 : nUnits0;
     const DevClip *__restrict__ clips = gen ? clips1 : clips0;
+    const short2 *__restrict__ audio = gen ? audio1 : audio0;
     if ( nUnits <= 0 ) return;   // a generation being filled: no grain
+    __shared__ float red[3 * AlignOctaves * SelectThreads];   // alignStart's sums (18 KB)
     // 1. Follow: read on in the voice's clip from its anchor (read only: the order of the blocks does not matter).
     if ( ( r.m_flags & REQ_FOLLOW ) && haveStream && streams[s].m_clip >= 0 && streams[s].m_gen == gen )
     {
-        if ( tid != 0 ) return;
         const DevStream &st = streams[s];
         const DevClip   &c = clips[st.m_clip];
+        if ( r.m_flags & REQ_STRAND )
+        {   // a strand reads on: where its scan has come to, moved to go on from its last grain (wsolaStart)
+            const float rate = grainRate( r, c, st.m_semis, fs );
+            double      target = st.m_pos + static_cast<double>( r.m_scan ) * c.m_rate;
+            if ( c.m_loop )
+            {
+                target = fmod( target, static_cast<double>( max( 1, c.m_frames ) ) );
+                if ( target < 0.0 ) target += c.m_frames;
+            }
+            else   // a clip that does not loop holds its last stretch
+                target = fmin( fmax( target, 0.0 ), fmax( 0.0, static_cast<double>( c.m_frames ) - 2.0 -
+                                                                   static_cast<double>( rate ) * r.m_length ) );
+            const double natural = st.m_last + static_cast<double>( st.m_lastRate ) * r.m_hop;
+            const float  period = r.m_alignHz > 0.0f ? rate * fs / r.m_alignHz : 0.0f;
+            const int    reach =
+                static_cast<int>( fminf( fmaxf( period, WsolaLeast * c.m_rate ), WsolaMost * c.m_rate ) );
+            const float  span = rate * fmaxf( r.m_length - r.m_hop, 0.0f );
+            const double at = wsolaStart( c, audio, target, natural, span, reach, red );   // every thread
+            if ( tid != 0 ) return;
+            // the anchor's lift at most: a strand reading into a quiet stretch keeps its quiet (a decay stays one)
+            float gain = st.m_gain;
+            if ( c.m_units > 0 )
+            {
+                int k = static_cast<int>( floor( at / UnitHop ) );
+                k = c.m_loop ? ( k % c.m_units + c.m_units ) % c.m_units : min( c.m_units - 1, max( 0, k ) );
+                gain = fminf( gain, __ldg( units + UnitWords * ( c.m_firstUnit + k ) + 3 ).w *
+                                        presTrim( __ldg( units + UnitWords * ( c.m_firstUnit + k ) + 5 ).z,
+                                                  st.m_semis, r.m_bright ) );
+            }
+            double used = bear( grains[r.m_slot], r, c, at, st.m_semis, gain, gen, fs, units );
+            if ( c.m_loop && c.m_frames > 0 )
+            {
+                used = fmod( used, static_cast<double>( c.m_frames ) );
+                if ( used < 0.0 ) used += c.m_frames;
+            }
+            streams[s].m_last = used;
+            streams[s].m_lastRate = rate;
+            choices[blockIdx.x] = { -1, st.m_clip, st.m_semis + r.m_cents * 0.01f, 0.0f };
+            return;
+        }
         double           pos = st.m_pos + static_cast<double>( r.m_scan ) * c.m_rate;
         // the scan wraps round its clip, a loop or not: it goes on as long as the voice does
         pos = fmod( pos, static_cast<double>( max( 1, c.m_frames ) ) );
@@ -274,6 +555,9 @@ __global__ void __launch_bounds__( SelectThreads )
         const float jitter = ( unit01( hash2( r.m_seed, 0xA11CEu ) ) * 2.0f - 1.0f ) * r.m_spray * c.m_rate;
         double      at = pos + jitter;
         if ( !c.m_loop ) at = fmin( fmax( at, 0.0 ), static_cast<double>( max( 0, c.m_frames - 1 ) ) );
+        float cohere = 1.0f;
+        at = alignStart( r, c, audio, at, st.m_semis, r.m_length, fs, red, cohere );   // every thread
+        if ( tid != 0 ) return;
         // the gain of the unit it reads at, not its anchor's: a scan from a quiet place into a loud one would
         // otherwise carry the quiet place's lift with it (12.11.2026: Scan River 14 dB too loud)
         float gain = st.m_gain;
@@ -283,7 +567,7 @@ __global__ void __launch_bounds__( SelectThreads )
             gain = __ldg( units + UnitWords * ( c.m_firstUnit + k ) + 3 ).w *
                    presTrim( __ldg( units + UnitWords * ( c.m_firstUnit + k ) + 5 ).z, st.m_semis, r.m_bright );
         }
-        bear( grains[r.m_slot], r, c, at, st.m_semis, gain, gen, fs, units );
+        bear( grains[r.m_slot], r, c, at, st.m_semis, gain * cohere, gen, fs, units );
         choices[blockIdx.x] = { -1, st.m_clip, st.m_semis + r.m_cents * 0.01f, 0.0f };
         return;
     }
@@ -399,10 +683,10 @@ __global__ void __launch_bounds__( SelectThreads )
         }
         __syncthreads();
     }
-    if ( tid != 0 ) return;
-    const int ui = bestUnit[0];
+    const int ui = bestUnit[0];   // every thread reads the winner: alignStart wants them all
     if ( ui < 0 )
     {
+        if ( tid != 0 ) return;
         grains[r.m_slot].m_length = 0;
         choices[blockIdx.x] = { -1, -1, 0.0f, -1e30f };
         return;
@@ -418,16 +702,22 @@ __global__ void __launch_bounds__( SelectThreads )
     // exact tuning (Phase 7.2): the unit's own distance from equal temperament comes off, so a unit 40 cents sharp
     // lands where its note is asked, not 40 cents beside it; the followers read on with it
     const float semis = bestSemis[0] - 0.01f * pu.x;
-    const float gain = d.w * presTrim( pu.z, semis, r.m_bright );
-    bear( grains[r.m_slot], r, c, at, semis, gain, gen, fs, units );
-    if ( haveStream && ( r.m_flags & REQ_ANCHOR ) )
+    float cohere = 1.0f;
+    at = alignStart( r, c, audio, at, semis, r.m_length, fs, red, cohere );   // every thread
+    if ( tid != 0 ) return;
+    const float  gain = d.w * presTrim( pu.z, semis, r.m_bright );
+    const double used = bear( grains[r.m_slot], r, c, at, semis, gain * cohere, gen, fs, units );
+    // an anchor, or a strand's grain that chose (its first, or one whose strand had nothing to read on from)
+    if ( haveStream && ( r.m_flags & ( REQ_ANCHOR | REQ_STRAND ) ) )
     {
         DevStream &st = streams[s];
-        st.m_pos = e.y;
+        st.m_pos = ( r.m_flags & REQ_STRAND ) ? used : static_cast<double>( e.y );   // a strand scans from its start
         st.m_clip = e.x;
         st.m_gen = gen;
         st.m_semis = semis;
         st.m_gain = gain;
+        st.m_last = used;
+        st.m_lastRate = grainRate( r, c, semis, fs );
     }
     choices[blockIdx.x] = { ui, e.x, semis + r.m_cents * 0.01f, bestScore[0] };
 }
@@ -780,7 +1070,7 @@ bool GrainEngine::render( const GrainRequest *requests, int count, int highWater
             chooseKernel<<<count, SelectThreads, 0, d.m_stream>>>(
                 d.m_dReq, d.m_units[0], d.m_units[1], d.m_nUnits[0], d.m_nUnits[1], d.m_clips[0], d.m_clips[1],
                 d.m_grains, d.m_streams, d.m_cfg.maxStreams, d.m_dChoice, static_cast<float>( d.m_cfg.sampleRate ),
-                std::clamp( BlockBudget / count, LeastCap, SearchCap ), phase );
+                std::clamp( BlockBudget / count, LeastCap, SearchCap ), phase, d.m_audio[0], d.m_audio[1] );
         cudaMemcpyAsync( d.m_hChoice, d.m_dChoice, sizeof( GrainChoice ) * count, cudaMemcpyDeviceToHost, d.m_stream );
     }
     const int blocks = ( highWater + GrainsPerBlock - 1 ) / GrainsPerBlock;
@@ -811,7 +1101,7 @@ void GrainEngine::clearGrains()
     cudaStreamSynchronize( m->m_stream );
     cudaMemset( m->m_grains, 0, sizeof( DevGrain ) * m->m_cfg.maxGrains );
     std::vector<DevStream> none( static_cast<size_t>( std::max( 1, m->m_cfg.maxStreams ) ) );
-    for ( auto &s : none ) s = { 0.0, -1, -1, 0.0f, 1.0f };
+    for ( auto &s : none ) s = { 0.0, -1, -1, 0.0f, 1.0f, 0.0, 0.0f };
     cudaMemcpy( m->m_streams, none.data(), sizeof( DevStream ) * none.size(), cudaMemcpyHostToDevice );
 }
 

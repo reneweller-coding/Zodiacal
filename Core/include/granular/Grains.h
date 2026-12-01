@@ -60,9 +60,13 @@ enum RequestFlagE : std::int32_t
     REQ_REVERSE = 2,    ///< play the grain backwards
     REQ_OCTAVE = 4,     ///< move the grain into the register of m_centre
     REQ_ANCHOR = 8,     ///< a chosen grain that its voice's followers read on from (one per voice and block)
+    REQ_ALIGN = 16,     ///< start where the source's partial at m_alignHz (or an octave of it) has the voice's
+                        ///< running phase m_alignPhase (the cloud, 30.11.2026)
+    REQ_STRAND = 32,    ///< a strand's grain (30.11.2026): m_stream is the strand's; chosen, it starts the strand there;
+                        ///< following, it reads on where the strand's last grain goes on best (WSOLA, see m_hop)
 };
 
-/** @brief A grain to be born (uploaded per block; 160 bytes). */
+/** @brief A grain to be born (uploaded per block; 176 bytes). */
 struct GrainRequest
 {
     float         m_template[12];   ///< the pitch classes it should fit, C first (all 0: anything fits)
@@ -95,8 +99,14 @@ struct GrainRequest
     std::int32_t  m_gen;            ///< the generation it chooses from (12.11.2026: a glide fades between two)
     std::int32_t  m_unitLo;         ///< the first unit it may choose from (26.11.2026: the near events' colour) ...
     std::int32_t  m_unitHi;         ///< ... and one past the last; m_unitHi <= m_unitLo: every unit
+    float         m_alignHz;        ///< REQ_ALIGN: its voice's pitch as heard (the note, its tuning and swarm), Hz
+    float         m_alignPhase;     ///< REQ_ALIGN: the voice's running phase of m_alignHz at the onset, cycles
+                                    ///< modulo eight (three octaves down still know where they are)
+    float         m_alignOverlap;   ///< REQ_ALIGN: how many of the voice's grains overlap (their level in phase)
+    float         m_hop;            ///< REQ_STRAND following: samples since its strand's last grain began; m_alignHz
+                                    ///< then holds its voice's pitch (the span it may move by to fit)
 };
-static_assert( sizeof( GrainRequest ) == 160, "one request is 160 bytes" );
+static_assert( sizeof( GrainRequest ) == 176, "one request is 176 bytes" );
 
 /** @brief What the GPU chose for a request (read back for the panel). */
 struct GrainChoice
