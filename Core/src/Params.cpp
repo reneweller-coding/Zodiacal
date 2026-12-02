@@ -366,6 +366,21 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::BRAIN2_ANSWER, "brain2_answer", "Answer", "Conductor", 0.f, 1.f, 0.5f, 1.f, "" ),   // M7
     F( P::BRAIN_PACE, "brain_pace", "Pace", "Conductor", 0.5f, 4.f, 1.f, 0.5f, "" ),   // 27.11.2026, the lead's Pace
     F( P::FLOOR_SPREAD, "floor_spread", "Spread", "Floor", 0.f, 1.f, 0.6f, 1.f, "" ),   // PLAN_MOTION M15
+    // 02.12.2026: four sounds of space (Sky.h), Zodiacal's own
+    F( P::SATURN, "saturn", "Saturn Radio", "Saturn Radio", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::SATURN_RATE, "saturn_rate", "Chirps", "Saturn Radio", 0.5f, 40.f, 8.f, 0.5f, "/s" ),
+    F( P::SATURN_BAND, "saturn_band", "Band", "Saturn Radio", -2.f, 1.f, 0.f, 1.f, "oct" ),
+    F( P::SATURN_STORMS, "saturn_storms", "Storms", "Saturn Radio", 0.f, 1.f, 0.5f, 1.f, "" ),
+    F( P::PERSEUS, "perseus", "Perseus", "Perseus", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::PERSEUS_SWELL, "perseus_swell", "Swell", "Perseus", 4.f, 60.f, 24.f, 0.5f, "s" ),
+    F( P::PERSEUS_BEND, "perseus_bend", "Bend", "Perseus", 0.f, 1.f, 0.4f, 1.f, "" ),
+    F( P::KEPLER, "kepler", "Starlight", "Starlight", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::KEPLER_TRANSIT, "kepler_transit", "Transit", "Starlight", 4.f, 120.f, 40.f, 0.5f, "s" ),
+    F( P::KEPLER_DEPTH, "kepler_depth", "Depth", "Starlight", 0.f, 1.f, 0.5f, 1.f, "" ),
+    F( P::KEPLER_FLARES, "kepler_flares", "Flares", "Starlight", 0.f, 6.f, 1.f, 0.5f, "/min" ),
+    F( P::PLASMA, "plasma", "Plasma", "Plasma", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::PLASMA_WIDTH, "plasma_width", "Width", "Plasma", 0.f, 1.f, 0.3f, 1.f, "" ),
+    F( P::PLASMA_EVENTS, "plasma_events", "Shocks", "Plasma", 0.f, 4.f, 0.5f, 0.5f, "/min" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

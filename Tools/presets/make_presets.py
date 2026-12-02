@@ -78,7 +78,18 @@ GROUPS = [
     ("Glass & Space", ["Glass & Ice", "Deep Space"], None, ["Nova", "Polaris", "Glacier", "Starlight", "Frostfire", "Lumen"]),
     ("Strings & Water", ["Strings", "Water"], None, ["Current", "Rapids", "Ripple", "Torrent", "Eddy", "Cascade"]),
     ("Archives", ["Tonal Mix", "Field Mix", "Everything"], None, ["Journal", "Almanac", "Ledger", "Chronicle", "Herbarium", "Anthology"]),
+    # 02.12.2026 (Rene: "Mach das bitte auch noch fuer die anderen beiden Ambient-Synths" -- "Abwechslung ist Trumpf"):
+    # eight groups of space, each with one or two of Zodiacal's own four sounds of space (Sky.h) -- see sky() below
+    ("Saturn Radio", ["Tape & Radio", "Deep Space"], None, ["Cassini", "Kilometric", "Radiation", "Huygens", "Rhea", "Mimas"]),
+    ("Perseus Deep", ["Pads & Drones", "Deep Space"], None, ["Perseus", "Cluster", "Abell", "Groan", "Pressure", "Cavity"]),
+    ("Starlight", ["Glass & Ice", "Pure & Just"], None, ["Transit", "Lightcurve", "Kepler", "Photometer", "Exoplanet", "Occultation"]),
+    ("Interstellar Plasma", ["Weather", "Deep Space"], None, ["Voyager", "Heliopause", "Plasmapause", "Langmuir", "Debye", "Shockfront"]),
+    ("Ice Moons", ["Glass & Ice", "Water"], None, ["Europa", "Enceladus", "Ganymede", "Callisto", "Triton", "Titania"]),
+    ("Solar Wind", ["Breath", "Deep Space"], None, ["Heliosphere", "Flare", "Prominence", "Gale", "Bowshock", "Coronagraph"]),
+    ("Starships", ["Industrial", "Deep Space"], None, ["Ark", "Starship", "Freighter", "Cruiser", "Lander", "Habitat"]),
+    ("Cosmic Dawn", ["Choir & Chant", "Pure & Just"], None, ["Dawn", "Sunrise", "Firstborn", "Kindling", "Morning", "Daybreak"]),
 ]
+FIRST_SKY_GROUP = 40   # the first of the groups of space (02.12.2026)
 FIELD_PALETTES = {"Water", "Weather", "Night Country", "Industrial", "Cities & Ports", "Earth", "Grain & Crackle",
                   "Field Mix"}
 
@@ -370,6 +381,67 @@ def figure_rule(v, word, pal, field, mi, f):
         v["figure_level"] *= 0.35
 
 
+def u(r, lo, hi):
+    """A value drawn between lo and hi, rounded for the bank."""
+    return round(r.uniform(lo, hi), 3)
+
+
+def lg(r, lo, hi):
+    """A value drawn between lo and hi on a log scale."""
+    return round(math.exp(r.uniform(math.log(lo), math.log(hi))), 3)
+
+
+def saturn(v, r, level=(0.3, 0.6), rate=(3, 20), storms=(0.3, 0.9)):
+    """Saturn's radio (Sky.h): its chirps, their band, their storms."""
+    v.update(saturn=u(r, *level), saturn_rate=lg(r, *rate), saturn_band=u(r, -1.0, 0.5), saturn_storms=u(r, *storms))
+
+
+def perseus(v, r, level=(0.3, 0.6)):
+    """The Perseus groan (Sky.h): its pressure waves, its bend."""
+    v.update(perseus=u(r, *level), perseus_swell=lg(r, 10, 50), perseus_bend=u(r, 0.2, 0.7))
+
+
+def kepler(v, r, level=(0.25, 0.5), flares=(0.2, 3.0)):
+    """A star's light curve (Sky.h): its transits, their depth, its flares."""
+    v.update(kepler=u(r, *level), kepler_transit=lg(r, 15, 90), kepler_depth=u(r, 0.3, 0.8),
+             kepler_flares=lg(r, *flares))
+
+
+def plasma(v, r, level=(0.25, 0.5), events=(0.2, 2.0)):
+    """The interstellar plasma's hum (Sky.h): its width, its shocks."""
+    v.update(plasma=u(r, *level), plasma_width=u(r, 0.1, 0.6), plasma_events=lg(r, *events))
+
+
+def sky(v, gname, r):
+    """The groups of space (02.12.2026): their sounds of space, on a stream of their own (the other groups draw
+    nothing here, so the bank before stays as it was)."""
+    if gname == "Saturn Radio":
+        saturn(v, r)
+    elif gname == "Perseus Deep":
+        perseus(v, r)
+    elif gname == "Starlight":
+        kepler(v, r)
+    elif gname == "Interstellar Plasma":
+        plasma(v, r)
+    elif gname == "Ice Moons":
+        if r.random() < 0.5:
+            plasma(v, r, level=(0.2, 0.4), events=(0.1, 0.6))
+        if r.random() < 0.4 or "plasma" not in v:
+            saturn(v, r, level=(0.2, 0.4), rate=(1, 6))
+    elif gname == "Solar Wind":
+        plasma(v, r, level=(0.25, 0.45), events=(0.8, 3.0))
+        if r.random() < 0.3:
+            saturn(v, r, level=(0.15, 0.3), rate=(2, 10))
+    elif gname == "Starships":
+        plasma(v, r, level=(0.15, 0.3), events=(0.1, 0.5))
+        if r.random() < 0.4:
+            kepler(v, r, level=(0.15, 0.3), flares=(0.1, 1.0))
+    elif gname == "Cosmic Dawn":
+        kepler(v, r, level=(0.2, 0.4))
+        if r.random() < 0.3:
+            perseus(v, r, level=(0.2, 0.35))
+
+
 def preset(group, gi, arch, ai, mi=0):
     gname, palettes, field, nouns = group
     word, values = arch
@@ -503,6 +575,7 @@ def preset(group, gi, arch, ai, mi=0):
         v.pop(k)
     # 29.11.2026: the near events where they fit (near_layer.py: its own stream, from the name alone)
     near_layer.near(v, name, gname + "/" + MOOD_TITLES[mi])
+    sky(v, gname, rng_for("sky/" + gname + "/" + name))   # the groups of space (02.12.2026)
     # Phase 7.3, session two: the slow form -- Env 6 one swell over 90 - 240 s (Swell: 8 shape seconds a round), the
     # rows in mod_text; its octave rows, where a preset drew Env 6 for them, swell along
     v["env6_shape"] = 0
@@ -623,17 +696,26 @@ def fmt(v):
     return ";".join(parts)
 
 
-def build():
+def shown(name):
+    """The name the bank shows (02.12.2026, Rene: "Ja, bitte umbenennen"): the mood Deep on the archetype Deep made
+    "Deep Deep Chime"; it is "Deepest Chime". Only the shown name -- the dice keep reading the old one, so not one value
+    of the 54 presets moved and their measurements stay theirs."""
+    return "Deepest " + name[len("Deep Deep "):] if name.startswith("Deep Deep ") else name
+
+
+def build(first=0):
     """The bank in its order: (name, "Group/Mood", values, matrix text) per preset -- every group's moods in a row,
-    every mood's thirty-two archetypes in a row."""
+    every mood's thirty-two archetypes in a row (from the group `first` on)."""
     out, names = [], set()
     for gi, g in enumerate(GROUPS):
+        if gi < first:
+            continue
         for mi in range(len(MOODS)):
             for ai, a in enumerate(ARCHETYPES):
                 name, gname, v, field = preset(g, gi, a, ai, mi)
                 assert name not in names, name
                 names.add(name)
-                out.append((name, gname, v, mod_text(name, g[0], a[0], field, v)))
+                out.append((shown(name), gname, v, mod_text(name, g[0], a[0], field, v)))
     return out
 
 
@@ -641,6 +723,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--levels", help="JSON of name -> loudest 3 s LUFS, or [LUFS, ...] (zodi_render --measure-bank)")
     ap.add_argument("--target", type=float, default=-16.8)
+    ap.add_argument("--space", action="store_true",
+                    help="write only the groups of space (02.12.2026) into the bank as it is: their rows replaced or "
+                         "added, every other row left as it stands (the bank was patched in place by rich_pace.py and "
+                         "near_layer.py; regenerating all of it would move holds and levels)")
     args = ap.parse_args()
     levels = {}
     if args.levels:
@@ -648,7 +734,7 @@ def main():
             with open(path, encoding="utf-8") as f:
                 levels.update(json.load(f))
     rows, names = [], set()
-    for name, gname, v, mod in build():
+    for name, gname, v, mod in build(FIRST_SKY_GROUP if args.space else 0):
         names.add(name)
         lv = levels.get(name)
         if isinstance(lv, list):
@@ -657,6 +743,14 @@ def main():
             v["master"] = max(-24.0, min(12.0, args.target - lv))
         rich_pace.paced(v)   # the conductor at Rich's pace (29.11.2026, rich_pace.py)
         rows.append('    { "%s", "%s", "%s", "%s" },' % (name, gname, fmt(v), mod))
+    if args.space:
+        with open(OUT, encoding="utf-8") as f:
+            old = [line.rstrip("\n") for line in f if line.startswith('    { "')]
+        mine = {row.split('"')[1]: row for row in rows}
+        kept = [line for line in old if line.split('"')[1] not in mine]
+        all_names = [line.split('"')[1] for line in kept] + list(mine)
+        assert len(set(all_names)) == len(all_names), "preset names repeat"
+        rows = kept + list(mine.values())
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("// Zodiacal's factory bank: written by Tools/presets/make_presets.py -- do not edit.\n\n")
         f.write("/** @brief The factory presets: name, group, values and modulation matrix as text. */\n")

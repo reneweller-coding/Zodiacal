@@ -286,6 +286,21 @@ enum class ParamIdE : int
     BRAIN_PACE,    ///< 0.5 .. 4: how often anything begins: gaps, holds and the chords' dwell divided by it -- as many
                    ///< voices, changing more often (BrainParams::m_pace, both conductors; 1 as before)
     FLOOR_SPREAD,  ///< 0 .. 1: the ground shares its power with its fifth and its octave (PLAN_MOTION M15; 0 as before)
+    // 02.12.2026: four sounds of space (Sky.h), Zodiacal's own
+    SATURN,            ///< 0 .. 1: Saturn's radio -- arcs of tone from notes of the chord, in storms (Cassini)
+    SATURN_RATE,       ///< /s: its chirps in a storm
+    SATURN_BAND,       ///< oct: their band against C6
+    SATURN_STORMS,     ///< 0 .. 1: how much they come in storms (0: steady)
+    PERSEUS,           ///< 0 .. 1: the Perseus cluster's groan on the root, swelling with its pressure waves
+    PERSEUS_SWELL,     ///< s: between the pressure waves
+    PERSEUS_BEND,      ///< 0 .. 1: how far its voices bend (a semitone at 1)
+    KEPLER,            ///< 0 .. 1: a star's light curve as a tone -- a note of the chord high up
+    KEPLER_TRANSIT,    ///< s: between its planet's transits (the light dips; the star takes a new note)
+    KEPLER_DEPTH,      ///< 0 .. 1: how deep a transit dips
+    KEPLER_FLARES,     ///< /min: flares, brightening it at once
+    PLASMA,            ///< 0 .. 1: the interstellar plasma's hum (Voyager 1), a narrow band on a note of the chord
+    PLASMA_WIDTH,      ///< 0 .. 1: its band's width
+    PLASMA_EVENTS,     ///< /min: shocks arriving: it rings out and moves up to the next note of the chord
 
     COUNT   ///< the number of parameters
 };

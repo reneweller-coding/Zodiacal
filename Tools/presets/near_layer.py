@@ -144,6 +144,12 @@ def number(x):
     return "%.5g" % x
 
 
+def dice_name(name):
+    """The name a preset's dice read: make_presets.shown() backwards ("Deepest Chime" was "Deep Deep Chime" until
+    02.12.2026, and its draws stay that name's)."""
+    return "Deep Deep " + name[len("Deepest "):] if name.startswith("Deepest ") else name
+
+
 def main():
     path = os.path.join(ROOT, "Core", "src", "Presets.inc")
     text = open(path, encoding="utf-8", newline="").read()
@@ -155,7 +161,7 @@ def main():
         vals = dict(kv.split("=", 1) for kv in body.split(";") if "=" in kv)
         keep = {k: x for k, x in vals.items() if k not in KEYS}
         num = {k: float(x) for k, x in keep.items()}
-        near(num, name, group)
+        near(num, dice_name(name), group)
         out = dict(keep)
         for k in KEYS:
             if k in num:

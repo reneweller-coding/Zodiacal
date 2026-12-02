@@ -43,6 +43,7 @@
 #include "granular/Effects.h"
 #include "granular/Grains.h"
 #include "granular/Image.h"
+#include "granular/Sky.h"
 #include "granular/Leveler.h"
 #include "granular/Limiter.h"
 #include "granular/Modulation.h"
@@ -1048,6 +1049,7 @@ private:
     Oversampler4       m_airOs[2];              ///< the air's saturation ahead of the hall, four times the rate
     bool               m_airOn = false;         ///< it ran the last block
     Rng                m_auxRng;                ///< the drifts' dice (the grains' stay untouched)
+    Sky                m_sky;                   ///< four sounds of space (02.12.2026, Sky.h), on their own dice
     Drifter            m_rotDrift;              ///< the far plane's turning
     Drifter            m_comodDrift;            ///< its breathing
     Drifter            m_tapeWow;               ///< the feedback tape's wow

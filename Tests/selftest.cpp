@@ -984,6 +984,70 @@ double powerNear( const std::vector<float> &x, double hz, double cents, double r
 }
 
 /**
+ * @brief The four sounds of space (02.12.2026, Sky.h): Saturn's chirps, the Perseus groan, the star's light and the
+ *        plasma's hum each sound where they are set, the groan on the root (C2, 65.4 Hz: 10 dB over the gap a
+ *        quarter tone up), the star on a C high up; nothing at 0.
+ */
+void testSky()
+{
+    auto level = []( std::initializer_list<std::pair<ParamIdE, float>> set, double seconds, std::vector<float> &L,
+                     std::vector<float> &R )
+    {
+        CorpusData         c;
+        std::vector<float> a( static_cast<size_t>( 2.0 * 44100.0 ), 0.0f );
+        for ( size_t i = 0; i < a.size(); ++i )
+            a[i] = 0.2f * static_cast<float>( std::sin( 2.0 * 3.14159265358979 * 220.0 * static_cast<double>( i ) / 44100.0 ) );
+        addClip( c, a.data(), a.data(), static_cast<std::int64_t>( a.size() ), 44100.0, 57, false, "A3", -1, -1 );
+        c.m_key = "sky test";
+        auto         e = std::make_unique<Engine>();
+        EngineConfig cfg;
+        cfg.m_realtimeGpuClass = false;
+        cfg.m_maxGrains = 65536;
+        cfg.m_corpusBytes = 16u << 20;
+        for ( ParamIdE id : { ParamIdE::AUTO, ParamIdE::DROPS, ParamIdE::GROUND, ParamIdE::BED, ParamIdE::SUB,
+                              ParamIdE::FLOOR, ParamIdE::HALL_SEND, ParamIdE::ECHO, ParamIdE::NEAR_KIND } )
+            e->setParam( id, 0.0f );
+        e->setParam( ParamIdE::SCALE, 0.0f );
+        e->setParam( ParamIdE::ROOT, 0.0f );
+        for ( const auto &kv : set ) e->setParam( kv.first, kv.second );
+        if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( std::move( c ) ) ) ) return false;
+        run( *e, seconds, L, R );
+        return true;
+    };
+    std::vector<float> L, R;
+    double             groan = 0.0, star = 0.0, sounds[4] = { -200.0, -200.0, -200.0, -200.0 }, quiet = 0.0;
+    const ParamIdE     which[4] = { ParamIdE::SATURN, ParamIdE::PERSEUS, ParamIdE::KEPLER, ParamIdE::PLASMA };
+    bool               ran = true;
+    for ( int k = 0; k < 4 && ran; ++k )
+    {
+        ran = level( { { which[k], 1.0f }, { ParamIdE::SATURN_STORMS, 0.0f }, { ParamIdE::KEPLER_DEPTH, 0.0f } }, 10.0,
+                     L, R );
+        if ( !ran ) break;
+        L.erase( L.begin(), L.begin() + 48000 );
+        double p = 0.0;
+        for ( float x : L ) p += static_cast<double>( x ) * x;
+        sounds[k] = 10.0 * std::log10( std::max( p / static_cast<double>( L.size() ), 1e-30 ) );
+        if ( which[k] == ParamIdE::PERSEUS )
+            groan = 10.0 * std::log10( std::max( powerAt( L, 65.406, DefaultSampleRate ), 1e-30 ) /
+                                       std::max( powerAt( L, 67.32, DefaultSampleRate ), 1e-30 ) );
+        if ( which[k] == ParamIdE::KEPLER )   // the star's note: a C over E6 (C7, 2093 Hz) or under it (C6)
+            star = 10.0 * std::log10( std::max( powerAt( L, 2093.0, DefaultSampleRate ) + powerAt( L, 1046.5, DefaultSampleRate ), 1e-30 ) /
+                                      std::max( powerAt( L, 1480.0, DefaultSampleRate ), 1e-30 ) );
+    }
+    if ( ran && level( {}, 3.0, L, R ) )
+        for ( float x : L ) quiet = std::max( quiet, static_cast<double>( std::fabs( x ) ) );
+    // each at its knob's 1 within -38 .. -20 dBFS: the first levels had them 13 .. 27 dB lower, and in the presets
+    // (knobs 0.25 .. 0.45) they went under the grains
+    bool heard = true;
+    for ( double s : sounds ) heard = heard && s > -38.0 && s < -20.0;
+    check( ran && groan > 10.0 && star > 20.0 && heard && quiet < 1e-6,
+           "the sky: Saturn, Perseus (on the root), the star (on a C), the plasma sound; nothing at 0 (" +
+               std::to_string( sounds[0] ) + " / " + std::to_string( sounds[1] ) + " / " + std::to_string( sounds[2] ) +
+               " / " + std::to_string( sounds[3] ) + " dBFS, groan " + std::to_string( groan ) + " dB, star " +
+               std::to_string( star ) + " dB, " + std::to_string( quiet ) + " off)" );
+}
+
+/**
  * @brief The ground's harmonics (Phase 7.1, 18.11.2026): from a harmonic clip, a ground on D2 keeps its octave and
  *        the fifth above it within 12 dB of its fundamental, and its fifth harmonic -- a major third, F#4 -- 30 dB
  *        under it.
@@ -2153,7 +2217,7 @@ int main( int argc, char **argv )
     } tests[] = {
         { "Params", testParams },         { "Catalog", testCatalog }, { "ChordMask", testChordMask },
         { "Analysis", testAnalysis },     { "Gpu", testGpu },         { "Engine", testEngine },
-        { "Modulation", testModulation }, { "Floor", testFloor },     { "GroundHarmonics", testGroundHarmonics },
+        { "Modulation", testModulation }, { "Floor", testFloor },     { "GroundHarmonics", testGroundHarmonics }, { "Sky", testSky },
         { "BedAndTame", testBedAndTame }, { "Planes", testPlanes },   { "Leveler", testLeveler },
         { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors },
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },

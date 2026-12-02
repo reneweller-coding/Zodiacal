@@ -89,6 +89,12 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
               { P::FAR_LOWCUT, P::DIFFUSE, P::UNMASK, P::FAR_WIDTH, P::FAR_ROTATE, P::ENVELOP, P::FAR_MID_LOWCUT,
                 P::FAR_COMOD } },
             { "Room", F::SPACE, { P::ROOM, P::ROOM_IMPULSE, P::ROOM_PREDELAY, P::ROOM_TONE, P::ROOM_TO_FAR } } } },
+        // 02.12.2026: four sounds of space (Sky.h)
+        { "Sky",
+          { { "Saturn Radio", F::MOTION, { P::SATURN, P::SATURN_RATE, P::SATURN_BAND, P::SATURN_STORMS } },
+            { "Perseus", F::SOURCE, { P::PERSEUS, P::PERSEUS_SWELL, P::PERSEUS_BEND } },
+            { "Starlight", F::FILTER, { P::KEPLER, P::KEPLER_TRANSIT, P::KEPLER_DEPTH, P::KEPLER_FLARES } },
+            { "Plasma", F::SPACE, { P::PLASMA, P::PLASMA_WIDTH, P::PLASMA_EVENTS } } } },
         { "Echoes",
           { { "Blur", F::FILTER, { P::BLUR, P::BLUR_SMEAR } },
             { "Ensemble", F::MOTION, { P::ENS_MIX, P::ENS_DEPTH, P::ENS_RATE } },

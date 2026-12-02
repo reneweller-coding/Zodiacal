@@ -27,6 +27,7 @@ namespace granular
 namespace
 {
 constexpr float  VoiceLevel = 0.5f;        ///< a voice's grains at full envelope, before the density's levelling
+constexpr float  SkyLevel = 0.1f;          ///< the four sounds of space (Sky.h) against: Empyrean's VoiceLevel
 constexpr float  DropGain = 0.42f;         ///< a drop at Drop Level 1 against a voice (0.6 until Phase 7.1)
 constexpr float  DropBrightMax = 0.55f;    ///< the brightest a drop asks for (Phase 7.1)
 constexpr float  BurstTau = 0.2f;          ///< seconds a burst's excitation lasts
@@ -358,6 +359,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         for ( auto &o : m_airOs ) o.reset();
         m_airOn = false;
         m_auxRng.seed( config.m_seed ^ 0xA0C5ull );
+        m_sky.prepare( sr, config.m_seed );   // four sounds of space (02.12.2026)
         m_rotDrift.init( m_auxRng );
         m_comodDrift.init( m_auxRng );
         m_tapeWow.init( m_auxRng );
@@ -3652,6 +3654,28 @@ void Engine::mixDown( int n )
         gr[i] = dr[i] + fr[i] + gpu[7 * n + i];
     }
     const float *clearL = gpu + 6 * n, *clearR = gpu + 7 * n;   // the near voices (Phase 7.3)
+    {   // four sounds of space (02.12.2026, Sky.h: Saturn's radio, the Perseus groan, a star's light, the plasma):
+        // into the near and far planes, before the effects, as the grains are
+        SkyParams sp;
+        sp.m_saturn = cur( ParamIdE::SATURN );
+        sp.m_saturnRate = cur( ParamIdE::SATURN_RATE );
+        sp.m_saturnBand = cur( ParamIdE::SATURN_BAND );
+        sp.m_saturnStorms = cur( ParamIdE::SATURN_STORMS );
+        sp.m_perseus = cur( ParamIdE::PERSEUS );
+        sp.m_perseusSwell = cur( ParamIdE::PERSEUS_SWELL );
+        sp.m_perseusBend = cur( ParamIdE::PERSEUS_BEND );
+        sp.m_kepler = cur( ParamIdE::KEPLER );
+        sp.m_keplerTransit = cur( ParamIdE::KEPLER_TRANSIT );
+        sp.m_keplerDepth = cur( ParamIdE::KEPLER_DEPTH );
+        sp.m_keplerFlares = cur( ParamIdE::KEPLER_FLARES );
+        sp.m_plasma = cur( ParamIdE::PLASMA );
+        sp.m_plasmaWidth = cur( ParamIdE::PLASMA_WIDTH );
+        sp.m_plasmaEvents = cur( ParamIdE::PLASMA_EVENTS );
+        int                                 chord[ClusterBrain::Slots];
+        const int                           count = conductorsSounding( chord );
+        const std::function<double( int )> freq = [this]( int note ) { return frequencyOf( note ); };
+        m_sky.render( sp, freq, chord, count, m_rootPc, SkyLevel, nl, nr, fl, fr, n );
+    }
 
     // The feedback loop's return (Noctuary's): what the last block wrote into the ring comes back into the near plane,
     // before the blur, the ensemble, the delays and the reverbs -- "after the reverb back before the filter". Throttled

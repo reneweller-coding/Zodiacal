@@ -1007,6 +1007,40 @@ Rich's range (0.25 .. 0.33). Rene: D, for every preset, Rain River too.
   set a strand's life, Spray at most 50 ms. ZODIACAL_STRANDS=0 plays the grains as before (for comparing), another
   number that many strands whatever Density says (at most 12).
 
+### 5.21 Sounds of space and eight groups of them (02.12.2026; Rene: "Mach das bitte auch noch fuer die anderen beiden Ambient-Synths" -- "Abwechslung ist Trumpf")
+
+After Empyrean's space presets (its Phase 38: a pulsar, meteors' echoes, the primordial sound, ring particles), the same
+for Zodiacal -- with four sounds of its own, not Empyrean's (Sky.h, on the CPU, into the near and far planes before the
+effects, on their own dice): what spacecraft and telescopes heard and NASA made audible.
+
+- **Saturn Radio** (Cassini's kilometric radiation): arcs of tone, each from a note of the chord round C6 (Band),
+  bending a twentieth to a quarter of an octave and half of them back (the inverted V), Rate a second, in storms.
+- **Perseus** (the cluster's pressure waves): three dark voices on the root (C2's octave), its octave and twelfth,
+  bending slowly (up to a semitone), swelling and opening as a pressure wave passes (Swell seconds); mostly far.
+- **Starlight** (Kepler's light curves): a note of the chord high up with its fifth and octave, flickering with its
+  granulation; every Transit seconds the light dips (Depth, a limb-darkened U over an eighth of the period) and the
+  star takes a note of the chord as it is then; flares brighten it at once.
+- **Plasma** (Voyager 1 beyond the heliopause): a faint narrow band on a note of the chord high up, its width
+  breathing; a shock arriving (Shocks a minute) makes it ring out and moves it up to the next note of the chord.
+
+Eight groups of 256 (12,288 presets; the 10,240 before stay byte for byte -- `make_presets.py --space` writes only
+theirs into the bank as it stands): Saturn Radio, Perseus Deep, Starlight, Interstellar Plasma, Ice Moons, Solar Wind,
+Starships, Cosmic Dawn, each with one or two of the four over its palettes. Journeys: two per group, two whole nights
+(Far Worlds, Radio Sky) and three voyages through the groups (Out of the Solar System, The Long Flight, Before the Stars:
+two presets a group, each the nearest of another archetype). Selftest "Sky".
+
+Levelled in the presets, not by the test alone: at the first levels the four went under the grains -- Saturn 33 dB,
+the star 27, the groan 17 under the whole, measured in presets of their groups with the sound on and off, and the new
+groups sounded like the old ones. Measured alone (conductor, ground, floor, sub and drops off; the preset's rooms
+kept) against the whole in twelve presets: now 6 .. 18 dB under, the median about 10 (Sky.cpp). testSky holds each
+at its knob's 1 within -38 .. -20 dBFS. The 2048 presets measured as played (work/bank10k/run38.py, 6 engines, 2.2 h):
+median -17.6 LUFS before their gain (the bank -18.2), none under -30; then the map, routes and journeys again.
+
+Names: 48 presets were called "Deep Deep Chime" and the like (the adjective "Deep" before a noun that has it already).
+Rene: "Ja, bitte umbenennen" -- they are "Deepest Chime" now, 40 old and 8 new. Only the shown name changed:
+`make_presets.py` `shown()` renames as it writes, and the dice that read a preset's name while it is made
+(`near_layer.py` `dice_name()`, the modulation text) still read the old one, so every value stays as it was.
+
 ## 6. Not to do
 
 - Do not answer "bass-poor" by raising the sub, or "bright" by the tamer alone: both were tried (Phases 3, 6) and
