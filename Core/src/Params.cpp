@@ -459,6 +459,9 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::PRESS_BRIGHT, "press_bright", "Press Bright", "Expression", -1.f, 1.f, 0.f, 1.f, "" ),
     F( P::PRESS_NEAR, "press_distance", "Press Near", "Expression", 0.f, 1.f, 0.f, 1.f, "" ),
     F( P::SLIDE_CUTOFF, "slide_cutoff", "Slide Filter", "Expression", -3.f, 3.f, 0.f, 1.f, "oct" ),
+    T( P::MORPH_ACTIVE, "morph_active", "Morph", "Morph", 0.f ),
+    F( P::MORPH_POS, "morph_pos", "A - B", "Morph", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::MORPH_GLIDE, "morph_glide", "Glide", "Morph", 0.1f, 60.f, 4.f, 0.4f, "s" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

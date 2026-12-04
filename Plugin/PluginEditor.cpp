@@ -167,6 +167,48 @@ int tableCell( ParamIdE id )
 {
     return granular::paramDesc( id ).m_kind == granular::ParamKindE::CHOICE ? 108 : 86;
 }
+
+/**
+ * @brief The bank as a menu (Morph A - B's slots): a menu per group, in it one per mood, as the header's (fillBank).
+ * @return the menu, a preset's id its index + 1
+ */
+juce::PopupMenu bankMenu()
+{
+    juce::PopupMenu root, groupMenu, moodMenu;
+    juce::String    group, mood;
+    auto            closeMood = [&]()
+    {
+        if ( moodMenu.getNumItems() > 0 ) groupMenu.addSubMenu( mood, moodMenu );
+        moodMenu = juce::PopupMenu();
+    };
+    auto closeGroup = [&]()
+    {
+        closeMood();
+        if ( groupMenu.getNumItems() > 0 ) root.addSubMenu( group, groupMenu );
+        groupMenu = juce::PopupMenu();
+    };
+    for ( int i = 0; i < granular::numPresets(); ++i )
+    {
+        const auto        &p = granular::factoryPreset( i );
+        const juce::String full( p.m_group );
+        const juce::String g = full.upToFirstOccurrenceOf( "/", false, false );
+        const juce::String m = full.fromFirstOccurrenceOf( "/", false, false );
+        if ( g != group )
+        {
+            closeGroup();
+            group = g;
+            mood = m;
+        }
+        else if ( m != mood )
+        {
+            closeMood();
+            mood = m;
+        }
+        ( m.isEmpty() ? groupMenu : moodMenu ).addItem( i + 1, p.m_name );
+    }
+    closeGroup();
+    return root;
+}
 }   // namespace
 
 ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups, frame::LiveRings *live,
@@ -531,6 +573,14 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         m_pages.push_back( std::make_unique<MatrixView>( proc ) );
         addChildComponent( *m_pages.back() );
     }
+    {   // Morph A - B (plan I phase 6, 04.12.2026): Empyrean's page, under Modulation
+        const int at = static_cast<int>( m_pages.size() );
+        auto     *tab = m_tabs.add( new frame::FlatTab( "Morph" ) );
+        tab->onClick = [this, at] { showPage( at ); };
+        addAndMakeVisible( tab );
+        m_pages.push_back( std::make_unique<MorphPage>( proc, &m_live, &m_actions ) );
+        addChildComponent( *m_pages.back() );
+    }
     for ( int k = 0; k < 2; ++k )
     {   // the map and the journeys (12.11.2026): big pages, in the picture's place
         const int at = static_cast<int>( m_pages.size() );
@@ -556,7 +606,7 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
             { "Worlds", { "Sky", "Near" } },
             // Space and Modulation shape the sound; Harmony plays it, so it stands by the Journeys (04.12.2026, Rene)
             { "Space", { "Space", "Effects", "Mix" } },
-            { "Modulation", { "Modulation", "LFOs", "Sources" } },
+            { "Modulation", { "Modulation", "LFOs", "Sources", "Morph" } },
             { "Harmony", { "Conductor", "Chords", "Cast" } },
             { "Journeys", { "Journeys", "Map" } } };
         std::vector<bool> placed( static_cast<size_t>( m_tabs.size() ), false );
@@ -860,6 +910,83 @@ void ZodiacalEditor::resized()
     whole.removeFromTop( 6 );
     for ( size_t i = 0; i < m_pages.size(); ++i )
         if ( isBigPage( static_cast<int>( i ) ) ) m_pages[i]->setBounds( whole );
+}
+
+MorphPage::MorphPage( ZodiacalProcessor &proc, frame::LiveRings *live, const frame::ControlActions *actions )
+    : m_proc( proc ),
+      m_params( proc, { { "Morph", F::MOTION, { P::MORPH_ACTIVE, P::MORPH_POS, P::MORPH_GLIDE } } }, live, actions )
+{
+    addAndMakeVisible( m_params );
+    for ( int k = 0; k < 2; ++k )
+    {
+        Slot &s = m_slots[k];
+        s.m_name.setColour( juce::Label::textColourId, zodiacalui::skin().m_ink );
+        s.m_name.setFont( juce::FontOptions( 13.0f ) );
+        s.m_fromSound.setTooltip( juce::String( "Slot " ) + ( k == 0 ? "A" : "B" ) +
+                                  " takes the sound as it plays now: every knob and the matrix" );
+        s.m_fromPreset.setTooltip( juce::String( "Slot " ) + ( k == 0 ? "A" : "B" ) + " takes a preset from the bank" );
+        s.m_fromSound.onClick = [this, k] { m_proc.setSlotFromSound( k ); };
+        s.m_fromPreset.onClick = [this, k] { choosePreset( k ); };
+        addAndMakeVisible( s.m_name );
+        addAndMakeVisible( s.m_fromSound );
+        addAndMakeVisible( s.m_fromPreset );
+    }
+    timerCallback();
+    startTimerHz( 4 );
+}
+
+MorphPage::~MorphPage()
+{
+    stopTimer();
+}
+
+void MorphPage::resized()
+{
+    const int top = m_params.heightFor( getWidth() );
+    m_params.setBounds( 0, 0, getWidth(), top );
+    m_box = juce::Rectangle<int>( 4, top + 4, std::min( getWidth() - 8, 900 ), 28 + 2 * 34 + 8 );
+    for ( int k = 0; k < 2; ++k )
+    {
+        auto row = juce::Rectangle<int>( m_box.getX() + 14, m_box.getY() + 30 + 34 * k, m_box.getWidth() - 28, 28 );
+        m_slots[k].m_fromPreset.setBounds( row.removeFromRight( 150 ) );
+        row.removeFromRight( 8 );
+        m_slots[k].m_fromSound.setBounds( row.removeFromRight( 140 ) );
+        row.removeFromRight( 8 );
+        m_slots[k].m_name.setBounds( row );
+    }
+}
+
+void MorphPage::paint( juce::Graphics &g )
+{
+    const frame::Skin &s = zodiacalui::skin();
+    const auto         r = m_box.toFloat();
+    g.setColour( s.m_group );
+    g.fillRoundedRectangle( r, s.m_radius );
+    g.setColour( s.family( frame::FamilyE::MOTION ).withAlpha( 0.35f ) );
+    g.drawRoundedRectangle( r.reduced( 0.5f ), s.m_radius, 1.0f );
+    g.setColour( s.family( frame::FamilyE::MOTION ) );
+    g.setFont( juce::FontOptions( 13.0f, juce::Font::bold ) );
+    g.drawText( "Morph slots: what A - B blends between, the matrix included", m_box.getX() + 14, m_box.getY() + 4,
+                m_box.getWidth() - 28, 20, juce::Justification::centredLeft );
+}
+
+void MorphPage::timerCallback()
+{
+    for ( int k = 0; k < 2; ++k )
+    {
+        const juce::String n = juce::String( k == 0 ? "A:  " : "B:  " ) + m_proc.slotName( k );
+        if ( m_slots[k].m_name.getText() != n ) m_slots[k].m_name.setText( n, juce::dontSendNotification );
+    }
+}
+
+void MorphPage::choosePreset( int slot )
+{
+    juce::Component::SafePointer<MorphPage> self( this );
+    bankMenu().showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &m_slots[slot & 1].m_fromPreset ),
+                              [self, slot]( int id )
+                              {
+                                  if ( self != nullptr && id > 0 ) self->m_proc.setSlotFromPreset( slot, id - 1 );
+                              } );
 }
 
 MatrixView::MatrixView( ZodiacalProcessor &proc ) : m_proc( proc )

@@ -125,6 +125,51 @@ private:
 };
 
 /**
+ * @brief Morph A - B (plan I phase 6, 04.12.2026; Empyrean's Morph page): its knobs, and the two slots it blends
+ *        between -- each takes the sound as it plays or a preset from the bank.
+ */
+class MorphPage final : public juce::Component, private juce::Timer
+{
+public:
+    /**
+     * @brief Builds the page.
+     * @param[in,out] proc     the processor
+     * @param[in,out] live     the knobs' live rings
+     * @param[in]     actions  the controls' right-click menu
+     */
+    MorphPage( ZodiacalProcessor &proc, frame::LiveRings *live, const frame::ControlActions *actions );
+    ~MorphPage() override;
+    /** @brief The knobs above, the slots under them. */
+    void resized() override;
+    /**
+     * @brief The slots' box and its line.
+     * @param[in,out] g  the graphics context
+     */
+    void paint( juce::Graphics &g ) override;
+
+private:
+    /** @brief The slots' names as they change. */
+    void timerCallback() override;
+    /**
+     * @brief The bank as a menu for a slot.
+     * @param[in] slot  0 or 1
+     */
+    void choosePreset( int slot );
+
+    /** @brief One slot's row. */
+    struct Slot
+    {
+        juce::Label      m_name;                                ///< what it holds
+        juce::TextButton m_fromSound{ "From the sound" };       ///< takes the sound as it plays
+        juce::TextButton m_fromPreset{ "From a preset ..." };   ///< takes a preset
+    };
+    ZodiacalProcessor   &m_proc;     ///< the processor
+    ParamPageView        m_params;   ///< Morph, A - B, Glide
+    Slot                 m_slots[2]; ///< A and B
+    juce::Rectangle<int> m_box;      ///< the slots' box
+};
+
+/**
  * @brief The modulation matrix: sixteen rows in two columns, each a source, a target, a depth and a via source, and a
  *        light per row that shows its source moving.
  */

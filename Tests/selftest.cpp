@@ -2485,6 +2485,41 @@ void testMpe()
            "Portamento glides a new note from the last one" );
 }
 
+/** @brief Plan I, phase 6 (04.12.2026): Morph A - B plays the blend of its slots, and lets go of it. */
+void testMorph()
+{
+    auto         e = std::make_unique<Engine>();
+    EngineConfig cfg;
+    cfg.m_realtimeGpuClass = false;
+    cfg.m_maxGrains = 65536;
+    cfg.m_corpusBytes = 16u << 20;
+    e->setParam( ParamIdE::AUTO, 0.0f );
+    e->setParam( ParamIdE::MORPH_GLIDE, 0.1f );
+    if ( !e->prepare( cfg, nullptr ) )
+    {
+        check( false, "an engine for the morph" );
+        return;
+    }
+    e->setRealtime( false );
+    e->useCorpus( testCorpus() );
+    ParamValues a, b;
+    a[ParamIdE::DENSITY] = 10.0f;
+    b[ParamIdE::DENSITY] = 1000.0f;
+    e->setMorphSlot( 0, a, "" );
+    e->setMorphSlot( 1, b, "lfo1>bright:0.5" );
+    e->setParam( ParamIdE::MORPH_ACTIVE, 1.0f );
+    e->setParam( ParamIdE::MORPH_POS, 0.5f );
+    std::vector<float> L, R;
+    run( *e, 0.5, L, R );
+    const float want = paramToNorm( ParamIdE::DENSITY, morphValue( ParamIdE::DENSITY, 10.0f, 1000.0f, 0.5f ) );
+    std::printf( "  [probe] morph: Density at %.3f, the blend %.3f\n", e->playedNorm( ParamIdE::DENSITY ), want );
+    check( std::fabs( e->playedNorm( ParamIdE::DENSITY ) - want ) < 0.005f, "Morph plays the blend of A and B" );
+    e->setParam( ParamIdE::MORPH_ACTIVE, 0.0f );
+    run( *e, 0.5, L, R );
+    check( std::fabs( e->playedNorm( ParamIdE::DENSITY ) - paramToNorm( ParamIdE::DENSITY, 40.0f ) ) < 0.005f,
+           "Morph off: the knobs again" );
+}
+
 /**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
@@ -2508,7 +2543,7 @@ int main( int argc, char **argv )
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
         { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam },
         { "HeardBeforeMaster", testHeardBeforeMaster }, { "Cast", testCast }, { "Envelope", testEnvelope },
-        { "Filter", testFilter }, { "LfoClock", testLfoClock }, { "Tuning", testTuning }, { "Mpe", testMpe }
+        { "Filter", testFilter }, { "LfoClock", testLfoClock }, { "Tuning", testTuning }, { "Mpe", testMpe }, { "Morph", testMorph }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

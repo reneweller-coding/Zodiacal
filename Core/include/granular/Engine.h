@@ -526,6 +526,21 @@ public:
      * @param[in] seconds  the glide (0.05 at least)
      */
     void beginGlide( double seconds );
+    /**
+     * @brief A morph slot (plan I phase 6, Empyrean's setMorphSlot): one of the two sounds Morph's A - B blends
+     *        between, every parameter and the matrix. Any thread but the audio thread (it copies); taken at the next
+     *        block, gliding over Morph Glide when Morph plays.
+     * @param[in] slot     0 (A) or 1 (B)
+     * @param[in] values   the parameters
+     * @param[in] modText  the matrix as text
+     */
+    void setMorphSlot( int slot, const ParamValues &values, const std::string &modText );
+    /**
+     * @brief Whether a morph slot holds a sound.
+     * @param[in] slot  0 (A) or 1 (B)
+     * @return true once setMorphSlot gave it one
+     */
+    bool morphSlotSet( int slot ) const { return m_slotSet[slot & 1].load( std::memory_order_relaxed ); }
     /** @return 0 .. 1 of the glide under way, 1 when none */
     float glidePosition() const { return m_glideView.load( std::memory_order_relaxed ); }
 
@@ -916,6 +931,18 @@ private:
     float m_globalBend = 0.0f;      ///< the wheel (without MPE any channel's; with it the master channel's)
     float m_globalPress = 0.0f;     ///< pressure, the same
     float m_globalSlide = 0.0f;     ///< the slide, the same
+    // Morph A - B (plan I phase 6)
+    std::mutex                        m_slotLock;                   ///< guards m_pendingSlots
+    MorphState                        m_pendingSlots[2];            ///< the slots as set (setMorphSlot)
+    std::atomic<int>                  m_slotVersion{ 0 };           ///< bumped by setMorphSlot
+    int                               m_slotSeen = 0;               ///< the version the render thread took
+    std::atomic<bool>                 m_slotSet[2];                 ///< a slot holds a sound
+    MorphState                        m_slots[2];                   ///< the render thread's copies
+    MorphState                        m_abOut;                      ///< their blend this block
+    bool                              m_abWas = false;              ///< A - B played in the last block
+    bool                              m_abNow = false;              ///< it plays in this one (modulate takes its rows)
+    std::array<std::atomic<float>, 4> m_abCorpus;   ///< the blend's palette, clips, draw, near colour; -1 none
+    ModRow                            m_rowsUsed[MorphRows] = {};   ///< the rows the matrix played last (a glide's start)
     bool                             m_vfWas = false;   ///< it was in during the last block
     float                            m_vfDrift = 0.0f;  ///< its cutoff's slow walk
     Rng                              m_vfRng;           ///< that walk's dice (nobody else's)

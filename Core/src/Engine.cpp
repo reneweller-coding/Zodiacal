@@ -8,6 +8,7 @@
 #include "ambient/Filter.h"   // Noctuary's voice filter (plan I phase 2; Core/filter)
 
 #include "granular/Catalog.h"
+#include "granular/Presets.h"   // keptByPresets: the listener's own knobs stay out of Morph A - B (plan I)
 #include "granular/Sun.h"
 
 #define WIN32_LEAN_AND_MEAN
@@ -249,6 +250,8 @@ struct VoiceFilterBank
 
 Engine::Engine()
 {
+    for ( auto &c : m_abCorpus ) c.store( -1.0f );
+    for ( auto &s : m_slotSet ) s.store( false );
     const ParamValues defaults;
     for ( int i = 0; i < NumParams; ++i ) m_params[i].store( defaults.m_v[i] );
     for ( int i = 0; i < NumParams; ++i ) m_played[i].store( paramToNorm( static_cast<ParamIdE>( i ), defaults.m_v[i] ) );
@@ -1944,10 +1947,16 @@ float Engine::centsOf( int note ) const
 void Engine::requestCorpus()
 {
     takeCast();
-    const int palette = static_cast<int>( param( ParamIdE::PALETTE ) );
-    const int clips = static_cast<int>( param( ParamIdE::PALETTE_CLIPS ) );
-    const int seed = static_cast<int>( param( ParamIdE::PALETTE_SEED ) );
-    const int   colour = std::clamp( static_cast<int>( param( ParamIdE::NEAR_COLOUR ) ), 0, NumNearColours - 1 );
+    // Morph A - B's corpus where it plays (plan I phase 6), else the knobs'
+    auto      pick = [this]( int k, ParamIdE id )
+    {
+        const float o = m_abCorpus[static_cast<size_t>( k )].load( std::memory_order_relaxed );
+        return o >= 0.0f ? o : param( id );
+    };
+    const int palette = static_cast<int>( pick( 0, ParamIdE::PALETTE ) );
+    const int clips = static_cast<int>( pick( 1, ParamIdE::PALETTE_CLIPS ) );
+    const int seed = static_cast<int>( pick( 2, ParamIdE::PALETTE_SEED ) );
+    const int colour = std::clamp( static_cast<int>( pick( 3, ParamIdE::NEAR_COLOUR ) ), 0, NumNearColours - 1 );
     std::string key = corpusKey( palette, clips, seed );
     if ( colour > 0 ) key += std::string( ", near " ) + NearColourNames[colour];
     const bool castOn = param( ParamIdE::CAST_ON ) >= 0.5f;
@@ -3231,6 +3240,16 @@ int Engine::birthGen()
     return cur;
 }
 
+void Engine::setMorphSlot( int slot, const ParamValues &values, const std::string &modText )
+{
+    {
+        const std::lock_guard<std::mutex> lock( m_slotLock );
+        m_pendingSlots[slot & 1].set( values, modText );
+    }
+    m_slotSet[slot & 1].store( true, std::memory_order_relaxed );
+    m_slotVersion.fetch_add( 1, std::memory_order_release );
+}
+
 void Engine::setModText( const std::string &text )
 {
     std::lock_guard<std::mutex> lock( m_modMutex );
@@ -3436,7 +3455,9 @@ void Engine::modulate( float dt )
     {
         const bool old = k >= MorphRows;
         if ( old && wNew >= 1.0f ) break;
-        ModRow r = old ? m_fromRows[k - MorphRows] : m_rows[k];
+        ModRow r = old ? m_fromRows[k - MorphRows]
+                       : m_abNow ? ( k < m_abOut.m_rowCount ? m_abOut.m_rows[k] : ModRow{} )   // Morph A - B's
+                                 : m_rows[k];
         r.m_depth *= old ? 1.0f - wNew : wNew;
         if ( r.m_source == ModSourceE::OFF || r.m_target < 0 || r.m_target >= NumParams || r.m_depth == 0.0f ) continue;
         const ParamIdE id = static_cast<ParamIdE>( r.m_target );
@@ -3453,6 +3474,8 @@ void Engine::modulate( float dt )
         }
         norm[r.m_target] += r.m_depth * v;
     }
+    for ( int k = 0; k < MorphRows; ++k )   // the rows in force, where a glide begins from (plan I phase 6)
+        m_rowsUsed[k] = m_abNow ? ( k < m_abOut.m_rowCount ? m_abOut.m_rows[k] : ModRow{} ) : m_rows[k];
     for ( int i = 0; i < NumParams; ++i )
     {
         const ParamIdE id = static_cast<ParamIdE>( i );
@@ -4751,15 +4774,46 @@ void Engine::renderBlock()
     const double       dt = n / fs;
     const std::int64_t now = m_renderPos.load( std::memory_order_relaxed );
     for ( int i = 0; i < NumParams; ++i ) m_cur.m_v[i] = m_params[i].load( std::memory_order_relaxed );
+    {   // Morph A - B (plan I phase 6, Empyrean's): with both slots set and Morph on, the sound is their blend at A - B
+        // -- the numbers on their way, a choice at the middle, the corpus from the heavier side, the matrices fading --
+        // but for the listener's own knobs; switched in or out, or a slot set anew, it glides over Morph Glide
+        bool changed = false;
+        if ( const int ver = m_slotVersion.load( std::memory_order_acquire ); ver != m_slotSeen )
+        {
+            std::unique_lock<std::mutex> lock( m_slotLock, std::try_to_lock );
+            if ( lock.owns_lock() )
+            {
+                m_slots[0] = m_pendingSlots[0];
+                m_slots[1] = m_pendingSlots[1];
+                m_slotSeen = ver;
+                changed = true;
+            }
+        }
+        m_abNow = m_cur[ParamIdE::MORPH_ACTIVE] >= 0.5f && morphSlotSet( 0 ) && morphSlotSet( 1 );
+        if ( m_abNow )
+        {
+            blendMorph( m_slots[0], m_slots[1], std::clamp( m_cur[ParamIdE::MORPH_POS], 0.0f, 1.0f ), m_abOut );
+            for ( int i = 0; i < NumParams; ++i )
+                if ( !keptByPresets( static_cast<ParamIdE>( i ) ) ) m_cur.m_v[i] = m_abOut.m_values.m_v[i];
+        }
+        int k = 0;
+        for ( ParamIdE id : { ParamIdE::PALETTE, ParamIdE::PALETTE_CLIPS, ParamIdE::PALETTE_SEED, ParamIdE::NEAR_COLOUR } )
+            m_abCorpus[static_cast<size_t>( k++ )].store( m_abNow ? m_cur[id] : -1.0f, std::memory_order_relaxed );
+        if ( m_abNow != m_abWas || ( m_abNow && changed ) )
+            m_glideAsk.store( std::max( 0.05, static_cast<double>( m_cur[ParamIdE::MORPH_GLIDE] ) ),
+                              std::memory_order_release );
+        m_abWas = m_abNow;
+    }
     // A glide (12.11.2026): from the last block's sound to the parameters as they are set now. Its matrix is the one in
     // force before the new one is taken (modulate takes it), merged with the old one where a glide was under way.
     if ( const double g = m_glideAsk.exchange( -1.0, std::memory_order_acq_rel ); g > 0.0 )
     {
         m_glideFrom = m_baseValid ? m_base : m_cur;
         ModRow    merged[MorphRows];
-        const int count = m_glideT < 1.0f ? blendRows( m_fromRows, MorphRows, m_rows, MorphRows, morphCurve( m_glideT ),
-                                                       merged, MorphRows )
-                                          : blendRows( m_rows, MorphRows, nullptr, 0, 0.0f, merged, MorphRows );
+        // (the rows in force: the matrix's, or Morph A - B's blend -- m_rowsUsed, plan I phase 6)
+        const int count = m_glideT < 1.0f ? blendRows( m_fromRows, MorphRows, m_rowsUsed, MorphRows,
+                                                       morphCurve( m_glideT ), merged, MorphRows )
+                                          : blendRows( m_rowsUsed, MorphRows, nullptr, 0, 0.0f, merged, MorphRows );
         for ( int k = 0; k < MorphRows; ++k ) m_fromRows[k] = k < count ? merged[k] : ModRow{};
         m_glideT = 0.0f;
         m_glideRate = static_cast<float>( 1.0 / g );

@@ -18,6 +18,12 @@ for, transposed as little as possible. Up to 262,144 grains sound at once.
   conductor's cascade, the chord's change, the drops, and what the instrument hears of itself (loudness, brightness,
   distance, centroid, flux, roughness), into a matrix of thirty-two rows; every factory preset moves on slow sources
   of its own, its mix too.
+- **Voice, filter, tuning, hands** (04.12.2026, as Noctuary's): Attack, Decay, Sustain, Release and Vel to Attack;
+  Noctuary's fifteen filter models (the five circuit models among them) on the cloud's sum -- Cutoff, Resonance, Env
+  Amount, Key Track, Drift, Drive, Morph; A4, Keys, Purity, Tide, Transpose and Portamento; MPE and the wheel on the
+  played notes (bend, Press Level, Press Bright, Press Near, Slide Filter); the LFOs' phase, depth, sync and
+  retrigger and the envelopes' depth and sync on a clock (its own tempo or the host's); **Morph** A - B between two
+  slots, each the sound as it plays or a preset. Every one of them at its default plays as before.
 - **Conductor**: Noctuary's ClusterBrain plays by itself, its clock measured from Robert Rich's arhythmic recordings
   (Tools/presets/rich_measure.py); or play it from the keyboard. Under thin passages a bed of long, calm grains on the
   chord; a leveler rides the recordings' swings; the highs are tamed to Rich's.

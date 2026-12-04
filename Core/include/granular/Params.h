@@ -381,6 +381,10 @@ enum class ParamIdE : int
     PRESS_BRIGHT,   ///< -1 .. 1: pressure on its grains' brightness
     PRESS_NEAR,     ///< 0 .. 1: pressure brings it near
     SLIDE_CUTOFF,   ///< octaves: the slide (CC 74) on the filter's cutoff
+    // Phase 6: Morph A - B (Empyrean's): two slots, the place between them, a glide
+    MORPH_ACTIVE,   ///< the sound is the blend of the two slots at A - B (Engine::setMorphSlot)
+    MORPH_POS,      ///< 0 .. 1: A - B
+    MORPH_GLIDE,    ///< s: Morph switched in or out, or a slot set anew, the sound glides over this
 
     COUNT   ///< the number of parameters
 };

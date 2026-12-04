@@ -151,6 +151,26 @@ public:
      * @param[in] keepKey  a journey's step after its first: the key it plays in by journeyKey (PLAN_MOTION M10)
      */
     void glideToPreset( int index, double seconds, bool keepKey = false );
+    /**
+     * @brief Morph A - B (plan I phase 6, Empyrean's): a slot takes the sound as the knobs and the matrix hold it now.
+     * @param[in] slot  0 (A) or 1 (B)
+     */
+    void setSlotFromSound( int slot );
+    /**
+     * @brief A slot takes a factory preset.
+     * @param[in] slot   0 or 1
+     * @param[in] index  the preset
+     */
+    void setSlotFromPreset( int slot, int index );
+    /**
+     * @brief What a slot holds, in words.
+     * @param[in] slot  0 or 1
+     * @return its name, "empty" when it holds nothing
+     */
+    juce::String slotName( int slot ) const
+    {
+        return m_slotNames[slot & 1].isEmpty() ? juce::String( "empty" ) : m_slotNames[slot & 1];
+    }
     /** @return the map's cursor and settings */
     const MapSettings &map() const { return m_map; }
     /**
@@ -273,6 +293,12 @@ private:
     granular::MapBlender    m_blender;                                        ///< the presets as sounds
     granular::MapNeighbours m_around;                                         ///< the last blend's neighbours
     granular::Route         m_route;                                          ///< the route walked
+    juce::String            m_slotNames[2];                                   ///< Morph A - B's slots, in words
+    granular::ParamValues   m_slotValues[2];                                  ///< their parameters (for the state)
+    std::string             m_slotMods[2];                                    ///< their matrices
+    bool                    m_slotHeld[2] = {};                               ///< a slot holds a sound
+    /** @brief A preset or the map takes the sound: Morph A - B lets go (as Empyrean's). */
+    void morphOff();
     float                   m_routeSpeed = 1.0f;                              ///< its pace
     int                     m_routeIndex = -1;                                ///< the built-in route, -1 none
     granular::JourneyPlayer m_journey;                                        ///< the journey played

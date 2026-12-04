@@ -235,6 +235,7 @@ int ZodiacalProcessor::getNumPrograms()
 void ZodiacalProcessor::setCurrentProgram( int index )
 {
     if ( index < 0 || index >= granular::numPresets() ) return;
+    morphOff();
     m_program = index;
     granular::ParamValues v;
     granular::presetValues( index, v );
@@ -264,6 +265,14 @@ void ZodiacalProcessor::getStateInformation( juce::MemoryBlock &dest )
                           juce::String( m_map.m_y ) + " " + juce::String( m_map.m_radius ) + " " +
                           juce::String( m_map.m_glide ),
                       nullptr );
+    for ( int k = 0; k < 2; ++k )   // Morph A - B's slots (plan I phase 6)
+        if ( m_slotHeld[k] )
+        {
+            const juce::String at = "slot" + juce::String( k );
+            tree.setProperty( at + "_values", juce::String( granular::formatValues( m_slotValues[k] ) ), nullptr );
+            tree.setProperty( at + "_mod", juce::String( m_slotMods[k] ), nullptr );
+            tree.setProperty( at + "_name", m_slotNames[k], nullptr );
+        }
     if ( auto xml = tree.createXml() ) copyXmlToBinary( *xml, dest );
 }
 
@@ -320,6 +329,17 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
                 if ( auto *rp = dynamic_cast<juce::RangedAudioParameter *>( p ) )
                     rp->setValueNotifyingHost( rp->convertTo0to1( rp->convertFrom0to1( rp->getValue() ) ) );
             setModText( tree.getProperty( "mod", juce::String() ).toString() );
+            for ( int k = 0; k < 2; ++k )
+            {   // Morph A - B's slots (plan I phase 6)
+                const juce::String at = "slot" + juce::String( k );
+                if ( !tree.hasProperty( at + "_values" ) ) continue;
+                m_slotValues[k] = granular::ParamValues();
+                granular::parseValues( tree.getProperty( at + "_values" ).toString().toStdString(), m_slotValues[k] );
+                m_slotMods[k] = tree.getProperty( at + "_mod", juce::String() ).toString().toStdString();
+                m_slotNames[k] = tree.getProperty( at + "_name", juce::String() ).toString();
+                m_slotHeld[k] = true;
+                m_engine.setMorphSlot( k, m_slotValues[k], m_slotMods[k] );
+            }
             {   // the cast (27.11.2026): the program's pool when the state is that factory preset, else none
                 granular::ParamValues bank;
                 bool                  same = granular::presetValues( m_program, bank );
@@ -381,8 +401,36 @@ std::string ZodiacalProcessor::engineError() const
     return m_error;
 }
 
+void ZodiacalProcessor::morphOff()
+{
+    if ( auto *p = m_state.getParameter( paramId( ParamIdE::MORPH_ACTIVE ) ); p != nullptr && p->getValue() >= 0.5f )
+        p->setValueNotifyingHost( 0.0f );
+}
+
+void ZodiacalProcessor::setSlotFromSound( int slot )
+{
+    slot &= 1;
+    for ( int i = 0; i < granular::NumParams; ++i ) m_slotValues[slot].m_v[i] = m_raw[static_cast<size_t>( i )]->load();
+    m_slotMods[slot] = m_engine.modText();
+    m_slotHeld[slot] = true;
+    m_engine.setMorphSlot( slot, m_slotValues[slot], m_slotMods[slot] );
+    m_slotNames[slot] = "the sound of " + getProgramName( m_program );
+}
+
+void ZodiacalProcessor::setSlotFromPreset( int slot, int index )
+{
+    if ( index < 0 || index >= granular::numPresets() ) return;
+    slot &= 1;
+    granular::presetValues( index, m_slotValues[slot] );
+    m_slotMods[slot] = granular::factoryPreset( index ).m_mod;
+    m_slotHeld[slot] = true;
+    m_engine.setMorphSlot( slot, m_slotValues[slot], m_slotMods[slot] );
+    m_slotNames[slot] = juce::String( granular::factoryPreset( index ).m_group ) + ": " + granular::factoryPreset( index ).m_name;
+}
+
 void ZodiacalProcessor::applySound( const granular::MorphState &s, double seconds )
 {
+    morphOff();
     m_engine.beginGlide( seconds );
     for ( int i = 0; i < granular::NumParams; ++i )
     {

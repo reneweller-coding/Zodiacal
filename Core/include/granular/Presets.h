@@ -58,7 +58,8 @@ inline bool keptByPresets( ParamIdE id )
            id == ParamIdE::BRAIN2_ANSWER || id == ParamIdE::BRAIN_PACE ||
            id == ParamIdE::FLOOR_SPREAD ||   // the floor of more than one tone is the listener's too
            id == ParamIdE::CLOCK_SOURCE ||   // whether it follows the host is the player's setup (plan I)
-           id == ParamIdE::MPE_ON || id == ParamIdE::BEND_RANGE;   // and so are the controller's
+           id == ParamIdE::MPE_ON || id == ParamIdE::BEND_RANGE ||   // and so are the controller's
+           id == ParamIdE::MORPH_ACTIVE || id == ParamIdE::MORPH_POS || id == ParamIdE::MORPH_GLIDE;   // the morph's
 }
 
 /**
