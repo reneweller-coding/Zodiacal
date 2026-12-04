@@ -364,9 +364,10 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         const std::vector<std::pair<const char *, std::vector<const char *>>> order = {
             { "Sound", { "Grains", "Selection", "Motion" } },
             { "Worlds", { "Sky", "Near" } },
-            { "Harmony", { "Conductor", "Chords", "Cast" } },
+            // Space and Modulation shape the sound; Harmony plays it, so it stands by the Journeys (04.12.2026, Rene)
             { "Space", { "Space", "Effects", "Mix" } },
             { "Modulation", { "Modulation", "LFOs", "Sources" } },
+            { "Harmony", { "Conductor", "Chords", "Cast" } },
             { "Journeys", { "Journeys", "Map" } } };
         std::vector<bool> placed( static_cast<size_t>( m_tabs.size() ), false );
         for ( const auto &o : order )
