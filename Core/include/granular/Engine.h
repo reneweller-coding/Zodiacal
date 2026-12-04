@@ -190,6 +190,7 @@ struct CorpusMap
 {
     std::vector<float> m_bright;     ///< per unit, 0 .. 1
     std::vector<float> m_noise;      ///< per unit, 0 .. 1
+    std::vector<float> m_pitch;      ///< per unit, 0 .. 1: the share one harmonic series explains (one note high)
     std::vector<int>   m_category;   ///< per unit, its clip's category
     std::vector<int>   m_clipOf;     ///< per unit, its clip
     std::vector<std::string> m_clipNames;   ///< per clip, its file name

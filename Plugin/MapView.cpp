@@ -500,17 +500,45 @@ JourneyPage::JourneyPage( ZodiacalProcessor &proc ) : m_proc( proc )
 
 int JourneyPage::shown() const
 {
+    // the one under way first, as Empyrean's timeline shows it
+    if ( m_proc.journey().running() && m_proc.journeyIndex() >= 0 &&
+         m_proc.journeyIndex() < static_cast<int>( m_journeys.size() ) )
+        return m_proc.journeyIndex();
     const int i = m_box.getSelectedId() - 1;
     return i >= 0 && i < static_cast<int>( m_journeys.size() ) ? i : -1;
+}
+
+int JourneyPage::stepUnderMouse() const
+{
+    if ( !m_timeline.contains( m_mouse ) || shown() < 0 ) return -1;
+    const auto bs = blocks( m_journeys[static_cast<size_t>( shown() )], m_timeline );
+    for ( size_t k = 0; k < bs.size(); ++k )
+        if ( m_mouse.x >= bs[k].first && m_mouse.x < bs[k].second ) return static_cast<int>( k );
+    return -1;
+}
+
+void JourneyPage::mouseMove( const juce::MouseEvent &e )
+{
+    m_mouse = e.position;
+}
+
+juce::String JourneyPage::getTooltip()
+{
+    const int k = stepUnderMouse();
+    if ( k < 0 ) return {};
+    const auto &st = m_journeys[static_cast<size_t>( shown() )].m_steps[static_cast<size_t>( k )];
+    return "Step " + juce::String( k + 1 ) + ": " + juce::String( st.m_preset ) + " -- stays " +
+           juce::String( granular::Journey::rangeText( st.m_dwellLo, st.m_dwellHi ) ) + ", glides in over " +
+           juce::String( granular::Journey::rangeText( st.m_fadeLo, st.m_fadeHi ) ) + ". A click: there.";
 }
 
 void JourneyPage::resized()
 {
     auto r = getLocalBounds().reduced( 4 );
-    m_top = r.removeFromTop( 78 );
+    m_top = r.removeFromTop( 72 );
     r.removeFromTop( 8 );
     m_bottom = r;
-    auto row = m_top.reduced( 12, 0 ).withTrimmedTop( 32 ).withHeight( 28 );
+    auto row = m_top.reduced( 14, 0 ).withTrimmedTop( 30 ).withHeight( 28 );
     m_box.setBounds( row.removeFromLeft( std::min( 360, row.getWidth() / 2 ) ) );
     row.removeFromLeft( 8 );
     m_play.setBounds( row.removeFromLeft( 28 ) );
@@ -592,66 +620,83 @@ void JourneyPage::paint( juce::Graphics &g )
                     juce::Justification::centredLeft );
     }
     const int sh = shown();
+    box( m_bottom, sh < 0 ? juce::String( "Timeline" ) : juce::String( m_journeys[static_cast<size_t>( sh )].m_name ) );
+    auto inner = m_bottom.toFloat().reduced( 16.0f, 0.0f ).withTrimmedTop( 28.0f ).withTrimmedBottom( 8.0f );
     if ( sh < 0 )
     {
-        box( m_bottom, "Timeline" );
+        m_timeline = {};
         g.setColour( colour::Dim );
+        g.setFont( juce::FontOptions( 13.0f ) );
         g.drawText( "Choose a journey in the box above: its steps are drawn here over time, the one under way lit while it runs.",
-                    m_bottom.reduced( 16, 0 ).withTrimmedTop( 30 ).withHeight( 20 ), juce::Justification::centredLeft );
+                    inner.removeFromTop( 20.0f ), juce::Justification::centredLeft );
         return;
     }
-    const auto &j = m_journeys[static_cast<size_t>( sh )];
-    const bool  playing = p.running() && m_proc.journeyIndex() == sh;
-    box( m_bottom, juce::String( j.m_name ) );
-    auto inner = m_bottom.toFloat().reduced( 16.0f, 0.0f ).withTrimmedTop( 28.0f ).withTrimmedBottom( 10.0f );
-    g.setFont( juce::FontOptions( 12.0f ) );
-    g.setColour( colour::Dim );
-    g.drawText( juce::String( static_cast<int>( j.m_steps.size() ) ) + " presets, about " + clock( j.meanLength() ) +
-                    ( j.m_cyclic ? " a round, then again" : "" ) + "     click a step in the timeline to go there",
-                inner.removeFromTop( 18.0f ), juce::Justification::centredLeft );
-    inner.removeFromTop( 6.0f );
-    // The timeline: a block a step, named, as long as its mean hold; the one under way lit with its line.
-    m_timeline = inner.removeFromTop( 44.0f );
+    const auto  &j = m_journeys[static_cast<size_t>( sh )];
+    const bool   playing = p.running() && m_proc.journeyIndex() == sh;
+    const auto   hue = s.family( frame::FamilyE::MOTION );
+    double       total = 0.0;
+    for ( const auto &st : j.m_steps ) total += std::max( 1.0, 0.5 * ( st.m_dwellLo + st.m_dwellHi ) );
+    {   // what it is, and where it stands (as Empyrean's head line)
+        juce::String head = juce::String( static_cast<int>( j.m_steps.size() ) ) + " steps, about " + clock( total ) +
+                            ( j.m_cyclic ? ", then again" : "" );
+        if ( playing )
+            head << "   -- step " << ( p.step() + 1 ) << ", " << clock( p.remaining() )
+                 << " left in it (click a step: there)";
+        else
+            head << "   (not under way: a click on a step starts it there)";
+        g.setColour( playing ? hue : colour::Dim );
+        g.setFont( juce::FontOptions( 13.0f, juce::Font::bold ) );
+        g.drawText( head, inner.removeFromTop( 20.0f ), juce::Justification::centredLeft );
+    }
+    inner.removeFromTop( 8.0f );
+    // The band: a block a step as wide as it stays, its glide a ramp rising into it, the preset's name on it; the step
+    // under way lit and filling as its time goes. The hours under it.
+    m_timeline = inner.withTrimmedBottom( 22.0f );
     const auto bs = blocks( j, m_timeline );
+    const auto band = m_timeline;
+    g.setFont( juce::FontOptions( 12.0f ) );
     for ( size_t k = 0; k < bs.size(); ++k )
     {
-        const bool now = playing && static_cast<int>( k ) == p.step();
-        const auto b = juce::Rectangle<float>( bs[k].first, m_timeline.getY(), bs[k].second - bs[k].first,
-                                               m_timeline.getHeight() )
-                           .reduced( 1.0f, 2.0f );
-        g.setColour( now ? colour::Accent.withAlpha( 0.55f ) : colour::Ink.withAlpha( k % 2 ? 0.14f : 0.22f ) );
-        g.fillRoundedRectangle( b, 4.0f );
-        g.setColour( now ? colour::Ink : colour::Ink.withAlpha( 0.8f ) );
-        g.setFont( juce::FontOptions( 11.5f ) );
-        g.drawFittedText( juce::String( j.m_steps[k].m_preset ), b.reduced( 4.0f, 2.0f ).toNearestInt(),
-                          juce::Justification::centred, 2, 0.8f );
+        const auto  &st = j.m_steps[k];
+        const bool   now = playing && static_cast<int>( k ) == p.step();
+        const double dwell = std::max( 1.0, 0.5 * ( st.m_dwellLo + st.m_dwellHi ) );
+        const double glide = std::min( dwell, 0.5 * ( st.m_fadeLo + st.m_fadeHi ) );
+        const float  x0 = bs[k].first, x1 = bs[k].second;
+        const float  xg = x0 + ( x1 - x0 ) * static_cast<float>( glide / dwell );
+        const juce::Colour c = now ? hue : ( playing ? s.m_raised.brighter( 0.15f ) : s.m_raised );   // faint while none runs
+        juce::Path         ramp;
+        ramp.startNewSubPath( x0, band.getBottom() );
+        ramp.lineTo( xg, band.getY() );
+        ramp.lineTo( xg, band.getBottom() );
+        ramp.closeSubPath();
+        g.setColour( c.withAlpha( now ? 0.35f : 0.6f ) );
+        g.fillPath( ramp );
+        g.setColour( c.withAlpha( now ? 0.35f : 0.8f ) );
+        g.fillRect( juce::Rectangle<float>::leftTopRightBottom( xg, band.getY(), x1 - 1.0f, band.getBottom() ) );
         if ( now )
         {
-            const auto  &st = j.m_steps[k];
-            const double hold = std::max( 1.0, 0.5 * ( st.m_dwellLo + st.m_dwellHi ) );
-            const float  x = b.getX() + b.getWidth() *
-                                           static_cast<float>( juce::jlimit( 0.0, 1.0, 1.0 - p.remaining() / hold ) );
-            g.setColour( colour::Accent );
-            g.drawVerticalLine( static_cast<int>( x ), b.getY() - 2.0f, b.getBottom() + 2.0f );
+            const float done = static_cast<float>( juce::jlimit( 0.0, 1.0, 1.0 - p.remaining() / dwell ) );
+            g.setColour( hue.withAlpha( 0.85f ) );
+            g.fillRect( juce::Rectangle<float>::leftTopRightBottom( x0, band.getY(), x0 + ( x1 - 1.0f - x0 ) * done,
+                                                                    band.getBottom() ) );
         }
+        g.setColour( now ? colour::Bg : colour::Ink.withAlpha( playing ? 0.85f : 0.55f ) );
+        g.drawFittedText( juce::String( st.m_preset ),
+                          juce::Rectangle<float>( xg + 4.0f, band.getY() + 2.0f, std::max( 0.0f, x1 - xg - 8.0f ),
+                                                  band.getHeight() - 4.0f )
+                              .toNearestInt(),
+                          juce::Justification::centredLeft, 3, 0.7f );
     }
-    inner.removeFromTop( 10.0f );
-    // The steps, with their holds and glides.
-    const float rowH =
-        std::min( 20.0f, inner.getHeight() / std::max<float>( 1.0f, static_cast<float>( j.m_steps.size() ) ) );
-    g.setFont( juce::FontOptions( 12.5f ) );
-    for ( size_t k = 0; k < j.m_steps.size(); ++k )
-    {
-        auto       row = inner.removeFromTop( rowH );
-        const bool now = playing && static_cast<int>( k ) == p.step();
-        g.setColour( now ? colour::Accent : colour::Ink.withAlpha( 0.85f ) );
-        g.drawText( juce::String( static_cast<int>( k ) + 1 ) + "  " + juce::String( j.m_steps[k].m_preset ),
-                    row.removeFromLeft( row.getWidth() * 0.5f ), juce::Justification::centredLeft );
+    {   // the hours under the band
         g.setColour( colour::Dim );
-        g.drawText( "hold " +
-                        juce::String( granular::Journey::rangeText( j.m_steps[k].m_dwellLo, j.m_steps[k].m_dwellHi ) ) +
-                        ",  glide " +
-                        juce::String( granular::Journey::rangeText( j.m_steps[k].m_fadeLo, j.m_steps[k].m_fadeHi ) ),
-                    row, juce::Justification::centredLeft );
+        g.setFont( juce::FontOptions( 11.0f ) );
+        const double every = total > 4.0 * 3600.0 ? 3600.0 : ( total > 3600.0 ? 1800.0 : 600.0 );
+        for ( double h = 0.0; total > 0.0 && h <= total; h += every )
+        {
+            const float x = band.getX() + band.getWidth() * static_cast<float>( h / total );
+            g.drawVerticalLine( juce::roundToInt( x ), band.getBottom(), band.getBottom() + 4.0f );
+            g.drawText( clock( h ), juce::Rectangle<float>( x - 30.0f, band.getBottom() + 4.0f, 60.0f, 14.0f ),
+                        juce::Justification::centred );
+        }
     }
 }

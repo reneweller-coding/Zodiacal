@@ -2292,6 +2292,7 @@ bool Engine::corpusMap( CorpusMap &out ) const
     const size_t n = info->m_units.size();
     out.m_bright.resize( n );
     out.m_noise.resize( n );
+    out.m_pitch.resize( n );
     out.m_category.resize( n );
     out.m_clipOf.resize( n );
     for ( size_t i = 0; i < n; ++i )
@@ -2299,6 +2300,7 @@ bool Engine::corpusMap( CorpusMap &out ) const
         const CorpusUnit &u = info->m_units[i];
         out.m_bright[i] = ( u.m_flags & UNIT_SILENT ) ? -1.0f : u.m_bright;   // the map leaves them out
         out.m_noise[i] = u.m_noise;
+        out.m_pitch[i] = u.m_pitch;
         out.m_clipOf[i] = u.m_clip;
         out.m_category[i] = u.m_clip >= 0 && u.m_clip < static_cast<int>( info->m_clips.size() )
                                 ? info->m_clips[static_cast<size_t>( u.m_clip )].m_category

@@ -505,6 +505,10 @@ void ZodiacalEditor::showPage( int index )
         m_tabs[static_cast<int>( i )]->setToggleState( static_cast<int>( i ) == index, juce::dontSendNotification );
     }
     m_view.setVisible( !isBigPage( index ) );
+    {   // the Harmony pages show the notes in the picture's left place (04.12.2026, plan C)
+        const juce::String name = index >= 0 && index < m_tabs.size() ? m_tabs[index]->getButtonText() : juce::String();
+        m_view.showNotes( name == "Conductor" || name == "Chords" );
+    }
     resized();   // the tabs move above a big page
 }
 

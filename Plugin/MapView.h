@@ -145,7 +145,7 @@ private:
  * Stop and what plays; under it the chosen journey's timeline (a block a step, named, as long as its mean hold; the
  * playing one lit, its line where it stands; a click goes to that step) and its steps. Until then a list on the left.
  */
-class JourneyPage final : public juce::Component, private juce::Timer
+class JourneyPage final : public juce::Component, public juce::TooltipClient, private juce::Timer
 {
 public:
     /**
@@ -156,10 +156,14 @@ public:
     /** @brief The box's controls. */
     void resized() override;
     /**
-     * @brief The two boxes, the timeline and the steps.
+     * @brief The two boxes and the timeline (as Empyrean's since 04.12.2026: a band of the steps, each as wide as it
+     *        stays, its glide a ramp into it, its preset's name on it, the hours under it; the step under way lit and
+     *        filling as its time goes).
      * @param[in,out] g  where
      */
     void paint( juce::Graphics &g ) override;
+    /** @brief The step under the mouse: its preset, how long it stays and glides in. @return the text */
+    juce::String getTooltip() override;
 
 private:
     /** @brief Repaints when the step or what is left of it changed. */
@@ -171,14 +175,21 @@ private:
      */
     void mouseDown( const juce::MouseEvent &e ) override;
     /**
+     * @brief The mouse over the timeline: the tooltip follows it.
+     * @param[in] e  where
+     */
+    void mouseMove( const juce::MouseEvent &e ) override;
+    /**
      * @brief Where each step's block lies in the timeline: widths after the steps' mean holds.
      * @param[in] j     the journey
      * @param[in] band  the timeline band
      * @return per step its left and right edge
      */
     static std::vector<std::pair<float, float>> blocks( const granular::Journey &j, juce::Rectangle<float> band );
-    /** @brief The journey the box shows, or -1. @return its index */
+    /** @brief The journey the timeline shows: the one under way, else the one the box shows, or -1. @return its index */
     int shown() const;
+    /** @brief The step under the mouse in the timeline, or -1. @return its index */
+    int stepUnderMouse() const;
 
     ZodiacalProcessor             &m_proc;       ///< the processor
     std::vector<granular::Journey> m_journeys;   ///< the built-in journeys, read
@@ -188,5 +199,6 @@ private:
     juce::Rectangle<int>   m_top;        ///< the box with the choice
     juce::Rectangle<int>   m_bottom;     ///< the box with the timeline and the steps
     juce::Rectangle<float> m_timeline;   ///< the timeline band (paint): a block a step, clickable
+    juce::Point<float>     m_mouse{ -1.0f, -1.0f };   ///< the mouse, for the tooltip
     juce::String           m_stamp;      ///< what the last paint showed
 };
