@@ -2309,6 +2309,99 @@ void testFilter()
     check( std::isfinite( moog ) && moog > 0.0 && moog < 4.0 * dry, "a circuit model plays" );
 }
 
+/** @brief Plan I, phase 3 (04.12.2026): the LFOs' phase, depth, sync and mode, the envelopes' depth, the clock. */
+void testLfoClock()
+{
+    const int lfo1 = static_cast<int>( ModSourceE::LFO1 ), env1 = static_cast<int>( ModSourceE::ENV1 );
+    auto      peak = []( ModInputs in, ModSourceE s, double seconds )
+    {
+        Modulators m;
+        m.reset( 3 );
+        float most = 0.0f;
+        for ( double t = 0.0; t < seconds; t += 0.01 )
+        {
+            m.advance( 0.01f, in );
+            most = std::max( most, std::fabs( m.value( s ) ) );
+        }
+        return most;
+    };
+    ModInputs in;
+    in.m_lfoShape[0] = 0;
+    in.m_lfoRate[0] = 1.0f;
+    const float full = peak( in, ModSourceE::LFO1, 3.0 );
+    in.m_lfoDepth[0] = 0.4f;
+    const float shallow = peak( in, ModSourceE::LFO1, 3.0 );
+    check( full > 0.95f && std::fabs( shallow - 0.4f * full ) < 0.02f, "an LFO's depth scales it" );
+    {   // the offset: a sine half a cycle on is its mirror (the LFOs start where their dice put them)
+        ModInputs  q;
+        Modulators a, b;
+        a.reset( 3 );
+        b.reset( 3 );
+        q.m_lfoShape[0] = 0;
+        q.m_lfoRate[0] = 0.3f;
+        float worst = 0.0f, most = 0.0f;
+        for ( int k = 0; k < 300; ++k )
+        {
+            q.m_lfoPhase[0] = 0.0f;
+            a.advance( 0.01f, q );
+            q.m_lfoPhase[0] = 0.5f;
+            b.advance( 0.01f, q );
+            worst = std::max( worst, std::fabs( a.value( ModSourceE::LFO1 ) + b.value( ModSourceE::LFO1 ) ) );
+            most = std::max( most, std::fabs( a.value( ModSourceE::LFO1 ) ) );
+        }
+        check( worst < 0.01f && most > 0.9f, "an LFO's phase moves where it stands" );
+    }
+    {   // synced: a quarter of a 1/4 cycle into the clock, the sine is at its top; with Retrigger a note starts it over
+        ModInputs  q;
+        Modulators m;
+        m.reset( 3 );
+        q.m_lfoShape[0] = 0;
+        q.m_lfoBeats[0] = 1.0;
+        q.m_bpm = 120.0f;
+        q.m_beats = 8.25;
+        m.advance( 0.001f, q );
+        const float locked = m.value( ModSourceE::LFO1 );
+        q.m_lfoRetrigger[0] = true;
+        q.m_noteStart = true;
+        m.advance( 0.001f, q );
+        const float again = m.value( ModSourceE::LFO1 );
+        q.m_noteStart = false;
+        for ( int k = 0; k < 125; ++k ) m.advance( 0.001f, q );   // an eighth of a second at 2 Hz: a quarter cycle on
+        const float quarter = m.value( ModSourceE::LFO1 );
+        std::printf( "  [probe] synced LFO: %.3f locked, %.3f retriggered, %.3f a quarter on\n", locked, again, quarter );
+        check( locked > 0.99f && std::fabs( again ) < 0.02f && quarter > 0.98f,
+               "a synced LFO follows the clock, Retrigger starts it with the note" );
+    }
+    ModInputs e;
+    e.m_envShape[0] = 0;   // Swell
+    e.m_envRate[0] = 1.0f;
+    const float whole = peak( e, ModSourceE::ENV1, 9.0 );
+    e.m_envDepth[0] = 0.5f;
+    const float half = peak( e, ModSourceE::ENV1, 9.0 );
+    check( whole > 0.95f && std::fabs( half - 0.5f * whole ) < 0.02f, "an envelope's depth scales it" );
+    (void)lfo1;
+    (void)env1;
+
+    auto         eng = std::make_unique<Engine>();
+    EngineConfig cfg;
+    cfg.m_realtimeGpuClass = false;
+    cfg.m_maxGrains = 65536;
+    cfg.m_corpusBytes = 16u << 20;
+    eng->setParam( ParamIdE::AUTO, 0.0f );
+    eng->setParam( ParamIdE::TEMPO, 120.0f );
+    if ( !eng->prepare( cfg, nullptr ) )
+    {
+        check( false, "an engine for the clock" );
+        return;
+    }
+    eng->setRealtime( false );
+    eng->useCorpus( testCorpus() );
+    std::vector<float> L, R;
+    run( *eng, 2.0, L, R );
+    std::printf( "  [probe] clock: %.3f beats in two seconds at 120 bpm\n", eng->clockBeats() );
+    check( std::fabs( eng->clockBeats() - 4.0 ) < 0.1, "the internal clock runs at Tempo" );
+}
+
 /**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
@@ -2332,7 +2425,7 @@ int main( int argc, char **argv )
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
         { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam },
         { "HeardBeforeMaster", testHeardBeforeMaster }, { "Cast", testCast }, { "Envelope", testEnvelope },
-        { "Filter", testFilter }
+        { "Filter", testFilter }, { "LfoClock", testLfoClock }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

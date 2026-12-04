@@ -146,6 +146,10 @@ void ZodiacalProcessor::processBlock( juce::AudioBuffer<float> &buffer, juce::Mi
     }
     for ( int i = 0; i < granular::NumParams; ++i )
         m_engine.setParam( static_cast<ParamIdE>( i ), m_raw[static_cast<size_t>( i )]->load( std::memory_order_relaxed ) );
+    if ( auto *head = getPlayHead() )   // the host's clock, for Clock Source Host (plan I phase 3)
+        if ( const auto pos = head->getPosition() )
+            m_engine.setHostClock( pos->getBpm().orFallback( 0.0 ), pos->getPpqPosition().orFallback( -1.0 ),
+                                   pos->getIsPlaying() );
     m_keys.processNextMidiBuffer( midi, 0, buffer.getNumSamples(), true );
     for ( const auto meta : midi )
     {

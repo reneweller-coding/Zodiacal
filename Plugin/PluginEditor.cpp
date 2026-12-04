@@ -120,19 +120,18 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
             { "Master",
               F::SPACE,
               { P::BASS_MONO, P::STEREO_WIDTH, P::IMAGE, P::BALANCE, P::LEVELER, P::TAME, P::MASTER } } } },
+        // plan I phase 3 (04.12.2026): the LFOs and envelopes as tables, a row each -- their phase, depth, sync and
+        // mode as Noctuary's, in the place their two knobs had
         { "LFOs",
-          { { "LFO 1 2", F::MOTION, { P::LFO1_SHAPE, P::LFO1_RATE, P::LFO2_SHAPE, P::LFO2_RATE } },
-            { "LFO 3 4", F::MOTION, { P::LFO3_SHAPE, P::LFO3_RATE, P::LFO4_SHAPE, P::LFO4_RATE } },
-            { "Chaos", F::MOTION, { P::CHAOS_PERIOD, P::COUPLING, P::CHORD_FADE } },
-            { "LFO 5 6", F::MOTION, { P::LFO5_SHAPE, P::LFO5_RATE, P::LFO6_SHAPE, P::LFO6_RATE } },
-            { "LFO 7 8", F::MOTION, { P::LFO7_SHAPE, P::LFO7_RATE, P::LFO8_SHAPE, P::LFO8_RATE } } } },
+          { { "LFOs", F::MOTION, { P::LFO1_SHAPE, P::LFO1_RATE, P::LFO1_PHASE, P::LFO1_DEPTH, P::LFO1_SYNC, P::LFO1_MODE, P::LFO2_SHAPE, P::LFO2_RATE, P::LFO2_PHASE, P::LFO2_DEPTH, P::LFO2_SYNC, P::LFO2_MODE, P::LFO3_SHAPE, P::LFO3_RATE, P::LFO3_PHASE, P::LFO3_DEPTH, P::LFO3_SYNC, P::LFO3_MODE, P::LFO4_SHAPE, P::LFO4_RATE, P::LFO4_PHASE, P::LFO4_DEPTH, P::LFO4_SYNC, P::LFO4_MODE, P::LFO5_SHAPE, P::LFO5_RATE, P::LFO5_PHASE, P::LFO5_DEPTH, P::LFO5_SYNC, P::LFO5_MODE, P::LFO6_SHAPE, P::LFO6_RATE, P::LFO6_PHASE, P::LFO6_DEPTH, P::LFO6_SYNC, P::LFO6_MODE, P::LFO7_SHAPE, P::LFO7_RATE, P::LFO7_PHASE, P::LFO7_DEPTH, P::LFO7_SYNC, P::LFO7_MODE, P::LFO8_SHAPE, P::LFO8_RATE, P::LFO8_PHASE, P::LFO8_DEPTH, P::LFO8_SYNC, P::LFO8_MODE }, 6,
+              { "Shape", "Rate", "Phase", "Depth", "Sync", "Mode" } },
+            { "Clock", F::MOTION, { P::CLOCK_SOURCE, P::TEMPO } },
+            { "Chaos", F::MOTION, { P::CHAOS_PERIOD, P::COUPLING, P::CHORD_FADE } } } },
         { "Sources",
-          { { "Env 1 2", F::ENVELOPE, { P::ENV1_SHAPE, P::ENV1_RATE, P::ENV2_SHAPE, P::ENV2_RATE } },
-            { "Env 3 4", F::ENVELOPE, { P::ENV3_SHAPE, P::ENV3_RATE, P::ENV4_SHAPE, P::ENV4_RATE } },
-            { "Env 5 6", F::ENVELOPE, { P::ENV5_SHAPE, P::ENV5_RATE, P::ENV6_SHAPE, P::ENV6_RATE } },
-            { "Macros",
-              F::SOURCE,
-              { P::MACRO1, P::MACRO2, P::MACRO3, P::MACRO4, P::MACRO5, P::MACRO6, P::MACRO7, P::MACRO8 } },
+          { { "Envelopes", F::ENVELOPE, { P::ENV1_SHAPE, P::ENV1_RATE, P::ENV1_DEPTH, P::ENV1_SYNC, P::ENV2_SHAPE, P::ENV2_RATE, P::ENV2_DEPTH, P::ENV2_SYNC, P::ENV3_SHAPE, P::ENV3_RATE, P::ENV3_DEPTH, P::ENV3_SYNC, P::ENV4_SHAPE, P::ENV4_RATE, P::ENV4_DEPTH, P::ENV4_SYNC, P::ENV5_SHAPE, P::ENV5_RATE, P::ENV5_DEPTH, P::ENV5_SYNC, P::ENV6_SHAPE, P::ENV6_RATE, P::ENV6_DEPTH, P::ENV6_SYNC }, 4,
+              { "Shape", "Speed", "Depth", "Sync" } },
+            { "Macros 1-4", F::SOURCE, { P::MACRO1, P::MACRO2, P::MACRO3, P::MACRO4 } },
+            { "Macros 5-8", F::SOURCE, { P::MACRO5, P::MACRO6, P::MACRO7, P::MACRO8 } },
             { "Lenia", F::MOTION, { P::LENIA_RATE, P::LENIA_GROWTH } },
             { "Reservoir", F::MOTION, { P::RES_CHAOS, P::RES_MEMORY, P::RES_INPUT } },
             { "Risset", F::MOTION, { P::RISSET_RATE, P::RISSET_TIME, P::RISSET_WAY } } } },
@@ -148,6 +147,20 @@ int cellWidth( ParamIdE id )
 {
     return granular::paramDesc( id ).m_kind == granular::ParamKindE::CHOICE ? ChoiceCell : KnobWidth;
 }
+
+constexpr int TableRow = 26;     ///< a table's row (plan I phase 3)
+constexpr int TableHead = 18;    ///< its column names
+constexpr int TableLabel = 58;   ///< its rows' names
+
+/**
+ * @brief A table cell's width.
+ * @param[in] id  the parameter
+ * @return pixels
+ */
+int tableCell( ParamIdE id )
+{
+    return granular::paramDesc( id ).m_kind == granular::ParamKindE::CHOICE ? 108 : 86;
+}
 }   // namespace
 
 ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups, frame::LiveRings *live,
@@ -157,12 +170,26 @@ ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> g
     for ( const auto &grp : m_groups )
     {
         std::vector<Control> row;
+        const bool           table = grp.m_columns > 0;
         for ( ParamIdE id : grp.m_ids )
         {
             const auto &d = granular::paramDesc( id );
             Control     c;
             c.m_id = id;
             const juce::String key = ZodiacalProcessor::paramId( id );
+            if ( table && d.m_kind == granular::ParamKindE::FLOAT )
+            {   // a table's number: a bar with its value in it, as the matrix's depths
+                auto bar = std::make_unique<frame::Knob>( juce::Slider::LinearBar, juce::Slider::TextBoxLeft, actions,
+                                                          static_cast<int>( id ) );
+                c.m_slider = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>( proc.state(), key, *bar );
+                bar->setTextValueSuffix( d.m_unit[0] ? juce::String( " " ) + d.m_unit : juce::String() );
+                bar->setNumDecimalPlacesToDisplay( 3 );
+                bar->setTooltip( d.m_name );
+                c.m_widget = std::move( bar );
+                addAndMakeVisible( *c.m_widget );
+                row.push_back( std::move( c ) );
+                continue;
+            }
             if ( d.m_kind == granular::ParamKindE::CHOICE )
             {
                 auto box = std::make_unique<frame::Choice>( actions, static_cast<int>( id ) );
@@ -187,7 +214,7 @@ ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> g
                 if ( live != nullptr && granular::isModTarget( id ) ) live->add( *knob, static_cast<int>( id ) );
                 c.m_widget = std::move( knob );
             }
-            if ( d.m_kind != granular::ParamKindE::TOGGLE )
+            if ( d.m_kind != granular::ParamKindE::TOGGLE && !table )
             {
                 c.m_label = std::make_unique<juce::Label>( juce::String(), d.m_name );
                 c.m_label->setJustificationType( juce::Justification::centred );
@@ -284,44 +311,87 @@ void ParamPageView::paintOverChildren( juce::Graphics &g )
     bool any = false;
     for ( const auto &row : m_controls )
         for ( const auto &c : row )
-            if ( auto *k = dynamic_cast<juce::Slider *>( c.m_widget.get() ) )
+            if ( auto *k = dynamic_cast<juce::Slider *>( c.m_widget.get() ); k != nullptr && !k->isBar() )
                 any = knobmod::paintArcs( g, m_proc, *k, static_cast<int>( c.m_id ) ) || any;
     m_arcs = any;
 }
 
+juce::Point<int> ParamPageView::tableSize( size_t g ) const
+{
+    const ParamGroup &grp = m_groups[g];
+    const int         cols = std::max( 1, grp.m_columns );
+    int               w = TableLabel + 12;
+    for ( int k = 0; k < cols && k < static_cast<int>( grp.m_ids.size() ); ++k ) w += tableCell( grp.m_ids[static_cast<size_t>( k )] );
+    const int rows = ( static_cast<int>( grp.m_ids.size() ) + cols - 1 ) / cols;
+    return { w, BoxTitle + TableHead + rows * TableRow + 8 };
+}
+
+int ParamPageView::tablesWidth() const
+{
+    int w = 0;
+    for ( size_t g = 0; g < m_groups.size(); ++g )
+        if ( m_groups[g].m_columns > 0 ) w = std::max( w, tableSize( g ).x + 10 );
+    return w;
+}
+
 int ParamPageView::heightFor( int width ) const
 {
-    int x = 4, rows = 1;
+    const int left = tablesWidth();
+    int       tables = 4;
+    for ( size_t g = 0; g < m_groups.size(); ++g )
+        if ( m_groups[g].m_columns > 0 ) tables += tableSize( g ).y + 10;
+    int x = 4 + left, rows = 1;
     for ( size_t g = 0; g < m_groups.size(); ++g )
     {
+        if ( m_groups[g].m_columns > 0 ) continue;
         int w = 12;
         for ( const auto &c : m_controls[g] ) w += cellWidth( c.m_id );
-        if ( x > 4 && x + w > width - 4 )
+        if ( x > 4 + left && x + w > width - 4 )
         {
-            x = 4;
+            x = 4 + left;
             ++rows;
         }
         x += w + 10;
     }
-    return rows * ( BoxTitle + CellHeight + 14 ) + 4;
+    return std::max( tables, rows * ( BoxTitle + CellHeight + 14 ) + 4 );
 }
 
 void ParamPageView::resized()
 {
-    m_boxes.clear();
-    int       x = 4, y = 4;
+    m_boxes.assign( m_groups.size(), juce::Rectangle<int>() );
+    const int left = tablesWidth();
+    int       ty = 4;
+    for ( size_t g = 0; g < m_groups.size(); ++g )
+    {   // the tables down the left: a row per source, a bar or a menu per column
+        if ( m_groups[g].m_columns <= 0 ) continue;
+        const auto size = tableSize( g );
+        m_boxes[g] = { 4, ty, size.x, size.y };
+        const int cols = m_groups[g].m_columns;
+        for ( size_t k = 0; k < m_controls[g].size(); ++k )
+        {
+            const int row = static_cast<int>( k ) / cols, col = static_cast<int>( k ) % cols;
+            int       cx = 4 + 6 + TableLabel;
+            for ( int c = 0; c < col; ++c ) cx += tableCell( m_controls[g][static_cast<size_t>( row * cols + c )].m_id );
+            const int w = tableCell( m_controls[g][k].m_id );
+            m_controls[g][k].m_widget->setBounds( cx + 2, ty + BoxTitle + TableHead + row * TableRow + 2, w - 4,
+                                                  TableRow - 4 );
+        }
+        ty += size.y + 10;
+    }
+    int       x = 4 + left, y = 4;
     const int right = getWidth() - 4;
     for ( size_t g = 0; g < m_groups.size(); ++g )
     {
+        if ( m_groups[g].m_columns > 0 ) continue;
         int width = 12;
         for ( const auto &c : m_controls[g] ) width += cellWidth( c.m_id );
-        if ( x > 4 && x + width > right )
+        if ( x > 4 + left && x + width > right )
         {
-            x = 4;
+            x = 4 + left;
             y += BoxTitle + CellHeight + 14;
         }
         const juce::Rectangle<int> box( x, y, width, BoxTitle + CellHeight + 6 );
-        m_boxes.push_back( box );
+        m_boxes[g] = box;
         int cx = box.getX() + 6;
         for ( auto &c : m_controls[g] )
         {
@@ -362,6 +432,28 @@ void ParamPageView::paint( juce::Graphics &g )
         g.setFont( juce::FontOptions( 13.0f ) );
         g.drawText( m_groups[i].m_title.toUpperCase(), r.withHeight( static_cast<float>( BoxTitle ) ).withTrimmedLeft( 16.0f ).toNearestInt(),
                     juce::Justification::centredLeft );
+        const ParamGroup &grp = m_groups[i];
+        if ( grp.m_columns <= 0 ) continue;
+        // a table: its columns' names over them, each row's name (its first parameter's) before it
+        const int x0 = m_boxes[i].getX() + 6 + TableLabel, y0 = m_boxes[i].getY() + BoxTitle;
+        g.setFont( juce::FontOptions( 11.5f ) );
+        g.setColour( s.m_dim );
+        int cx = x0;
+        for ( int k = 0; k < grp.m_columns && k < static_cast<int>( grp.m_ids.size() ); ++k )
+        {
+            const int w = tableCell( grp.m_ids[static_cast<size_t>( k )] );
+            g.drawText( k < grp.m_heads.size() ? grp.m_heads[k] : juce::String(), cx, y0, w, TableHead,
+                        juce::Justification::centred );
+            cx += w;
+        }
+        const int rows = static_cast<int>( grp.m_ids.size() ) / grp.m_columns;
+        for ( int rw = 0; rw < rows; ++rw )
+        {
+            g.setColour( c.withAlpha( 0.9f ) );
+            g.drawText( granular::paramDesc( grp.m_ids[static_cast<size_t>( rw * grp.m_columns )] ).m_name,
+                        m_boxes[i].getX() + 10, y0 + TableHead + rw * TableRow, TableLabel - 6, TableRow,
+                        juce::Justification::centredLeft );
+        }
     }
 }
 

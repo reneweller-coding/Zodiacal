@@ -372,6 +372,8 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         for ( auto &f : m_vf->m_f ) f.prepare( sr );
         m_vfWas = false;
         m_vfDrift = 0.0f;
+        m_clockBeats = 0.0;
+        m_noteStarted = false;
         m_sky.prepare( sr, config.m_seed );   // four sounds of space (02.12.2026)
         m_rotDrift.init( m_auxRng );
         m_comodDrift.init( m_auxRng );
@@ -724,6 +726,7 @@ void Engine::startVoice( int note, float vel, int source )
     for ( const auto &o : m_voices )
         if ( o.m_note >= 0 ) silent = false;
     m_phraseStart = m_phraseStart || silent;
+    m_noteStarted = true;   // the Retrigger LFOs start over (plan I)
     m_lastVelocity = vel;
     m_randomNote = m_auxRng.bipolar();   // Random per Note: one draw a note (the drifts' dice, not the grains')
     Voice &v = m_voices[best];
@@ -3127,6 +3130,14 @@ void Engine::setModText( const std::string &text )
     m_modDirty.store( true, std::memory_order_release );
 }
 
+void Engine::setHostClock( double bpm, double ppq, bool playing )
+{
+    m_hostBpm.store( bpm > 0.0 && std::isfinite( bpm ) ? bpm : 0.0, std::memory_order_relaxed );
+    m_hostPlaying.store( playing, std::memory_order_relaxed );
+    m_hostPpq.store( std::isfinite( ppq ) ? ppq : -1.0, std::memory_order_relaxed );
+    m_hostStamp.store( m_outPos.load( std::memory_order_relaxed ), std::memory_order_release );
+}
+
 std::string Engine::modText() const
 {
     std::lock_guard<std::mutex> lock( m_modMutex );
@@ -3179,6 +3190,24 @@ void Engine::modulate( float dt )
         in.m_envShape[e] = static_cast<int>( p.m_v[s] );
         in.m_envRate[e] = p.m_v[s + 1];
     }
+    for ( int i = 0; i < NumLfos; ++i )
+    {   // plan I phase 3: phase, depth, sync and mode, four per LFO
+        const int b = static_cast<int>( ParamIdE::LFO1_PHASE ) + 4 * i;
+        in.m_lfoPhase[i] = p.m_v[b];
+        in.m_lfoDepth[i] = p.m_v[b + 1];
+        in.m_lfoBeats[i] = SyncBeats[std::clamp( static_cast<int>( std::lround( p.m_v[b + 2] ) ), 0, NumSyncDivs - 1 )];
+        in.m_lfoRetrigger[i] = std::lround( p.m_v[b + 3] ) == 1;
+    }
+    for ( int e = 0; e < NumEnvs; ++e )
+    {   // depth and sync, two per envelope
+        const int b = static_cast<int>( ParamIdE::ENV1_DEPTH ) + 2 * e;
+        in.m_envDepth[e] = p.m_v[b];
+        in.m_envBeats[e] = SyncBeats[std::clamp( static_cast<int>( std::lround( p.m_v[b + 1] ) ), 0, NumSyncDivs - 1 )];
+    }
+    in.m_beats = m_clockBeats;
+    in.m_bpm = m_clockBpm;
+    in.m_noteStart = m_noteStarted;
+    m_noteStarted = false;
     in.m_randomNote = m_randomNote;
     in.m_leniaRate = p[ParamIdE::LENIA_RATE];
     in.m_leniaGrowth = p[ParamIdE::LENIA_GROWTH];
@@ -4627,6 +4656,18 @@ void Engine::renderBlock()
     m_glideView.store( m_glideT, std::memory_order_relaxed );
     m_base = m_cur;
     m_baseValid = true;
+    {   // the clock (plan I phase 3): the internal one at Tempo, or the host's -- its tempo, and its place while it plays
+        const bool   host = m_cur[ParamIdE::CLOCK_SOURCE] >= 0.5f;
+        const double hostBpm = m_hostBpm.load( std::memory_order_relaxed );
+        m_clockBpm = host && hostBpm > 0.0 ? static_cast<float>( hostBpm ) : m_cur[ParamIdE::TEMPO];
+        const std::int64_t stamp = m_hostStamp.load( std::memory_order_acquire );
+        const double       ppq = m_hostPpq.load( std::memory_order_relaxed );
+        if ( host && m_hostPlaying.load( std::memory_order_relaxed ) && stamp >= 0 && ppq >= 0.0 )
+            m_clockBeats = ppq + static_cast<double>( now - stamp ) / fs * m_clockBpm / 60.0;
+        else
+            m_clockBeats += dt * m_clockBpm / 60.0;
+        m_clockView.store( m_clockBeats, std::memory_order_relaxed );
+    }
     modulate( static_cast<float>( dt ) );
 
     // 0. A panic: everything off at once.

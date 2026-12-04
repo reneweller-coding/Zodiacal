@@ -318,6 +318,53 @@ enum class ParamIdE : int
     FILTER_DRIFT,       ///< 0 .. 1: the cutoff wandering slowly, octaves
     FILTER_DRIVE,       ///< 0 .. 1: the drive into it
     FILTER_MORPH,       ///< 0 .. 1: the SEM's response, low pass, notch, high pass
+    // Phase 3: the LFOs' phase, depth, sync and mode, the envelopes' depth and sync, a clock (Noctuary's)
+    LFO1_PHASE,   ///< 0 .. 1: LFO 1's phase offset
+    LFO1_DEPTH,   ///< 0 .. 1: its depth (1: as before)
+    LFO1_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Rate)
+    LFO1_MODE,    ///< Global, or Retrigger: it starts over with every note (LfoModeNames)
+    LFO2_PHASE,   ///< 0 .. 1: LFO 2's phase offset
+    LFO2_DEPTH,   ///< 0 .. 1: its depth (1: as before)
+    LFO2_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Rate)
+    LFO2_MODE,    ///< Global, or Retrigger: it starts over with every note (LfoModeNames)
+    LFO3_PHASE,   ///< 0 .. 1: LFO 3's phase offset
+    LFO3_DEPTH,   ///< 0 .. 1: its depth (1: as before)
+    LFO3_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Rate)
+    LFO3_MODE,    ///< Global, or Retrigger: it starts over with every note (LfoModeNames)
+    LFO4_PHASE,   ///< 0 .. 1: LFO 4's phase offset
+    LFO4_DEPTH,   ///< 0 .. 1: its depth (1: as before)
+    LFO4_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Rate)
+    LFO4_MODE,    ///< Global, or Retrigger: it starts over with every note (LfoModeNames)
+    LFO5_PHASE,   ///< 0 .. 1: LFO 5's phase offset
+    LFO5_DEPTH,   ///< 0 .. 1: its depth (1: as before)
+    LFO5_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Rate)
+    LFO5_MODE,    ///< Global, or Retrigger: it starts over with every note (LfoModeNames)
+    LFO6_PHASE,   ///< 0 .. 1: LFO 6's phase offset
+    LFO6_DEPTH,   ///< 0 .. 1: its depth (1: as before)
+    LFO6_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Rate)
+    LFO6_MODE,    ///< Global, or Retrigger: it starts over with every note (LfoModeNames)
+    LFO7_PHASE,   ///< 0 .. 1: LFO 7's phase offset
+    LFO7_DEPTH,   ///< 0 .. 1: its depth (1: as before)
+    LFO7_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Rate)
+    LFO7_MODE,    ///< Global, or Retrigger: it starts over with every note (LfoModeNames)
+    LFO8_PHASE,   ///< 0 .. 1: LFO 8's phase offset
+    LFO8_DEPTH,   ///< 0 .. 1: its depth (1: as before)
+    LFO8_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Rate)
+    LFO8_MODE,    ///< Global, or Retrigger: it starts over with every note (LfoModeNames)
+    ENV1_DEPTH,   ///< 0 .. 1: envelope 1's depth (1: as before)
+    ENV1_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Speed)
+    ENV2_DEPTH,   ///< 0 .. 1: envelope 2's depth (1: as before)
+    ENV2_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Speed)
+    ENV3_DEPTH,   ///< 0 .. 1: envelope 3's depth (1: as before)
+    ENV3_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Speed)
+    ENV4_DEPTH,   ///< 0 .. 1: envelope 4's depth (1: as before)
+    ENV4_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Speed)
+    ENV5_DEPTH,   ///< 0 .. 1: envelope 5's depth (1: as before)
+    ENV5_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Speed)
+    ENV6_DEPTH,   ///< 0 .. 1: envelope 6's depth (1: as before)
+    ENV6_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Speed)
+    CLOCK_SOURCE,   ///< the clock the synced LFOs and envelopes follow: Internal (Tempo) or the Host's
+    TEMPO,          ///< bpm: the internal clock
 
     COUNT   ///< the number of parameters
 };

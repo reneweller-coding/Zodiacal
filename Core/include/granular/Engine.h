@@ -479,6 +479,16 @@ public:
      */
     void setPressure( float v ) { m_pressure.store( v, std::memory_order_relaxed ); }
     /**
+     * @brief The host's clock for Clock Source Host (plan I phase 3): its tempo and, while it plays, where it stands.
+     *        Audio thread, before process().
+     * @param[in] bpm      its tempo, 0 when unknown
+     * @param[in] ppq      its position in quarter notes, negative when unknown
+     * @param[in] playing  it plays
+     */
+    void setHostClock( double bpm, double ppq, bool playing );
+    /** @return the clock's beats as the last block left them (for the panel and the tests) */
+    double clockBeats() const { return m_clockView.load( std::memory_order_relaxed ); }
+    /**
      * @brief Where a parameter plays after the matrix, on its normalised axis (for the knobs' live rings).
      * @param[in] id  the parameter
      * @return 0 .. 1
@@ -855,6 +865,15 @@ private:
     float                        m_levGain = 1.0f;       ///< the leveler's gain at the last block's end
     // the voice filter (plan I phase 2, 04.12.2026): Noctuary's, on the near, far and clear buses
     std::unique_ptr<VoiceFilterBank> m_vf;              ///< one filter per bus pair (made by prepare)
+    // the clock (plan I phase 3)
+    std::atomic<double>       m_hostBpm{ 0.0 };       ///< the host's tempo, 0 unknown
+    std::atomic<double>       m_hostPpq{ -1.0 };      ///< its position at m_hostStamp, quarter notes; negative unknown
+    std::atomic<std::int64_t> m_hostStamp{ -1 };      ///< the timeline sample that position belongs to
+    std::atomic<bool>         m_hostPlaying{ false }; ///< it plays
+    std::atomic<double>       m_clockView{ 0.0 };     ///< m_clockBeats for the panel
+    double                    m_clockBeats = 0.0;     ///< the clock: beats since prepare (or the host's position)
+    float                     m_clockBpm = 90.0f;     ///< its tempo this block
+    bool                      m_noteStarted = false;  ///< a voice began since the last modulate (Retrigger)
     bool                             m_vfWas = false;   ///< it was in during the last block
     float                            m_vfDrift = 0.0f;  ///< its cutoff's slow walk
     Rng                              m_vfRng;           ///< that walk's dice (nobody else's)

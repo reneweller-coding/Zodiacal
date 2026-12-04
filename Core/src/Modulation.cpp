@@ -61,6 +61,18 @@ const char *const LfoShapeNames[NumLfoShapes] = { "Sine", "Triangle", "Saw Up", 
 const char *const EnvShapeNames[NumEnvShapes] = { "Swell",  "Pulse",   "Bloom",   "Flicker",
                                                   "Wobble", "Rise In", "Fall In", "Saw Up" };
 const char *const RissetWayNames[NumRissetWays] = { "Slower", "Quicker" };
+// plan I phase 3 (04.12.2026): Noctuary's divisions (Clock.cpp), its LFO modes but Per Voice (Zodiacal's sources are
+// the instrument's), its clock but MIDI
+const char *const SyncDivNames[NumSyncDivs] = {
+    "Free", "64 bars", "32 bars", "16 bars", "8 bars", "4 bars", "2 bars", "1 bar",  "1/2",  "1/2 T",
+    "1/4",  "1/4 D",   "1/4 T",   "1/8",     "1/8 D",  "1/8 T",  "1/16",   "1/16 T", "1/32",
+};
+const double SyncBeats[NumSyncDivs] = {
+    0.0, 256.0, 128.0,     64.0, 32.0, 16.0,      8.0,  4.0,       2.0,   4.0 / 3.0,
+    1.0, 1.5,   2.0 / 3.0, 0.5,  0.75, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125,
+};
+const char *const LfoModeNames[NumLfoModes] = { "Global", "Retrigger" };
+const char *const ClockSourceNames[NumClockSources] = { "Internal", "Host" };
 
 namespace
 {
@@ -511,16 +523,16 @@ void Modulators::stepRisset( float dt, const ModInputs &in )
     m_values[static_cast<int>( ModSourceE::RISSET )] = weight > 0.0f ? sum / weight : 0.0f;
 }
 
-float Modulators::lfo( int i, int shapeIndex ) const
+float Modulators::lfo( int i, int shapeIndex, double phase ) const
 {
-    const double p = m_phase[i];
+    const double p = phase;
     switch ( shapeIndex )
     {
     case 0: return static_cast<float>( std::sin( 6.283185307179586 * p ) );
     case 1: return static_cast<float>( 1.0 - 4.0 * std::fabs( p - 0.5 ) );
     case 2: return p < 1.0 - Edge ? static_cast<float>( -1.0 + 2.0 * p / ( 1.0 - Edge ) )
                                   : static_cast<float>( 1.0 - 2.0 * ( p - ( 1.0 - Edge ) ) / Edge );
-    case 3: return -lfo( i, 2 );
+    case 3: return -lfo( i, 2, phase );
     case 4:
     {   // a square whose edges take 7 % of the cycle, as cosine ramps
         if ( p < 0.5 - Edge / 2 && p >= Edge / 2 ) return 1.0f;
@@ -543,27 +555,51 @@ float Modulators::lfo( int i, int shapeIndex ) const
 
 void Modulators::advance( float dt, const ModInputs &in )
 {
-    // the LFOs
+    // the LFOs: each read at its phase plus its offset (plan I phase 3) and scaled by its depth; synced, its cycle is
+    // a division of the clock and its phase the clock's (Retrigger: from the last note on); a Retrigger LFO starts over
+    // with every note. Offset 0, depth 1, Free and Global read as they always did.
+    auto frac = []( double x ) { return x - std::floor( x ); };
     for ( int i = 0; i < NumLfos; ++i )
     {
-        const double rate = std::max( 0.0f, in.m_lfoRate[i] );
-        double       p = m_phase[i] + rate * dt;
-        if ( p >= 1.0 )
-        {
-            p -= std::floor( p );
-            m_stepFrom[i] = lfo( i, 6 );
+        const double offset = std::clamp( static_cast<double>( in.m_lfoPhase[i] ), 0.0, 1.0 );
+        const double q0 = frac( m_phase[i] + offset );
+        const bool   synced = in.m_lfoBeats[i] > 0.0 && in.m_bpm > 0.0f;
+        const double rate = synced ? in.m_bpm / 60.0 / in.m_lfoBeats[i] : std::max( 0.0f, in.m_lfoRate[i] );
+        double       p;
+        if ( in.m_lfoRetrigger[i] && in.m_noteStart )
+            p = 0.0;
+        else if ( synced && !in.m_lfoRetrigger[i] )
+            p = in.m_beats / in.m_lfoBeats[i];   // locked to the clock
+        else
+            p = m_phase[i] + rate * dt;
+        p -= std::floor( p );
+        const double q = frac( p + offset );
+        if ( q < q0 )
+        {   // a new cycle: the Steps shape takes its next step
+            m_stepFrom[i] = lfo( i, 6, q0 );
             m_stepTo[i] = m_rng.bipolar();
         }
         m_phase[i] = p;
         drift( m_walk[i], m_walkSmooth[i], static_cast<float>( rate ), dt, m_rng );
-        m_values[static_cast<int>( ModSourceE::LFO1 ) + i] = lfo( i, std::clamp( in.m_lfoShape[i], 0, NumLfoShapes - 1 ) );
+        m_values[static_cast<int>( ModSourceE::LFO1 ) + i] =
+            in.m_lfoDepth[i] * lfo( i, std::clamp( in.m_lfoShape[i], 0, NumLfoShapes - 1 ), q );
     }
-    // the phrase envelopes
+    // the phrase envelopes: scaled by their depth; synced, one cycle (their loop, or the whole shape) takes a division
     if ( in.m_phraseStart ) m_envTime = 0.0;
     m_envTime += dt;
     for ( int e = 0; e < NumEnvs; ++e )
-        m_values[static_cast<int>( ModSourceE::ENV1 ) + e] =
-            shapeAt( shapes().m_s[std::clamp( in.m_envShape[e], 0, NumEnvShapes - 1 )], m_envTime * in.m_envRate[e] );
+    {
+        const EnvShape &s = shapes().m_s[std::clamp( in.m_envShape[e], 0, NumEnvShapes - 1 )];
+        double          speed = in.m_envRate[e];
+        if ( in.m_envBeats[e] > 0.0 && in.m_bpm > 0.0f )
+        {
+            const bool   loop = s.m_loopStart >= 0 && s.m_loopEnd > s.m_loopStart && s.m_loopEnd < s.m_count;
+            const double cycle = loop ? s.m_p[s.m_loopEnd].m_time - s.m_p[s.m_loopStart].m_time
+                                      : ( s.m_count > 0 ? s.m_p[s.m_count - 1].m_time : 1.0 );
+            speed = std::max( cycle, 0.01 ) / ( in.m_envBeats[e] * 60.0 / in.m_bpm );
+        }
+        m_values[static_cast<int>( ModSourceE::ENV1 ) + e] = in.m_envDepth[e] * shapeAt( s, m_envTime * speed );
+    }
     for ( int k = 0; k < NumMacros; ++k )
         m_values[static_cast<int>( ModSourceE::MACRO1 ) + k] = std::clamp( in.m_macro[k], 0.0f, 1.0f );
     m_values[static_cast<int>( ModSourceE::MOD_WHEEL )] = std::clamp( in.m_wheel, 0.0f, 1.0f );

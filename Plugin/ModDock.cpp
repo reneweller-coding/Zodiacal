@@ -349,20 +349,42 @@ std::vector<ParamIdE> SourceInspector::ownParams( ModSourceE s )
 {
     switch ( s )
     {
-    case ModSourceE::LFO1: return { ParamIdE::LFO1_SHAPE, ParamIdE::LFO1_RATE };
-    case ModSourceE::LFO2: return { ParamIdE::LFO2_SHAPE, ParamIdE::LFO2_RATE };
-    case ModSourceE::LFO3: return { ParamIdE::LFO3_SHAPE, ParamIdE::LFO3_RATE };
-    case ModSourceE::LFO4: return { ParamIdE::LFO4_SHAPE, ParamIdE::LFO4_RATE };
-    case ModSourceE::LFO5: return { ParamIdE::LFO5_SHAPE, ParamIdE::LFO5_RATE };
-    case ModSourceE::LFO6: return { ParamIdE::LFO6_SHAPE, ParamIdE::LFO6_RATE };
-    case ModSourceE::LFO7: return { ParamIdE::LFO7_SHAPE, ParamIdE::LFO7_RATE };
-    case ModSourceE::LFO8: return { ParamIdE::LFO8_SHAPE, ParamIdE::LFO8_RATE };
-    case ModSourceE::ENV1: return { ParamIdE::ENV1_SHAPE, ParamIdE::ENV1_RATE };
-    case ModSourceE::ENV2: return { ParamIdE::ENV2_SHAPE, ParamIdE::ENV2_RATE };
-    case ModSourceE::ENV3: return { ParamIdE::ENV3_SHAPE, ParamIdE::ENV3_RATE };
-    case ModSourceE::ENV4: return { ParamIdE::ENV4_SHAPE, ParamIdE::ENV4_RATE };
-    case ModSourceE::ENV5: return { ParamIdE::ENV5_SHAPE, ParamIdE::ENV5_RATE };
-    case ModSourceE::ENV6: return { ParamIdE::ENV6_SHAPE, ParamIdE::ENV6_RATE };
+    case ModSourceE::LFO1:
+        return { ParamIdE::LFO1_SHAPE, ParamIdE::LFO1_RATE,  ParamIdE::LFO1_PHASE,
+                 ParamIdE::LFO1_DEPTH, ParamIdE::LFO1_SYNC, ParamIdE::LFO1_MODE };
+    case ModSourceE::LFO2:
+        return { ParamIdE::LFO2_SHAPE, ParamIdE::LFO2_RATE,  ParamIdE::LFO2_PHASE,
+                 ParamIdE::LFO2_DEPTH, ParamIdE::LFO2_SYNC, ParamIdE::LFO2_MODE };
+    case ModSourceE::LFO3:
+        return { ParamIdE::LFO3_SHAPE, ParamIdE::LFO3_RATE,  ParamIdE::LFO3_PHASE,
+                 ParamIdE::LFO3_DEPTH, ParamIdE::LFO3_SYNC, ParamIdE::LFO3_MODE };
+    case ModSourceE::LFO4:
+        return { ParamIdE::LFO4_SHAPE, ParamIdE::LFO4_RATE,  ParamIdE::LFO4_PHASE,
+                 ParamIdE::LFO4_DEPTH, ParamIdE::LFO4_SYNC, ParamIdE::LFO4_MODE };
+    case ModSourceE::LFO5:
+        return { ParamIdE::LFO5_SHAPE, ParamIdE::LFO5_RATE,  ParamIdE::LFO5_PHASE,
+                 ParamIdE::LFO5_DEPTH, ParamIdE::LFO5_SYNC, ParamIdE::LFO5_MODE };
+    case ModSourceE::LFO6:
+        return { ParamIdE::LFO6_SHAPE, ParamIdE::LFO6_RATE,  ParamIdE::LFO6_PHASE,
+                 ParamIdE::LFO6_DEPTH, ParamIdE::LFO6_SYNC, ParamIdE::LFO6_MODE };
+    case ModSourceE::LFO7:
+        return { ParamIdE::LFO7_SHAPE, ParamIdE::LFO7_RATE,  ParamIdE::LFO7_PHASE,
+                 ParamIdE::LFO7_DEPTH, ParamIdE::LFO7_SYNC, ParamIdE::LFO7_MODE };
+    case ModSourceE::LFO8:
+        return { ParamIdE::LFO8_SHAPE, ParamIdE::LFO8_RATE,  ParamIdE::LFO8_PHASE,
+                 ParamIdE::LFO8_DEPTH, ParamIdE::LFO8_SYNC, ParamIdE::LFO8_MODE };
+    case ModSourceE::ENV1:
+        return { ParamIdE::ENV1_SHAPE, ParamIdE::ENV1_RATE, ParamIdE::ENV1_DEPTH, ParamIdE::ENV1_SYNC };
+    case ModSourceE::ENV2:
+        return { ParamIdE::ENV2_SHAPE, ParamIdE::ENV2_RATE, ParamIdE::ENV2_DEPTH, ParamIdE::ENV2_SYNC };
+    case ModSourceE::ENV3:
+        return { ParamIdE::ENV3_SHAPE, ParamIdE::ENV3_RATE, ParamIdE::ENV3_DEPTH, ParamIdE::ENV3_SYNC };
+    case ModSourceE::ENV4:
+        return { ParamIdE::ENV4_SHAPE, ParamIdE::ENV4_RATE, ParamIdE::ENV4_DEPTH, ParamIdE::ENV4_SYNC };
+    case ModSourceE::ENV5:
+        return { ParamIdE::ENV5_SHAPE, ParamIdE::ENV5_RATE, ParamIdE::ENV5_DEPTH, ParamIdE::ENV5_SYNC };
+    case ModSourceE::ENV6:
+        return { ParamIdE::ENV6_SHAPE, ParamIdE::ENV6_RATE, ParamIdE::ENV6_DEPTH, ParamIdE::ENV6_SYNC };
     case ModSourceE::MACRO1: return { ParamIdE::MACRO1 };
     case ModSourceE::MACRO2: return { ParamIdE::MACRO2 };
     case ModSourceE::MACRO3: return { ParamIdE::MACRO3 };

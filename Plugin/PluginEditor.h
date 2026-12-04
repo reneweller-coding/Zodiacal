@@ -23,6 +23,8 @@ struct ParamGroup
     juce::String                     m_title;    ///< the box's title
     frame::FamilyE                   m_family;   ///< its colour
     std::vector<granular::ParamIdE>  m_ids;      ///< its parameters
+    int                              m_columns = 0;   ///< a table of rows this many wide (plan I), 0 a box of knobs
+    juce::StringArray                m_heads;         ///< a table's column names (its rows are named by their first)
 };
 
 /** @brief One page: boxes of knobs, choices and switches bound to the host's parameters; a source's chip dropped on a
@@ -40,7 +42,7 @@ public:
     ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups, frame::LiveRings *live,
                    const frame::ControlActions *actions = nullptr );
     ~ParamPageView() override;
-    /** @brief Lays the boxes out in rows, each as wide as its controls need. */
+    /** @brief Lays the tables out down the left (plan I), the boxes in rows beside them, each as wide as it needs. */
     void resized() override;
     /**
      * @brief The height the page needs at a width.
@@ -48,6 +50,14 @@ public:
      * @return pixels
      */
     int heightFor( int width ) const;
+    /**
+     * @brief A table's size (plan I phase 3).
+     * @param[in] g  the group, a table
+     * @return its box
+     */
+    juce::Point<int> tableSize( size_t g ) const;
+    /** @return the width the tables take down the left, 0 when there are none */
+    int tablesWidth() const;
     /**
      * @brief Draws the boxes and their titles.
      * @param[in,out] g  the graphics context

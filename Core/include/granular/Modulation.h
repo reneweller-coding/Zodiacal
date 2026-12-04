@@ -110,6 +110,13 @@ extern const char *const EnvShapeNames[NumEnvShapes];   ///< the family's phrase
 constexpr int            NumRissetWays = 2;             ///< entries of RissetWayNames
 extern const char *const RissetWayNames[NumRissetWays];   ///< "Slower", "Quicker"
 constexpr int            ModRows = 32;                    ///< rows of the matrix
+constexpr int            NumSyncDivs = 19;                ///< entries of SyncDivNames and SyncBeats (Noctuary's)
+extern const char *const SyncDivNames[NumSyncDivs];       ///< "Free", "64 bars", ... "1/32"
+extern const double      SyncBeats[NumSyncDivs];          ///< beats a cycle of each takes, 0 for Free
+constexpr int            NumLfoModes = 2;                 ///< entries of LfoModeNames
+extern const char *const LfoModeNames[NumLfoModes];       ///< "Global", "Retrigger"
+constexpr int            NumClockSources = 2;             ///< entries of ClockSourceNames
+extern const char *const ClockSourceNames[NumClockSources];   ///< "Internal", "Host"
 
 /** @brief One row of the matrix. */
 struct ModRow
@@ -157,6 +164,15 @@ struct ModInputs
     };                                                                      ///< each LFO's rate, Hz
     int   m_envShape[NumEnvs] = { 2, 0, 1, 3, 4, 5 };                       ///< each envelope's shape
     float m_envRate[NumEnvs] = { 0.25f, 0.1f, 0.2f, 0.15f, 0.1f, 0.05f };   ///< each envelope's speed (1: as written)
+    float  m_lfoPhase[NumLfos] = {};                               ///< each LFO's phase offset, 0 .. 1 (plan I)
+    float  m_lfoDepth[NumLfos] = { 1, 1, 1, 1, 1, 1, 1, 1 };         ///< each LFO's depth
+    double m_lfoBeats[NumLfos] = {};                               ///< each LFO's cycle in beats, 0: its rate
+    bool   m_lfoRetrigger[NumLfos] = {};                           ///< each LFO starts over with every note
+    float  m_envDepth[NumEnvs] = { 1, 1, 1, 1, 1, 1 };              ///< each envelope's depth
+    double m_envBeats[NumEnvs] = {};                               ///< each envelope's cycle in beats, 0: its speed
+    double m_beats = 0.0;                                          ///< the clock: beats since it began
+    float  m_bpm = 90.0f;                                          ///< its tempo
+    bool   m_noteStart = false;                                    ///< a note began (the Retrigger LFOs start over)
     float m_macro[NumMacros] = {};                                          ///< the macros
     float m_wheel = 0.0f;                                                   ///< the mod wheel
     float m_pressure = 0.0f;                                                ///< channel pressure
@@ -222,9 +238,10 @@ private:
      * @brief One LFO's value.
      * @param[in] i      the LFO
      * @param[in] shape  its shape
+     * @param[in] phase  where in its cycle, 0 .. 1 (its phase with its offset)
      * @return -1 .. 1
      */
-    float lfo( int i, int shape ) const;
+    float lfo( int i, int shape, double phase ) const;
     /**
      * @brief One block of the Lenia field (Noctuary's: rows stepped at the rate, a dead or full field seeded again).
      * @param[in] dt    seconds
