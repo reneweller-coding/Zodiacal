@@ -8,6 +8,7 @@
 
 #include "Frame.h"
 #include "GrainView.h"
+#include "ModDock.h"
 #include "PluginProcessor.h"
 #include "Theme.h"
 
@@ -24,17 +25,20 @@ struct ParamGroup
     std::vector<granular::ParamIdE>  m_ids;      ///< its parameters
 };
 
-/** @brief One page: boxes of knobs, choices and switches bound to the host's parameters. */
-class ParamPageView final : public juce::Component
+/** @brief One page: boxes of knobs, choices and switches bound to the host's parameters; a source's chip dropped on a
+ *         knob modulates it, and the rows on a knob are arcs round it (04.12.2026, Empyrean's, plan G). */
+class ParamPageView final : public juce::Component, public juce::DragAndDropTarget, private juce::Timer
 {
 public:
     /**
      * @brief Builds the page.
-     * @param[in,out] proc    the processor
-     * @param[in]     groups  the boxes
-     * @param[in,out] live    the rings that show where a knob plays after the matrix (may be null)
+     * @param[in,out] proc     the processor
+     * @param[in]     groups   the boxes
+     * @param[in,out] live     the rings that show where a knob plays after the matrix (may be null)
+     * @param[in]     actions  the controls' right-click menu (Modulate with ...; may be null)
      */
-    ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups, frame::LiveRings *live );
+    ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups, frame::LiveRings *live,
+                   const frame::ControlActions *actions = nullptr );
     ~ParamPageView() override;
     /** @brief Lays the boxes out in rows, each as wide as its controls need. */
     void resized() override;
@@ -49,8 +53,48 @@ public:
      * @param[in,out] g  the graphics context
      */
     void paint( juce::Graphics &g ) override;
+    /**
+     * @brief The arcs of the rows on the knobs, and the knob a dragged source would modulate.
+     * @param[in,out] g  the graphics context
+     */
+    void paintOverChildren( juce::Graphics &g ) override;
+    /**
+     * @brief Takes the dock's chips.
+     * @param[in] d  the drag
+     * @return true for a source
+     */
+    bool isInterestedInDragSource( const SourceDetails &d ) override;
+    /**
+     * @brief Marks the knob under the drag.
+     * @param[in] d  the drag
+     */
+    void itemDragMove( const SourceDetails &d ) override;
+    /**
+     * @brief Nothing marked.
+     * @param[in] d  the drag
+     */
+    void itemDragExit( const SourceDetails &d ) override;
+    /**
+     * @brief The source modulates the knob under it: a new row.
+     * @param[in] d  the drag
+     */
+    void itemDropped( const SourceDetails &d ) override;
+    /**
+     * @brief Whether a parameter has a control on this page.
+     * @param[in] id  the parameter
+     * @return true then
+     */
+    bool holds( int id ) const;
 
 private:
+    /** @brief The arcs move with their sources: a repaint while any row is on a knob here. */
+    void timerCallback() override;
+    /**
+     * @brief The knob at a point that a row may target.
+     * @param[in] p  the point
+     * @return its parameter, -1 none
+     */
+    int targetAt( juce::Point<int> p ) const;
     /** @brief One control and its binding. */
     struct Control
     {
@@ -61,9 +105,13 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> m_combo;    ///< a menu's
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>   m_button;   ///< a switch's
     };
+    ZodiacalProcessor                   &m_proc;       ///< whose matrix
     std::vector<ParamGroup>              m_groups;     ///< the boxes
     std::vector<std::vector<Control>>    m_controls;   ///< per box, its controls
     std::vector<juce::Rectangle<int>>    m_boxes;      ///< where the boxes are
+    int                                  m_dropId = -1;   ///< the knob a dragged source is over, -1 none
+    granular::ModSourceE m_dropSource = granular::ModSourceE::OFF;   ///< the source dragged
+    bool                                 m_arcs = false;  ///< a row was on a knob at the last paint
 };
 
 /**
@@ -112,7 +160,7 @@ private:
 };
 
 /** @brief The panel (see the file comment). */
-class ZodiacalEditor final : public juce::AudioProcessorEditor, private juce::Timer
+class ZodiacalEditor final : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer
 {
 public:
     /**
@@ -155,6 +203,16 @@ private:
      * @author Rene Weller
      */
     void layoutTabs( juce::Rectangle<int> area );
+    /**
+     * @brief The inspector over the pages' bottom, or away.
+     * @param[in] open  shown
+     */
+    void setInspector( bool open );
+    /**
+     * @brief The page that holds a parameter's control, shown (the inspector's row target clicked).
+     * @param[in] id  the parameter
+     */
+    void reveal( int id );
 
     ZodiacalProcessor                       &m_proc;          ///< the processor
     frame::LookAndFeel                       m_look;          ///< the family's look in Zodiacal's colours
@@ -189,6 +247,9 @@ private:
     std::vector<std::unique_ptr<juce::Component>> m_pages;    ///< the pages (parameter pages and the matrix)
     int                                      m_page = 0;      ///< the page shown
     juce::MidiKeyboardComponent              m_keyboard;      ///< the keyboard
+    frame::ControlActions                    m_actions;       ///< the knobs' right-click menu (modulation at the knob)
+    std::unique_ptr<ModDock>                 m_dock;          ///< the sources as chips (04.12.2026, plan G)
+    std::unique_ptr<SourceInspector>         m_inspector;     ///< one source seen whole, over the pages' bottom
     int                                      m_shownProgram = -1;   ///< the program the menu shows
     juce::File                               m_shot;          ///< ZODIACAL_SHOT: the picture to write, then quit
     int                                      m_shotTicks = 0; ///< timer ticks since the shot mode began

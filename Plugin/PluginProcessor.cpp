@@ -329,6 +329,28 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
 void ZodiacalProcessor::setModText( const juce::String &text )
 {
     m_engine.setModText( text.toStdString() );
+    m_rowsAt = -1.0e9;   // modRow() reads it anew
+}
+
+granular::ModRow ZodiacalProcessor::modRow( int i ) const
+{
+    if ( i < 0 || i >= granular::ModRows ) return {};
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if ( now - m_rowsAt > 50.0 )
+    {
+        granular::modRowsFromText( m_engine.modText(), m_rowsSeen.data(), granular::ModRows );
+        m_rowsAt = now;
+    }
+    return m_rowsSeen[static_cast<size_t>( i )];
+}
+
+void ZodiacalProcessor::setModRow( int i, const granular::ModRow &r )
+{
+    if ( i < 0 || i >= granular::ModRows ) return;
+    std::array<granular::ModRow, granular::ModRows> rows{};
+    granular::modRowsFromText( m_engine.modText(), rows.data(), granular::ModRows );
+    rows[static_cast<size_t>( i )] = r;
+    setModText( juce::String( granular::modRowsToText( rows.data(), granular::ModRows ) ) );
 }
 
 std::string ZodiacalProcessor::engineError() const

@@ -6,6 +6,7 @@
 #include "PluginEditor.h"
 
 #include "CastView.h"
+#include "KnobMod.h"
 #include "MapView.h"
 
 #include "Theme.h"
@@ -144,8 +145,9 @@ int cellWidth( ParamIdE id )
 }
 }   // namespace
 
-ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups, frame::LiveRings *live )
-    : m_groups( std::move( groups ) )
+ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> groups, frame::LiveRings *live,
+                              const frame::ControlActions *actions )
+    : m_proc( proc ), m_groups( std::move( groups ) )
 {
     for ( const auto &grp : m_groups )
     {
@@ -158,14 +160,14 @@ ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> g
             const juce::String key = ZodiacalProcessor::paramId( id );
             if ( d.m_kind == granular::ParamKindE::CHOICE )
             {
-                auto box = std::make_unique<frame::Choice>( nullptr, static_cast<int>( id ) );
+                auto box = std::make_unique<frame::Choice>( actions, static_cast<int>( id ) );
                 for ( int k = 0; k < d.m_numChoices; ++k ) box->addItem( d.m_choices[k], k + 1 );
                 c.m_combo = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>( proc.state(), key, *box );
                 c.m_widget = std::move( box );
             }
             else if ( d.m_kind == granular::ParamKindE::TOGGLE )
             {
-                auto sw = std::make_unique<frame::Switch>( nullptr, static_cast<int>( id ) );
+                auto sw = std::make_unique<frame::Switch>( actions, static_cast<int>( id ) );
                 sw->setButtonText( d.m_name );
                 c.m_button = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>( proc.state(), key, *sw );
                 c.m_widget = std::move( sw );
@@ -173,7 +175,7 @@ ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> g
             else
             {
                 auto knob = std::make_unique<frame::Knob>( juce::Slider::RotaryHorizontalVerticalDrag,
-                                                           juce::Slider::TextBoxBelow, nullptr, static_cast<int>( id ) );
+                                                           juce::Slider::TextBoxBelow, actions, static_cast<int>( id ) );
                 knob->setTextBoxStyle( juce::Slider::TextBoxBelow, false, KnobWidth - 6, 16 );
                 c.m_slider = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>( proc.state(), key, *knob );
                 knob->setTextValueSuffix( d.m_unit[0] ? juce::String( " " ) + d.m_unit : juce::String() );
@@ -193,9 +195,94 @@ ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> g
         }
         m_controls.push_back( std::move( row ) );
     }
+    startTimerHz( 15 );
 }
 
 ParamPageView::~ParamPageView() = default;
+
+void ParamPageView::timerCallback()
+{
+    if ( isShowing() && m_arcs ) repaint();
+}
+
+bool ParamPageView::holds( int id ) const
+{
+    for ( const auto &row : m_controls )
+        for ( const auto &c : row )
+            if ( static_cast<int>( c.m_id ) == id ) return true;
+    return false;
+}
+
+int ParamPageView::targetAt( juce::Point<int> p ) const
+{
+    for ( const auto &row : m_controls )
+        for ( const auto &c : row )
+            if ( dynamic_cast<juce::Slider *>( c.m_widget.get() ) != nullptr &&
+                 c.m_widget->getBounds().expanded( 4 ).contains( p ) && knobmod::canTarget( static_cast<int>( c.m_id ) ) )
+                return static_cast<int>( c.m_id );
+    return -1;
+}
+
+bool ParamPageView::isInterestedInDragSource( const SourceDetails &d )
+{
+    return knobmod::sourceOfDrag( d.description ) != granular::ModSourceE::OFF;
+}
+
+void ParamPageView::itemDragMove( const SourceDetails &d )
+{
+    const int id = targetAt( d.localPosition );
+    if ( id == m_dropId ) return;
+    m_dropId = id;
+    m_dropSource = knobmod::sourceOfDrag( d.description );
+    repaint();
+}
+
+void ParamPageView::itemDragExit( const SourceDetails & )
+{
+    m_dropId = -1;
+    repaint();
+}
+
+void ParamPageView::itemDropped( const SourceDetails &d )
+{
+    const int id = targetAt( d.localPosition );
+    const auto s = knobmod::sourceOfDrag( d.description );
+    m_dropId = -1;
+    if ( id >= 0 && knobmod::addRow( m_proc, s, id ) < 0 )
+        juce::AlertWindow::showMessageBoxAsync(
+            juce::MessageBoxIconType::NoIcon, "Zodiacal",
+            "All " + juce::String( granular::ModRows ) + " rows of the matrix are taken: free one on the Modulation page.",
+            "Close" );
+    repaint();
+}
+
+void ParamPageView::paintOverChildren( juce::Graphics &g )
+{
+    // The knob a dragged source would modulate: a ring in the source's colour, and what would be made.
+    if ( m_dropId >= 0 )
+        for ( const auto &row : m_controls )
+            for ( const auto &c : row )
+                if ( static_cast<int>( c.m_id ) == m_dropId )
+                {
+                    const juce::Colour col = knobmod::sourceColour( m_dropSource );
+                    const auto         b = c.m_widget->getBounds().toFloat().expanded( 4.0f );
+                    g.setColour( col.withAlpha( 0.18f ) );
+                    g.fillRoundedRectangle( b, 8.0f );
+                    g.setColour( col );
+                    g.drawRoundedRectangle( b, 8.0f, 2.0f );
+                    g.setFont( juce::FontOptions( 11.0f, juce::Font::bold ) );
+                    g.drawText( juce::String( granular::ModSourceNames[static_cast<int>( m_dropSource )] ) + " -> " +
+                                    granular::paramDesc( c.m_id ).m_name,
+                                c.m_widget->getBounds().withY( c.m_widget->getY() - 18 ).withHeight( 14 ).expanded( 40, 0 ),
+                                juce::Justification::centred );
+                }
+    bool any = false;
+    for ( const auto &row : m_controls )
+        for ( const auto &c : row )
+            if ( auto *k = dynamic_cast<juce::Slider *>( c.m_widget.get() ) )
+                any = knobmod::paintArcs( g, m_proc, *k, static_cast<int>( c.m_id ) ) || any;
+    m_arcs = any;
+}
 
 int ParamPageView::heightFor( int width ) const
 {
@@ -322,7 +409,7 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         auto *tab = m_tabs.add( new frame::FlatTab( page.first ) );
         tab->onClick = [this, index] { showPage( index ); };
         addAndMakeVisible( tab );
-        m_pages.push_back( std::make_unique<ParamPageView>( proc, page.second, &m_live ) );
+        m_pages.push_back( std::make_unique<ParamPageView>( proc, page.second, &m_live, &m_actions ) );
         addChildComponent( *m_pages.back() );
         ++index;
     }
@@ -385,6 +472,41 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         for ( int i = 0; i < m_tabs.size(); ++i )
             if ( !placed[static_cast<size_t>( i )] && !m_sections.empty() ) m_sections.back().m_tabs.push_back( i );
     }
+    // Modulation as Empyrean's (04.12.2026, plan G; Rene: "Auch das Modulations-Tab ist bei Zodiacal komplett anders
+    // ... Auch das einfache Ziehen der Modulatoren auf die Ziele gibt es nicht"): the sources as chips along the bottom,
+    // a chip dragged onto a knob modulates it, a click shows the source in the inspector; a knob's right-click menu
+    // lists the rows on it and offers every source.
+    m_actions.m_reset = [this]( int id )
+    {
+        if ( id < 0 || id >= granular::NumParams ) return;
+        if ( auto *p = m_proc.state().getParameter( ZodiacalProcessor::paramId( static_cast<ParamIdE>( id ) ) ) )
+            p->setValueNotifyingHost( p->getDefaultValue() );
+    };
+    m_actions.m_describe = []( int id )
+    {
+        return id >= 0 && id < granular::NumParams ? juce::String( granular::paramDesc( static_cast<ParamIdE>( id ) ).m_name )
+                                                   : juce::String();
+    };
+    m_actions.m_more = [this]( juce::PopupMenu &m, int id ) { knobmod::addMenuItems( m_proc, m, id ); };
+    m_dock = std::make_unique<ModDock>( m_proc );
+    m_inspector = std::make_unique<SourceInspector>( m_proc, m_actions, *m_dock );
+    m_inspector->setOverlay( true );
+    m_dock->m_onChoose = [this]( granular::ModSourceE s )
+    {
+        m_inspector->show( s );
+        m_dock->setChosen( s );
+        setInspector( true );
+    };
+    m_dock->m_onToggle = [this] { setInspector( m_inspector != nullptr && !m_inspector->isVisible() ); };
+    m_inspector->m_onClose = [this] { setInspector( false ); };
+    m_inspector->m_onReveal = [this]( int id ) { reveal( id ); };
+    m_inspector->m_onMatrix = [this]
+    {
+        for ( int i = 0; i < m_tabs.size(); ++i )
+            if ( m_tabs[i]->getButtonText() == "Modulation" ) showPage( i );
+    };
+    addAndMakeVisible( *m_dock );
+    addChildComponent( *m_inspector );
     m_keyboard.setAvailableRange( 24, 108 );
     m_keyboard.setOctaveForMiddleC( 4 );   // C4 = MIDI 60, as the panel's other names count
     m_keyboard.setKeyWidth( 14.0f );
@@ -409,6 +531,25 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
 ZodiacalEditor::~ZodiacalEditor()
 {
     setLookAndFeel( nullptr );
+}
+
+void ZodiacalEditor::setInspector( bool open )
+{
+    if ( m_inspector == nullptr ) return;
+    m_inspector->setVisible( open );
+    if ( m_dock != nullptr ) m_dock->setOpen( open );
+    if ( open ) m_inspector->toFront( false );
+    resized();
+}
+
+void ZodiacalEditor::reveal( int id )
+{
+    for ( size_t i = 0; i < m_pages.size(); ++i )
+        if ( auto *p = dynamic_cast<ParamPageView *>( m_pages[i].get() ); p != nullptr && p->holds( id ) )
+        {
+            showPage( static_cast<int>( i ) );
+            return;
+        }
 }
 
 void ZodiacalEditor::fillBank()
@@ -595,7 +736,11 @@ void ZodiacalEditor::resized()
     // the keys from C1 to C8 across the whole width (50 white keys)
     m_keyboard.setKeyWidth( static_cast<float>( m_keyboard.getWidth() ) / 50.0f );
     m_keyboard.setLowestVisibleKey( 24 );
+    r.removeFromBottom( 4 );
+    if ( m_dock != nullptr ) m_dock->setBounds( r.removeFromBottom( ModDock::Height ) );   // the sources (plan G)
     r.removeFromBottom( 6 );
+    if ( m_inspector != nullptr )   // over the pages' bottom while it is open
+        m_inspector->setBounds( r.withTop( r.getBottom() - SourceInspector::Height ) );
     int pageHeight = 200;
     for ( const auto &p : m_pages )
         if ( const auto *pp = dynamic_cast<const ParamPageView *>( p.get() ) )

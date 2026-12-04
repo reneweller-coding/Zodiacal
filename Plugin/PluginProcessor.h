@@ -128,6 +128,19 @@ public:
     void setModText( const juce::String &text );
     /** @return the matrix as text */
     juce::String modText() const { return m_engine.modText(); }
+    /**
+     * @brief One row of the matrix (04.12.2026, for the dock, the inspector and the knobs' arcs, as Empyrean's): read
+     *        from its text at most every 50 ms (the knobs ask often).
+     * @param[in] i  0 .. ModRows-1
+     * @return the row (an empty one out of range)
+     */
+    granular::ModRow modRow( int i ) const;
+    /**
+     * @brief Sets one row of the matrix, the others kept (an empty row closes the gap: the rows are kept in order).
+     * @param[in] i  0 .. ModRows-1
+     * @param[in] r  the row
+     */
+    void setModRow( int i, const granular::ModRow &r );
     /** @return the panel's keyboard (its notes join the host's) */
     juce::MidiKeyboardState &keys() { return m_keys; }
 
@@ -246,6 +259,8 @@ private:
     void updateCast( int home, bool journey );
 
     juce::AudioProcessorValueTreeState                       m_state;    ///< the host's parameters
+    mutable std::array<granular::ModRow, granular::ModRows>  m_rowsSeen{};   ///< modRow(): the matrix as last read
+    mutable double                                           m_rowsAt = -1.0e9;   ///< modRow(): when it was read (ms)
     granular::Engine                                         m_engine;   ///< the instrument
     std::array<std::atomic<float> *, granular::NumParams>   m_raw{};    ///< the parameters' plain values
     int                                                      m_program = 0;   ///< the preset chosen
