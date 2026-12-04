@@ -651,7 +651,9 @@ void JourneyPage::paint( juce::Graphics &g )
     inner.removeFromTop( 8.0f );
     // The band: a block a step as wide as it stays, its glide a ramp rising into it, the preset's name on it; the step
     // under way lit and filling as its time goes. The hours under it.
-    m_timeline = inner.withTrimmedBottom( 22.0f );
+    // the band as high as Empyrean's reads (a whole page of it looked empty), the steps listed under it
+    m_timeline = inner.removeFromTop( std::min( 170.0f, std::max( 60.0f, inner.getHeight() - 22.0f ) ) );
+    inner.removeFromTop( 22.0f );   // the hours
     const auto bs = blocks( j, m_timeline );
     const auto band = m_timeline;
     g.setFont( juce::FontOptions( 12.0f ) );
@@ -663,7 +665,7 @@ void JourneyPage::paint( juce::Graphics &g )
         const double glide = std::min( dwell, 0.5 * ( st.m_fadeLo + st.m_fadeHi ) );
         const float  x0 = bs[k].first, x1 = bs[k].second;
         const float  xg = x0 + ( x1 - x0 ) * static_cast<float>( glide / dwell );
-        const juce::Colour c = now ? hue : ( playing ? s.m_raised.brighter( 0.15f ) : s.m_raised );   // faint while none runs
+        const juce::Colour c = now ? hue : ( playing ? s.m_raised.brighter( 0.35f ) : s.m_raised.brighter( 0.15f ) );
         juce::Path         ramp;
         ramp.startNewSubPath( x0, band.getBottom() );
         ramp.lineTo( xg, band.getY() );
@@ -680,7 +682,7 @@ void JourneyPage::paint( juce::Graphics &g )
             g.fillRect( juce::Rectangle<float>::leftTopRightBottom( x0, band.getY(), x0 + ( x1 - 1.0f - x0 ) * done,
                                                                     band.getBottom() ) );
         }
-        g.setColour( now ? colour::Bg : colour::Ink.withAlpha( playing ? 0.85f : 0.55f ) );
+        g.setColour( now ? colour::Bg : colour::Ink.withAlpha( playing ? 0.85f : 0.7f ) );
         g.drawFittedText( juce::String( st.m_preset ),
                           juce::Rectangle<float>( xg + 4.0f, band.getY() + 2.0f, std::max( 0.0f, x1 - xg - 8.0f ),
                                                   band.getHeight() - 4.0f )
@@ -698,5 +700,29 @@ void JourneyPage::paint( juce::Graphics &g )
             g.drawText( clock( h ), juce::Rectangle<float>( x - 30.0f, band.getBottom() + 4.0f, 60.0f, 14.0f ),
                         juce::Justification::centred );
         }
+    }
+    // The steps: each with how long it stays and glides in, in columns, the one under way lit.
+    inner.removeFromTop( 10.0f );
+    const int   n = static_cast<int>( j.m_steps.size() );
+    const float rowH = 20.0f;
+    const int   perCol = std::max( 1, static_cast<int>( inner.getHeight() / rowH ) );
+    const int   cols = std::max( 1, std::min( 3, ( n + perCol - 1 ) / perCol ) );
+    const float colW = inner.getWidth() / static_cast<float>( cols );
+    g.setFont( juce::FontOptions( 12.5f ) );
+    for ( int k = 0; k < n; ++k )
+    {
+        const int col = k / perCol;
+        if ( col >= cols ) break;
+        const auto  row = juce::Rectangle<float>( inner.getX() + static_cast<float>( col ) * colW,
+                                                  inner.getY() + static_cast<float>( k % perCol ) * rowH, colW - 12.0f, rowH );
+        const auto &st = j.m_steps[static_cast<size_t>( k )];
+        const bool  now = playing && k == p.step();
+        g.setColour( now ? colour::Accent : colour::Ink.withAlpha( 0.85f ) );
+        g.drawText( juce::String( k + 1 ) + "  " + juce::String( st.m_preset ), row.withWidth( row.getWidth() * 0.55f ),
+                    juce::Justification::centredLeft );
+        g.setColour( colour::Dim );
+        g.drawText( "stays " + juce::String( granular::Journey::rangeText( st.m_dwellLo, st.m_dwellHi ) ) + ", glide " +
+                        juce::String( granular::Journey::rangeText( st.m_fadeLo, st.m_fadeHi ) ),
+                    row.withTrimmedLeft( row.getWidth() * 0.55f ), juce::Justification::centredLeft );
     }
 }
