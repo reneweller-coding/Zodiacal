@@ -453,6 +453,12 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::TIDE_PERIOD, "tide_period", "Tide Period", "Pitch", 1.f, 60.f, 12.f, 0.5f, "min" ),
     C( P::TRANSPOSE, "transpose", "Transpose", "Pitch", TransposeNames, NumTransposes, 0 ),
     F( P::PORTAMENTO, "portamento", "Portamento", "Pitch", 0.f, 20.f, 0.f, 0.4f, "s" ),
+    T( P::MPE_ON, "mpe", "MPE", "Expression", 0.f ),
+    F( P::BEND_RANGE, "bend_range", "Bend Range", "Expression", 0.f, 48.f, 2.f, 0.5f, "st" ),
+    F( P::PRESS_LEVEL, "press_level", "Press Level", "Expression", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::PRESS_BRIGHT, "press_bright", "Press Bright", "Expression", -1.f, 1.f, 0.f, 1.f, "" ),
+    F( P::PRESS_NEAR, "press_distance", "Press Near", "Expression", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::SLIDE_CUTOFF, "slide_cutoff", "Slide Filter", "Expression", -3.f, 3.f, 0.f, 1.f, "oct" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

@@ -155,19 +155,29 @@ void ZodiacalProcessor::processBlock( juce::AudioBuffer<float> &buffer, juce::Mi
     {
         const auto m = meta.getMessage();
         if ( m.isNoteOn() )
-            m_engine.noteOn( m.getNoteNumber(), m.getFloatVelocity(), meta.samplePosition );
+            m_engine.noteOn( m.getNoteNumber(), m.getFloatVelocity(), meta.samplePosition, m.getChannel() );
         else if ( m.isNoteOff() )
-            m_engine.noteOff( m.getNoteNumber(), meta.samplePosition );
+            m_engine.noteOff( m.getNoteNumber(), meta.samplePosition, m.getChannel() );
         else if ( m.isAllNotesOff() )
             m_engine.allNotesOff();
         else if ( m.isAllSoundOff() )
             m_engine.panic();
         else if ( m.isController() && m.getControllerNumber() == 1 )
             m_engine.setWheel( m.getControllerValue() / 127.0f );
+        else if ( m.isPitchWheel() )   // plan I phase 5: the hands on the played notes (MPE: per channel)
+            m_engine.expression( m.getChannel(), 0, ( m.getPitchWheelValue() - 8192 ) / 8192.0f, meta.samplePosition );
+        else if ( m.isController() && m.getControllerNumber() == 74 )
+            m_engine.expression( m.getChannel(), 2, m.getControllerValue() / 127.0f, meta.samplePosition );
         else if ( m.isChannelPressure() )
+        {
             m_engine.setPressure( m.getChannelPressureValue() / 127.0f );
+            m_engine.expression( m.getChannel(), 1, m.getChannelPressureValue() / 127.0f, meta.samplePosition );
+        }
         else if ( m.isAftertouch() )
+        {
             m_engine.setPressure( m.getAfterTouchValue() / 127.0f );
+            m_engine.expression( m.getChannel(), 1, m.getAfterTouchValue() / 127.0f, meta.samplePosition );
+        }
     }
     midi.clear();
     // The family jam (21.11.2026, as Empyrean): following, the leader's root and, with "Hear leader", its notes;

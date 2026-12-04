@@ -2439,6 +2439,52 @@ void testTuning()
     check( std::fabs( e->frequencyOf( 60 ) / c4 - 1.5 ) < 1e-3, "Transpose a fifth up glides to 3/2" );
 }
 
+/** @brief Plan I, phase 5 (04.12.2026): the hands on the played notes -- MPE per channel, the wheel, Portamento. */
+void testMpe()
+{
+    auto         e = std::make_unique<Engine>();
+    EngineConfig cfg;
+    cfg.m_realtimeGpuClass = false;
+    cfg.m_maxGrains = 65536;
+    cfg.m_corpusBytes = 16u << 20;
+    e->setParam( ParamIdE::AUTO, 0.0f );
+    e->setParam( ParamIdE::MPE_ON, 1.0f );
+    e->setParam( ParamIdE::BEND_RANGE, 48.0f );
+    if ( !e->prepare( cfg, nullptr ) )
+    {
+        check( false, "an engine for MPE" );
+        return;
+    }
+    e->setRealtime( false );
+    e->useCorpus( testCorpus() );
+    std::vector<float> L, R;
+    e->noteOn( 60, 0.8f, 0, 2 );
+    e->noteOn( 64, 0.8f, 0, 3 );
+    e->expression( 2, 0, 0.25f, 0 );   // a quarter of 48: an octave up, channel 2's note alone
+    run( *e, 0.1, L, R );
+    std::printf( "  [probe] MPE: %.1f and %.1f cents\n", e->playedCents( 60 ), e->playedCents( 64 ) );
+    check( std::fabs( e->playedCents( 60 ) - 1200.0f ) < 1.0f && std::fabs( e->playedCents( 64 ) ) < 0.01f,
+           "MPE: a channel's bend moves its own note" );
+    e->setParam( ParamIdE::MPE_ON, 0.0f );
+    e->setParam( ParamIdE::BEND_RANGE, 2.0f );
+    e->expression( 5, 0, -0.5f, 0 );   // the wheel half down: a semitone down for every played note
+    run( *e, 0.1, L, R );
+    check( std::fabs( e->playedCents( 64 ) + 100.0f ) < 1.0f, "without MPE the wheel moves every played note" );
+    e->expression( 5, 0, 0.0f, 0 );
+    e->noteOff( 60, 0, 2 );
+    e->noteOff( 64, 0, 3 );
+    e->setParam( ParamIdE::PORTAMENTO, 1.0f );
+    e->noteOn( 48, 0.8f, 0, 1 );
+    run( *e, 0.1, L, R );
+    e->noteOn( 60, 0.8f, 0, 1 );
+    run( *e, 0.5, L, R );
+    const float half = e->playedCents( 60 );
+    run( *e, 0.7, L, R );
+    std::printf( "  [probe] Portamento: %.0f cents half way, %.0f after\n", half, e->playedCents( 60 ) );
+    check( half < -400.0f && half > -800.0f && std::fabs( e->playedCents( 60 ) ) < 1.0f,
+           "Portamento glides a new note from the last one" );
+}
+
 /**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
@@ -2462,7 +2508,7 @@ int main( int argc, char **argv )
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
         { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam },
         { "HeardBeforeMaster", testHeardBeforeMaster }, { "Cast", testCast }, { "Envelope", testEnvelope },
-        { "Filter", testFilter }, { "LfoClock", testLfoClock }, { "Tuning", testTuning }
+        { "Filter", testFilter }, { "LfoClock", testLfoClock }, { "Tuning", testTuning }, { "Mpe", testMpe }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

@@ -277,14 +277,31 @@ public:
      * @param[in] note      MIDI note
      * @param[in] velocity  0 .. 1
      * @param[in] offset    sample of the coming process() block it belongs to
+     * @param[in] channel   its MIDI channel, 1 .. 16 (with MPE its own; plan I phase 5), 0 none
      */
-    void noteOn( int note, float velocity, int offset );
+    void noteOn( int note, float velocity, int offset, int channel = 0 );
     /**
      * @brief A key comes up (audio thread).
-     * @param[in] note    MIDI note
-     * @param[in] offset  sample of the coming process() block
+     * @param[in] note     MIDI note
+     * @param[in] offset   sample of the coming process() block
+     * @param[in] channel  its MIDI channel (with MPE only that channel's note lets go), 0 none
      */
-    void noteOff( int note, int offset );
+    void noteOff( int note, int offset, int channel = 0 );
+    /**
+     * @brief The hand on the played notes (plan I phase 5; audio thread): with MPE a channel's bend, pressure and slide
+     *        are its notes' own (channel 1, the master, moves them all), without it any channel's move every played note.
+     * @param[in] channel  the MIDI channel, 1 .. 16
+     * @param[in] kind     0 the pitch bend (-1 .. 1), 1 pressure (0 .. 1), 2 the slide (CC 74, 0 .. 1)
+     * @param[in] value    the value
+     * @param[in] offset   sample of the coming process() block
+     */
+    void expression( int channel, int kind, float value, int offset );
+    /**
+     * @brief How far a played note sounds off its key now: its bend and its portamento (the tests; offline only).
+     * @param[in] note  MIDI note
+     * @return cents, 0 when none plays it
+     */
+    float playedCents( int note ) const;
     /** @brief Every played note let go (audio thread). */
     void allNotesOff();
     /** @brief Everything silent at once: voices, grains, hall, echo (any thread; takes effect at the next block). */
@@ -533,10 +550,11 @@ private:
     /** @brief A note event from the audio thread. */
     struct Event
     {
-        int          m_type;    ///< 0 on, 1 off, 2 all off
-        int          m_note;    ///< the note
-        float        m_vel;     ///< its velocity
-        std::int64_t m_stamp;   ///< the timeline sample it belongs to
+        int          m_type;          ///< 0 on, 1 off, 2 all off, 3 bend, 4 pressure, 5 slide (plan I phase 5)
+        int          m_note;          ///< the note (an expression's: its channel)
+        float        m_vel;           ///< its velocity (an expression's: its value)
+        std::int64_t m_stamp;         ///< the timeline sample it belongs to
+        int          m_channel = 0;   ///< a note's MIDI channel, 0 none
     };
     /**
      * @brief A strand of a voice (30.11.2026): one place of one recording read on without a seam (Grains.cu
@@ -567,6 +585,11 @@ private:
         float  m_vel = 1.0f;         ///< its velocity
         float         m_aim = 0.0f;         ///< a bed voice: the level its envelope moves to
         bool          m_peaked = false;     ///< a figure's note: its attack is over (Phase 7.5)
+        int           m_channel = 0;        ///< a played note's MIDI channel (plan I phase 5), 0 none
+        float         m_mpeBend = 0.0f;     ///< its own bend with MPE, -1 .. 1
+        float         m_press = 0.0f;       ///< its own pressure with MPE, 0 .. 1
+        float         m_slide = 0.0f;       ///< its own slide with MPE, 0 .. 1
+        float         m_offCents = 0.0f;    ///< cents off its note in the last block: bend and portamento (the tests)
         float         m_porta = 0.0f;       ///< a chord voice's portamento (plan I): cents off its note now ...
         float         m_portaRate = 0.0f;   ///< ... and how fast that goes to 0, cents a second
         float         m_bend = 0.0f;        ///< a near event's note (26.11.2026): cents off its note now ...
@@ -619,8 +642,8 @@ private:
     void loaderLoop();
     void renderBlock();
     void applyEvents( std::int64_t until );
-    void startVoice( int note, float vel, int source );
-    void stopVoice( int note, int source );
+    void startVoice( int note, float vel, int source, int channel = 0 );
+    void stopVoice( int note, int source, int channel = 0 );
     void refreshTuning();
     void stepTuning( double dt );
     void readBrainParams();
@@ -886,6 +909,13 @@ private:
     float  m_tideWalk = 0.0f;         ///< the tide's slow walk
     Rng    m_tideRng;                 ///< its dice (nobody else's)
     int    m_lastNote[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };   ///< per source, its last note (Portamento)
+    // the hands (plan I phase 5)
+    float m_chanBend[17] = {};      ///< with MPE, each channel's bend, -1 .. 1 (a note begun on it takes it)
+    float m_chanPress[17] = {};     ///< each channel's pressure
+    float m_chanSlide[17] = {};     ///< each channel's slide
+    float m_globalBend = 0.0f;      ///< the wheel (without MPE any channel's; with it the master channel's)
+    float m_globalPress = 0.0f;     ///< pressure, the same
+    float m_globalSlide = 0.0f;     ///< the slide, the same
     bool                             m_vfWas = false;   ///< it was in during the last block
     float                            m_vfDrift = 0.0f;  ///< its cutoff's slow walk
     Rng                              m_vfRng;           ///< that walk's dice (nobody else's)

@@ -374,6 +374,13 @@ enum class ParamIdE : int
     TRANSPOSE,      ///< a pure fourth, fifth or octave up or down (TransposeNames), glided
     PORTAMENTO,     ///< s: a new note glides from the last one's pitch (the played keys' from the last key, the
                     ///< conductors' from their own last note)
+    // Phase 5: the hands on the played notes, as Noctuary's Expression -- per note with MPE, the wheel's otherwise
+    MPE_ON,         ///< each note on its own channel: its bend, pressure and slide are its own
+    BEND_RANGE,     ///< semitones the pitch wheel (or a note's bend) reaches
+    PRESS_LEVEL,    ///< 0 .. 1: pressure lifts a played note's level (x2 at 1)
+    PRESS_BRIGHT,   ///< -1 .. 1: pressure on its grains' brightness
+    PRESS_NEAR,     ///< 0 .. 1: pressure brings it near
+    SLIDE_CUTOFF,   ///< octaves: the slide (CC 74) on the filter's cutoff
 
     COUNT   ///< the number of parameters
 };

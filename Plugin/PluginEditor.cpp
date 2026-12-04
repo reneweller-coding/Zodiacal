@@ -32,7 +32,11 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
         { "Grains",
           { { "Corpus", F::SOURCE, { P::PALETTE, P::PALETTE_CLIPS, P::PALETTE_SEED } },
             { "Grains", F::SOURCE, { P::DENSITY, P::LENGTH, P::LENGTH_JITTER, P::SHAPE, P::FLAT, P::REVERSE } },
-            { "Voice", F::ENVELOPE, { P::ATTACK, P::DECAY, P::SUSTAIN, P::RELEASE, P::VELOCITY, P::VEL_ATTACK } } } },
+            { "Voice", F::ENVELOPE, { P::ATTACK, P::DECAY, P::SUSTAIN, P::RELEASE, P::VELOCITY, P::VEL_ATTACK } },
+            // plan I phase 5 (04.12.2026): Noctuary's Expression, the hands on the played notes
+            { "Expression",
+              F::MOTION,
+              { P::MPE_ON, P::BEND_RANGE, P::PRESS_LEVEL, P::PRESS_BRIGHT, P::PRESS_NEAR, P::SLIDE_CUTOFF } } } },
         { "Selection",
           { { "Scan", F::SOURCE, { P::COHERENCE, P::SCAN, P::SPRAY } },
             { "Fit", F::FILTER, { P::HARMONY, P::CHORD, P::SHIFT, P::REGISTER } },

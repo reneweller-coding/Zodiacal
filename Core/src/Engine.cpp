@@ -604,20 +604,35 @@ std::int64_t Engine::stampFor( int offset ) const
     return m_outPos.load( std::memory_order_relaxed ) + std::max( 0, offset ) + ( m_realtime ? m_latency : 0 );
 }
 
-void Engine::noteOn( int note, float velocity, int offset )
+void Engine::noteOn( int note, float velocity, int offset, int channel )
 {
     const std::uint32_t head = m_qHead.load( std::memory_order_relaxed );
     if ( head - m_qTail.load( std::memory_order_acquire ) >= QueueSize ) return;
-    m_queue[head & ( QueueSize - 1 )] = { 0, note, std::clamp( velocity, 0.0f, 1.0f ), stampFor( offset ) };
+    m_queue[head & ( QueueSize - 1 )] = { 0, note, std::clamp( velocity, 0.0f, 1.0f ), stampFor( offset ), channel };
     m_qHead.store( head + 1, std::memory_order_release );
 }
 
-void Engine::noteOff( int note, int offset )
+void Engine::noteOff( int note, int offset, int channel )
 {
     const std::uint32_t head = m_qHead.load( std::memory_order_relaxed );
     if ( head - m_qTail.load( std::memory_order_acquire ) >= QueueSize ) return;
-    m_queue[head & ( QueueSize - 1 )] = { 1, note, 0.0f, stampFor( offset ) };
+    m_queue[head & ( QueueSize - 1 )] = { 1, note, 0.0f, stampFor( offset ), channel };
     m_qHead.store( head + 1, std::memory_order_release );
+}
+
+void Engine::expression( int channel, int kind, float value, int offset )
+{
+    const std::uint32_t head = m_qHead.load( std::memory_order_relaxed );
+    if ( head - m_qTail.load( std::memory_order_acquire ) >= QueueSize || kind < 0 || kind > 2 ) return;
+    m_queue[head & ( QueueSize - 1 )] = { 3 + kind, std::clamp( channel, 0, 16 ), value, stampFor( offset ), channel };
+    m_qHead.store( head + 1, std::memory_order_release );
+}
+
+float Engine::playedCents( int note ) const
+{
+    for ( const auto &v : m_voices )
+        if ( v.m_note == note && v.m_source == 0 && !v.m_releasing ) return v.m_offCents;
+    return 0.0f;
 }
 
 void Engine::allNotesOff()
@@ -685,10 +700,27 @@ void Engine::applyEvents( std::int64_t until )
             m_pending[keep++] = e;
             continue;
         }
+        const bool mpe = m_cur[ParamIdE::MPE_ON] >= 0.5f;
         if ( e.m_type == 0 )
-            startVoice( e.m_note, e.m_vel, 0 );
+            startVoice( e.m_note, e.m_vel, 0, e.m_channel );
         else if ( e.m_type == 1 )
-            stopVoice( e.m_note, 0 );
+            stopVoice( e.m_note, 0, mpe ? e.m_channel : 0 );
+        else if ( e.m_type >= 3 )
+        {   // plan I phase 5: a bend, a pressure, a slide -- with MPE a channel's own (its notes'), else everyone's
+            const int ch = std::clamp( e.m_note, 0, 16 );
+            float    *chan = e.m_type == 3 ? m_chanBend : e.m_type == 4 ? m_chanPress : m_chanSlide;
+            float    &all = e.m_type == 3 ? m_globalBend : e.m_type == 4 ? m_globalPress : m_globalSlide;
+            const float x = e.m_type == 3 ? std::clamp( e.m_vel, -1.0f, 1.0f ) : std::clamp( e.m_vel, 0.0f, 1.0f );
+            if ( mpe && ch >= 2 )
+            {
+                chan[ch] = x;
+                for ( auto &v : m_voices )
+                    if ( v.m_note >= 0 && v.m_source == 0 && v.m_channel == ch )
+                        ( e.m_type == 3 ? v.m_mpeBend : e.m_type == 4 ? v.m_press : v.m_slide ) = x;
+            }
+            else
+                all = x;
+        }
         else
             for ( auto &v : m_voices )
                 if ( v.m_note >= 0 && v.m_source == 0 ) v.m_releasing = true;
@@ -702,7 +734,7 @@ void Engine::applyEvents( std::int64_t until )
  * @param[in] vel     velocity
  * @param[in] source  0 played, 1 the conductor, 4 the second conductor
  */
-void Engine::startVoice( int note, float vel, int source )
+void Engine::startVoice( int note, float vel, int source, int channel )
 {
     int best = -1;
     for ( int i = 0; i < MaxVoices && best < 0; ++i )
@@ -742,6 +774,13 @@ void Engine::startVoice( int note, float vel, int source )
     v = Voice{};
     v.m_note = note;
     v.m_source = source;
+    v.m_channel = channel;
+    if ( channel >= 1 && channel <= 16 )
+    {   // MPE: a note takes its channel's hand as it stands (the bend may come before the key)
+        v.m_mpeBend = m_chanBend[channel];
+        v.m_press = m_chanPress[channel];
+        v.m_slide = m_chanSlide[channel];
+    }
     if ( porta > 0.0f && last >= 0 && last != note )
     {
         v.m_porta = 100.0f * static_cast<float>( last - note ) + centsOf( last ) - centsOf( note );
@@ -979,10 +1018,12 @@ void Engine::takeCast()
  * @param[in] note    MIDI note
  * @param[in] source  0 played, 1 the conductor, 4 the second conductor
  */
-void Engine::stopVoice( int note, int source )
+void Engine::stopVoice( int note, int source, int channel )
 {
     for ( auto &v : m_voices )
-        if ( v.m_note == note && v.m_source == source && !v.m_releasing ) v.m_releasing = true;
+        if ( v.m_note == note && v.m_source == source && !v.m_releasing &&
+             ( channel == 0 || v.m_channel == 0 || v.m_channel == channel ) )
+            v.m_releasing = true;
 }
 
 /**
@@ -2651,13 +2692,23 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         v.m_note = -1;
         return;
     }
+    // the hand on a played note (plan I phase 5): its bend, and its pressure on its level, brightness and place;
+    // with MPE its own and the master channel's bend, without it the wheel's and the channel's pressure. Not the
+    // conductors' notes: they are another player's.
+    float exBend = 0.0f, exPress = 0.0f;
+    if ( v.m_source == 0 && !ground && !bed && !figure )
+    {
+        const bool mpe = p[ParamIdE::MPE_ON] >= 0.5f;
+        exBend = 100.0f * p[ParamIdE::BEND_RANGE] * ( m_globalBend + ( mpe ? v.m_mpeBend : 0.0f ) );
+        exPress = mpe ? v.m_press : m_globalPress;
+    }
     // the swarm: the voice's own walk, half shared with every voice
     const float swarm = p[ParamIdE::SWARM], rate = p[ParamIdE::SWARM_RATE];
     for ( float &w : v.m_walk ) walk( w, rate, fdt, rng );
     float sw[4];
     for ( int k = 0; k < 4; ++k ) sw[k] = 0.7071f * ( v.m_walk[k] + m_globalWalk[k] );
     const float panOff = swarm * 0.8f * sw[0];
-    const float brightOff = swarm * 0.25f * sw[1];
+    const float brightOff = swarm * 0.25f * sw[1] + 0.5f * p[ParamIdE::PRESS_BRIGHT] * exPress;
     // the pitch walk (Phase 7.2): SwarmCents, mostly the walk every voice shares -- each voice's own walk of 40 cents
     // put two voices on one note some 13 cents apart at a usual Swarm (0.32), and pitches did not stand
     const float centsOff =
@@ -2683,7 +2734,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                           : bed    ? BedOverlap
                           : figure ? FigureOverlap
                                    : std::max( 1.0f, p[ParamIdE::DENSITY] * densFactor * length );
-    const float velGain = 1.0f - p[ParamIdE::VELOCITY] + p[ParamIdE::VELOCITY] * v.m_vel;
+    const float velGain = ( 1.0f - p[ParamIdE::VELOCITY] + p[ParamIdE::VELOCITY] * v.m_vel ) *
+                          ( 1.0f + p[ParamIdE::PRESS_LEVEL] * exPress );   // Press Level (plan I phase 5)
     // Phase 7.3: the voice's plane, Depth apart -- a near voice over the middle, a far one under it; the ground in two
     // halves, each at half the power
     const float planes = p[ParamIdE::PLANE_DEPTH];
@@ -2701,7 +2753,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                           : figure ? VoiceLevel * velGain * FigureLift * p[ParamIdE::FIGURE_LEVEL] * m_figMatch
                                    : VoiceLevel * velGain * planeGain * guestGain * swell ) *
                         ( ground || bed || figure ? std::sqrt( v.m_env ) : v.m_env ) / std::sqrt( overlap );
-    const float farAt = p[ParamIdE::DISTANCE] + planes * PlaneSpan * static_cast<float>( plane - 1 ) + v.m_farAdd;
+    const float farAt = p[ParamIdE::DISTANCE] + planes * PlaneSpan * static_cast<float>( plane - 1 ) + v.m_farAdd -
+                        0.5f * p[ParamIdE::PRESS_NEAR] * exPress;   // Press Near (plan I phase 5)
     const float farSpread = 0.15f + ( PlaneSpread - 0.15f ) * planes;
     const bool  nearVoice = plane == 0 && planes > 0.0f;
     // a near voice a point: its grains about its place, its clips' own stereo narrowed (the middle plane keeps its
@@ -2724,7 +2777,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         const float step = v.m_portaRate * fdt;
         v.m_porta = std::fabs( v.m_porta ) <= step ? 0.0f : v.m_porta - std::copysign( step, v.m_porta );
     }
-    const float tune = centsOf( v.m_note ) + ( ground || bed || figure ? 0.0f : v.m_porta );
+    v.m_offCents = ( ground || bed || figure ? 0.0f : v.m_porta ) + exBend;
+    const float tune = centsOf( v.m_note ) + v.m_offCents;
     const std::int64_t blockStart = m_renderPos.load( std::memory_order_relaxed );
     double             t = v.m_untilNext;
     int                births = 0;
@@ -4624,9 +4678,20 @@ void Engine::voiceFilter( int n )
     float         env = 0.0f, noteSum = 0.0f, weight = 0.0f;
     bool          held = false;
     std::uint32_t newest = 0;
+    // the slide (plan I phase 5): with MPE the newest held played note's, else the channel's
+    const bool    mpe = m_cur[ParamIdE::MPE_ON] >= 0.5f;
+    float         slide = mpe ? 0.0f : m_globalSlide;
+    bool          played = false;
+    std::uint32_t newestPlayed = 0;
     for ( const auto &v : m_voices )
     {
         if ( v.m_note < 0 ) continue;
+        if ( mpe && v.m_source == 0 && !v.m_releasing && ( !played || v.m_age > newestPlayed ) )
+        {
+            played = true;
+            newestPlayed = v.m_age;
+            slide = v.m_slide;
+        }
         noteSum += v.m_env * static_cast<float>( v.m_note );
         weight += v.m_env;
         if ( !v.m_releasing )
@@ -4644,7 +4709,8 @@ void Engine::voiceFilter( int n )
     const float note = weight > 1e-4f ? noteSum / weight : 60.0f;
     walk( m_vfDrift, 0.15f, static_cast<float>( n ) / fs, m_vfRng );
     const float octaves = m_cur[ParamIdE::KEY_TRACK] * ( note - 60.0f ) / 12.0f + m_cur[ParamIdE::FILTER_ENV] * 4.0f * env +
-                          m_cur[ParamIdE::FILTER_DRIFT] * std::clamp( m_vfDrift, -2.0f, 2.0f );
+                          m_cur[ParamIdE::FILTER_DRIFT] * std::clamp( m_vfDrift, -2.0f, 2.0f ) +
+                          m_cur[ParamIdE::SLIDE_CUTOFF] * slide;
     const float cutoff = std::clamp( m_cur[ParamIdE::CUTOFF] * std::exp2( octaves ), 10.0f, 0.45f * fs );
     const auto  model = static_cast<ambient::FilterModelE>(
         std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::FILTER_MODEL] ) ), 0, ambient::NumFilterModels - 1 ) );
