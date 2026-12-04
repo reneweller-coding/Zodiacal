@@ -453,7 +453,30 @@ JourneyPage::JourneyPage( ZodiacalProcessor &proc ) : m_proc( proc )
         granular::Journey j;
         j.parse( granular::builtinJourneyText( i ) );
         m_journeys.push_back( j );
-        m_box.addItem( juce::String( j.m_name ), i + 1 );
+    }
+    // In order (04.12.2026, as Noctuary's and Empyrean's boxes): Space (the journeys tagged "# group: Space" and the
+    // voyages), the whole nights, the nights, the journeys; the ids stay the journeys' indices.
+    const char *const Heads[] = { "Space", "Whole nights", "Nights", "Journeys" };
+    for ( int kind = 0; kind < 4; ++kind )
+    {
+        bool headed = false;
+        for ( int i = 0; i < static_cast<int>( m_journeys.size() ); ++i )
+        {
+            const juce::String name( m_journeys[static_cast<size_t>( i )].m_name );
+            const int          k = name.startsWith( "Voyage" ) ||
+                                           juce::String( granular::builtinJourneyText( i ) ).contains( "# group: Space" )
+                                       ? 0
+                                   : name.startsWith( "Whole Night" ) ? 1
+                                   : name.endsWith( " - Night" )      ? 2
+                                                                      : 3;
+            if ( k != kind ) continue;
+            if ( !headed )
+            {
+                m_box.addSectionHeading( Heads[kind] );
+                headed = true;
+            }
+            m_box.addItem( name, i + 1 );
+        }
     }
     m_box.setTextWhenNothingSelected( "Choose a journey" );
     m_box.onChange = [this] { repaint(); };   // choosing shows it; Play starts it
