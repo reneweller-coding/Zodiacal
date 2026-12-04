@@ -201,9 +201,17 @@ void MapView::paint( juce::Graphics &g )
     // the axes and the moods
     g.setFont( juce::FontOptions( 11.0f ) );
     g.setColour( colour::Dim );
-    const auto legend = getLocalBounds().toFloat().removeFromBottom( 18.0f ).reduced( 10.0f, 0.0f );
-    g.drawText( "dark  <  >  bright        up: moving        wheel: zoom, right drag: move, double click: all", legend,
-                juce::Justification::centredLeft );
+    const auto         legend = getLocalBounds().toFloat().removeFromBottom( 18.0f ).reduced( 10.0f, 0.0f );
+    const juce::String hint = "dark  <  >  bright        up: moving        wheel: zoom, right drag: move, double click: all";
+    // The moods' width; where hint and moods would run into each other (a narrower map since 04.12.2026, beside the
+    // boxes), the hint takes the line above.
+    float moods = 0.0f;
+    for ( int k = 0; k < NumMoods; ++k )
+        moods += static_cast<float>( juce::GlyphArrangement::getStringWidthInt( g.getCurrentFont(), MoodNames[k] ) ) + 18.0f;
+    const bool apart =
+        static_cast<float>( juce::GlyphArrangement::getStringWidthInt( g.getCurrentFont(), hint ) ) + 24.0f + moods >
+        legend.getWidth();
+    g.drawText( hint, apart ? legend.translated( 0.0f, -16.0f ) : legend, juce::Justification::centredLeft );
     float x = legend.getRight();
     for ( int k = NumMoods; k-- > 0; )
     {
@@ -315,8 +323,8 @@ MapPage::MapPage( ZodiacalProcessor &proc ) : m_proc( proc ), m_map( proc )
     auto slider = [this]( juce::Slider &s, double lo, double hi, double v, double skewMid, const juce::String &suffix,
                           std::function<void()> f )
     {
-        s.setSliderStyle( juce::Slider::LinearHorizontal );
-        s.setTextBoxStyle( juce::Slider::TextBoxRight, false, 64, 20 );
+        s.setSliderStyle( juce::Slider::RotaryHorizontalVerticalDrag );   // knobs, as the pages' (04.12.2026)
+        s.setTextBoxStyle( juce::Slider::TextBoxBelow, false, 70, 20 );
         s.setRange( lo, hi, 0.01 );
         s.setSkewFactorFromMidPoint( skewMid );
         s.setValue( v, juce::dontSendNotification );
@@ -349,44 +357,67 @@ MapPage::MapPage( ZodiacalProcessor &proc ) : m_proc( proc ), m_map( proc )
 
 void MapPage::resized()
 {
-    auto r = getLocalBounds();
-    auto side = r.removeFromRight( 250 ).reduced( 10, 8 );
-    r.removeFromRight( 6 );
-    m_map.setBounds( r );
-    m_on.setBounds( side.removeFromTop( 26 ) );
-    side.removeFromTop( 22 );
-    m_radius.setBounds( side.removeFromTop( 24 ).withTrimmedLeft( 70 ) );
-    side.removeFromTop( 4 );
-    m_glide.setBounds( side.removeFromTop( 24 ).withTrimmedLeft( 70 ) );
-    side.removeFromTop( 26 );
-    m_routes.setBounds( side.removeFromTop( 26 ) );
-    side.removeFromTop( 6 );
-    auto row = side.removeFromTop( 26 );
-    m_walk.setBounds( row.removeFromLeft( 70 ) );
-    row.removeFromLeft( 6 );
-    m_stop.setBounds( row.removeFromLeft( 70 ) );
-    row.removeFromLeft( 6 );
+    // As Empyrean's Map page (04.12.2026): the map in a box on the left; on the right the map's knobs and the route's
+    // pace in boxes, and under them the route with its buttons and what it does.
+    auto r = getLocalBounds().reduced( 4 );
+    auto side = r.removeFromRight( std::min( 440, r.getWidth() / 2 ) );
+    r.removeFromRight( 8 );
+    m_mapBox = r;
+    m_map.setBounds( r.reduced( 10 ).withTrimmedTop( 4 ) );
+    auto top = side.removeFromTop( 150 );
+    m_paceBox = top.removeFromRight( 120 );
+    top.removeFromRight( 8 );
+    m_knobBox = top;
+    side.removeFromTop( 8 );
+    m_routeBox = side;
+    auto k = m_knobBox.reduced( 12, 0 ).withTrimmedTop( 30 ).withTrimmedBottom( 10 );
+    m_on.setBounds( k.removeFromLeft( 110 ).withSizeKeepingCentre( 110, 26 ).translated( 0, 6 ) );
+    const int kw = k.getWidth() / 2;
+    m_radius.setBounds( k.removeFromLeft( kw ).withTrimmedTop( 18 ) );
+    m_glide.setBounds( k.withTrimmedTop( 18 ) );
+    m_speed.setBounds( m_paceBox.reduced( 12, 0 ).withTrimmedTop( 48 ).withTrimmedBottom( 10 ) );
+    auto row = m_routeBox.reduced( 12, 0 ).withTrimmedTop( 32 ).withHeight( 28 );
+    m_routes.setBounds( row.removeFromLeft( std::min( 220, row.getWidth() - 140 ) ) );
+    row.removeFromLeft( 8 );
+    m_walk.setBounds( row.removeFromLeft( 28 ) );
+    row.removeFromLeft( 4 );
+    m_stop.setBounds( row.removeFromLeft( 28 ) );
+    row.removeFromLeft( 8 );
     m_loop.setBounds( row );
-    side.removeFromTop( 6 );
-    m_speed.setBounds( side.removeFromTop( 24 ).withTrimmedLeft( 70 ) );
-    side.removeFromTop( 12 );
-    m_status.setBounds( side );
+    m_status.setBounds( m_routeBox.reduced( 12, 0 ).withTrimmedTop( 70 ).withTrimmedBottom( 10 ) );
 }
 
 void MapPage::paint( juce::Graphics &g )
 {
     using namespace zodiacalui;
-    auto side = getLocalBounds().removeFromRight( 250 ).toFloat();
-    g.setColour( colour::Panel.withAlpha( 0.55f ) );
-    g.fillRoundedRectangle( side, 6.0f );
+    const frame::Skin &s = skin();
+    // The boxes as the parameter pages draw theirs (ParamPageView::paint).
+    auto box = [&]( juce::Rectangle<int> b, const juce::String &title, frame::FamilyE family )
+    {
+        const auto         r = b.toFloat();
+        const juce::Colour c = s.family( family );
+        g.setColour( s.m_group );
+        g.fillRoundedRectangle( r, s.m_radius );
+        g.setColour( c.withAlpha( 0.35f ) );
+        g.drawRoundedRectangle( r.reduced( 0.5f ), s.m_radius, 1.0f );
+        if ( title.isEmpty() ) return;
+        g.setColour( c );
+        g.fillRoundedRectangle( r.getX() + 8.0f, r.getY() + 7.0f, 3.0f, 10.0f, 1.5f );
+        g.setFont( juce::FontOptions( 13.0f ) );
+        g.drawText( title.toUpperCase(), r.withHeight( 24.0f ).withTrimmedLeft( 16.0f ).toNearestInt(),
+                    juce::Justification::centredLeft );
+    };
+    box( m_mapBox, {}, frame::FamilyE::SPACE );
+    box( m_knobBox, "Map", frame::FamilyE::SPACE );
+    box( m_paceBox, "Route", frame::FamilyE::MOTION );
+    box( m_routeBox, "Route: the built-in routes over the map", frame::FamilyE::MOTION );
     g.setColour( colour::Dim );
     g.setFont( juce::FontOptions( 12.0f ) );
     auto label = [&]( const juce::Component &c, const char *text )
-    { g.drawText( text, c.getX() - 70, c.getY(), 66, c.getHeight(), juce::Justification::centredLeft ); };
+    { g.drawText( text, c.getX(), c.getY() - 18, c.getWidth(), 16, juce::Justification::centred ); };
     label( m_radius, "Radius" );
     label( m_glide, "Glide" );
     label( m_speed, "Pace" );
-    g.drawText( "ROUTES", m_routes.getX(), m_routes.getY() - 20, 200, 18, juce::Justification::centredLeft );
 }
 
 void MapPage::timerCallback()
@@ -422,69 +453,46 @@ JourneyPage::JourneyPage( ZodiacalProcessor &proc ) : m_proc( proc )
         granular::Journey j;
         j.parse( granular::builtinJourneyText( i ) );
         m_journeys.push_back( j );
+        m_box.addItem( juce::String( j.m_name ), i + 1 );
     }
-    m_list.setModel( this );
-    m_list.setRowHeight( 22 );
-    m_list.setColour( juce::ListBox::backgroundColourId, zodiacalui::colour::Panel.withAlpha( 0.55f ) );
-    addAndMakeVisible( m_list );
+    m_box.setTextWhenNothingSelected( "Choose a journey" );
+    m_box.onChange = [this] { repaint(); };   // choosing shows it; Play starts it
+    addAndMakeVisible( m_box );
     m_play.onClick = [this]
     {
-        const int row = m_list.getSelectedRow();
-        m_proc.startJourney( row >= 0 ? row : m_shown );
+        if ( shown() < 0 )
+        {
+            m_box.showPopup();
+            return;
+        }
+        m_proc.startJourney( shown() );
+        repaint();
     };
     m_stop.onClick = [this] { m_proc.stopJourney(); };
     addAndMakeVisible( m_play );
     addAndMakeVisible( m_stop );
-    m_list.selectRow( 0 );
+    m_box.setSelectedId( 1, juce::dontSendNotification );
     startTimerHz( 2 );
+}
+
+int JourneyPage::shown() const
+{
+    const int i = m_box.getSelectedId() - 1;
+    return i >= 0 && i < static_cast<int>( m_journeys.size() ) ? i : -1;
 }
 
 void JourneyPage::resized()
 {
-    auto r = getLocalBounds();
-    auto left = r.removeFromLeft( 360 );
-    auto buttons = left.removeFromBottom( 34 ).reduced( 4, 4 );
-    m_play.setBounds( buttons.removeFromLeft( 90 ) );
-    buttons.removeFromLeft( 8 );
-    m_stop.setBounds( buttons.removeFromLeft( 90 ) );
-    m_list.setBounds( left );
-    r.removeFromLeft( 8 );
-    m_stepsArea = r;
-}
-
-int JourneyPage::getNumRows()
-{
-    return static_cast<int>( m_journeys.size() );
-}
-
-void JourneyPage::paintListBoxItem( int row, juce::Graphics &g, int width, int height, bool selected )
-{
-    using namespace zodiacalui;
-    if ( row < 0 || row >= getNumRows() ) return;
-    const auto &j = m_journeys[static_cast<size_t>( row )];
-    const bool  playing = m_proc.journey().running() && m_proc.journeyIndex() == row;
-    if ( selected )
-    {
-        g.setColour( colour::Accent.withAlpha( 0.25f ) );
-        g.fillRect( 0, 0, width, height );
-    }
-    g.setFont( juce::FontOptions( 13.0f ) );
-    g.setColour( playing ? colour::Accent : colour::Ink );
-    g.drawText( ( playing ? "> " : "  " ) + juce::String( j.m_name ), 6, 0, width - 70, height,
-                juce::Justification::centredLeft );
-    g.setColour( colour::Dim );
-    g.drawText( clock( j.meanLength() ), width - 66, 0, 60, height, juce::Justification::centredRight );
-}
-
-void JourneyPage::listBoxItemDoubleClicked( int row, const juce::MouseEvent & )
-{
-    m_proc.startJourney( row );
-}
-
-void JourneyPage::selectedRowsChanged( int row )
-{
-    if ( row >= 0 ) m_shown = row;
-    repaint();
+    auto r = getLocalBounds().reduced( 4 );
+    m_top = r.removeFromTop( 78 );
+    r.removeFromTop( 8 );
+    m_bottom = r;
+    auto row = m_top.reduced( 12, 0 ).withTrimmedTop( 32 ).withHeight( 28 );
+    m_box.setBounds( row.removeFromLeft( std::min( 360, row.getWidth() / 2 ) ) );
+    row.removeFromLeft( 8 );
+    m_play.setBounds( row.removeFromLeft( 28 ) );
+    row.removeFromLeft( 4 );
+    m_stop.setBounds( row.removeFromLeft( 28 ) );
 }
 
 std::vector<std::pair<float, float>> JourneyPage::blocks( const granular::Journey &j, juce::Rectangle<float> band )
@@ -505,13 +513,12 @@ std::vector<std::pair<float, float>> JourneyPage::blocks( const granular::Journe
 
 void JourneyPage::mouseDown( const juce::MouseEvent &e )
 {
-    if ( !m_timeline.contains( e.position ) || m_shown < 0 || m_shown >= getNumRows() ) return;
-    const auto bs = blocks( m_journeys[static_cast<size_t>( m_shown )], m_timeline );
+    if ( !m_timeline.contains( e.position ) || shown() < 0 ) return;
+    const auto bs = blocks( m_journeys[static_cast<size_t>( shown() )], m_timeline );
     for ( size_t k = 0; k < bs.size(); ++k )
         if ( e.position.x >= bs[k].first && e.position.x < bs[k].second )
         {
-            m_proc.startJourney( m_shown, static_cast<int>( k ) );
-            m_list.repaint();
+            m_proc.startJourney( shown(), static_cast<int>( k ) );
             repaint();
             return;
         }
@@ -526,7 +533,6 @@ void JourneyPage::timerCallback()
     if ( stamp != m_stamp )
     {
         m_stamp = stamp;
-        m_list.repaint();
         repaint();
     }
 }
@@ -534,63 +540,90 @@ void JourneyPage::timerCallback()
 void JourneyPage::paint( juce::Graphics &g )
 {
     using namespace zodiacalui;
-    auto r = m_stepsArea.toFloat();
-    g.setColour( colour::Panel.withAlpha( 0.55f ) );
-    g.fillRoundedRectangle( r, 6.0f );
-    auto        inner = r.reduced( 12.0f, 8.0f );
+    const frame::Skin &s = skin();
+    // The boxes as the parameter pages draw theirs (ParamPageView::paint).
+    auto box = [&]( juce::Rectangle<int> b, const juce::String &title )
+    {
+        const auto        r = b.toFloat();
+        const juce::Colour c = s.family( frame::FamilyE::MOTION );
+        g.setColour( s.m_group );
+        g.fillRoundedRectangle( r, s.m_radius );
+        g.setColour( c.withAlpha( 0.35f ) );
+        g.drawRoundedRectangle( r.reduced( 0.5f ), s.m_radius, 1.0f );
+        g.setColour( c );
+        g.fillRoundedRectangle( r.getX() + 8.0f, r.getY() + 7.0f, 3.0f, 10.0f, 1.5f );
+        g.setFont( juce::FontOptions( 13.0f ) );
+        g.drawText( title.toUpperCase(), r.withHeight( 24.0f ).withTrimmedLeft( 16.0f ).toNearestInt(),
+                    juce::Justification::centredLeft );
+    };
     const auto &p = m_proc.journey();
-    const bool  playing = p.running() && m_proc.journeyIndex() == m_shown;
-    if ( m_shown < 0 || m_shown >= getNumRows() ) return;
-    const auto &j = m_journeys[static_cast<size_t>( m_shown )];
-    g.setFont( juce::FontOptions( 15.0f ) );
-    g.setColour( colour::Accent );
-    g.drawText( j.m_name, inner.removeFromTop( 22.0f ), juce::Justification::centredLeft );
+    box( m_top, "Journeys: presets in a row, each held a while and glided into the next" );
+    {   // what plays, beside the buttons
+        juce::String line = "No journey under way.";
+        if ( p.running() && m_proc.journeyIndex() >= 0 )
+            line = "Playing " + juce::String( m_journeys[static_cast<size_t>( m_proc.journeyIndex() )].m_name ) +
+                   ", step " + juce::String( p.step() + 1 ) + ", " + clock( p.remaining() ) + " left";
+        g.setColour( colour::Dim );
+        g.setFont( juce::FontOptions( 13.0f ) );
+        g.drawText( line, m_stop.getBounds().withX( m_stop.getRight() + 14 ).withRight( m_top.getRight() - 12 ),
+                    juce::Justification::centredLeft );
+    }
+    const int sh = shown();
+    if ( sh < 0 )
+    {
+        box( m_bottom, "Timeline" );
+        g.setColour( colour::Dim );
+        g.drawText( "Choose a journey in the box above: its steps are drawn here over time, the one under way lit while it runs.",
+                    m_bottom.reduced( 16, 0 ).withTrimmedTop( 30 ).withHeight( 20 ), juce::Justification::centredLeft );
+        return;
+    }
+    const auto &j = m_journeys[static_cast<size_t>( sh )];
+    const bool  playing = p.running() && m_proc.journeyIndex() == sh;
+    box( m_bottom, juce::String( j.m_name ) );
+    auto inner = m_bottom.toFloat().reduced( 16.0f, 0.0f ).withTrimmedTop( 28.0f ).withTrimmedBottom( 10.0f );
     g.setFont( juce::FontOptions( 12.0f ) );
     g.setColour( colour::Dim );
-    juce::String line = juce::String( static_cast<int>( j.m_steps.size() ) ) + " presets, about " +
-                        clock( j.meanLength() ) + ( j.m_cyclic ? " a round, then again" : "" );
-    if ( p.running() )
-        line << "        playing: "
-             << ( m_proc.journeyIndex() >= 0 ? m_journeys[static_cast<size_t>( m_proc.journeyIndex() )].m_name : "" )
-             << ", step " << ( p.step() + 1 ) << ", " << clock( p.remaining() ) << " left";
-    g.drawText( line, inner.removeFromTop( 18.0f ), juce::Justification::centredLeft );
+    g.drawText( juce::String( static_cast<int>( j.m_steps.size() ) ) + " presets, about " + clock( j.meanLength() ) +
+                    ( j.m_cyclic ? " a round, then again" : "" ) + "     click a step in the timeline to go there",
+                inner.removeFromTop( 18.0f ), juce::Justification::centredLeft );
     inner.removeFromTop( 6.0f );
-    // The timeline (04.12.2026): a block a step, as long as its mean hold; where it plays, a line; a click goes there.
-    m_timeline = inner.removeFromTop( 26.0f );
+    // The timeline: a block a step, named, as long as its mean hold; the one under way lit with its line.
+    m_timeline = inner.removeFromTop( 44.0f );
+    const auto bs = blocks( j, m_timeline );
+    for ( size_t k = 0; k < bs.size(); ++k )
     {
-        const auto bs = blocks( j, m_timeline );
-        for ( size_t k = 0; k < bs.size(); ++k )
+        const bool now = playing && static_cast<int>( k ) == p.step();
+        const auto b = juce::Rectangle<float>( bs[k].first, m_timeline.getY(), bs[k].second - bs[k].first,
+                                               m_timeline.getHeight() )
+                           .reduced( 1.0f, 2.0f );
+        g.setColour( now ? colour::Accent.withAlpha( 0.55f ) : colour::Ink.withAlpha( k % 2 ? 0.14f : 0.22f ) );
+        g.fillRoundedRectangle( b, 4.0f );
+        g.setColour( now ? colour::Ink : colour::Ink.withAlpha( 0.8f ) );
+        g.setFont( juce::FontOptions( 11.5f ) );
+        g.drawFittedText( juce::String( j.m_steps[k].m_preset ), b.reduced( 4.0f, 2.0f ).toNearestInt(),
+                          juce::Justification::centred, 2, 0.8f );
+        if ( now )
         {
-            const bool now = playing && static_cast<int>( k ) == p.step();
-            const auto b = juce::Rectangle<float>( bs[k].first, m_timeline.getY(), bs[k].second - bs[k].first,
-                                                   m_timeline.getHeight() )
-                               .reduced( 1.0f, 2.0f );
-            g.setColour( now ? colour::Accent.withAlpha( 0.55f ) : colour::Ink.withAlpha( k % 2 ? 0.16f : 0.24f ) );
-            g.fillRoundedRectangle( b, 3.0f );
-            if ( now )
-            {
-                const auto  &st = j.m_steps[k];
-                const double hold = std::max( 1.0, 0.5 * ( st.m_dwellLo + st.m_dwellHi ) );
-                const float  x = b.getX() + b.getWidth() *
-                                               static_cast<float>( juce::jlimit( 0.0, 1.0, 1.0 - p.remaining() / hold ) );
-                g.setColour( colour::Accent );
-                g.drawVerticalLine( static_cast<int>( x ), b.getY() - 2.0f, b.getBottom() + 2.0f );
-            }
+            const auto  &st = j.m_steps[k];
+            const double hold = std::max( 1.0, 0.5 * ( st.m_dwellLo + st.m_dwellHi ) );
+            const float  x = b.getX() + b.getWidth() *
+                                           static_cast<float>( juce::jlimit( 0.0, 1.0, 1.0 - p.remaining() / hold ) );
+            g.setColour( colour::Accent );
+            g.drawVerticalLine( static_cast<int>( x ), b.getY() - 2.0f, b.getBottom() + 2.0f );
         }
     }
-    g.setColour( colour::Dim );
-    g.drawText( "click a step in the timeline to go there", inner.removeFromTop( 16.0f ),
-                juce::Justification::centredLeft );
-    inner.removeFromTop( 4.0f );
+    inner.removeFromTop( 10.0f );
+    // The steps, with their holds and glides.
     const float rowH =
         std::min( 20.0f, inner.getHeight() / std::max<float>( 1.0f, static_cast<float>( j.m_steps.size() ) ) );
+    g.setFont( juce::FontOptions( 12.5f ) );
     for ( size_t k = 0; k < j.m_steps.size(); ++k )
     {
         auto       row = inner.removeFromTop( rowH );
         const bool now = playing && static_cast<int>( k ) == p.step();
         g.setColour( now ? colour::Accent : colour::Ink.withAlpha( 0.85f ) );
-        g.drawText( ( now ? "> " : "  " ) + juce::String( j.m_steps[k].m_preset ),
-                    row.removeFromLeft( row.getWidth() * 0.55f ), juce::Justification::centredLeft );
+        g.drawText( juce::String( static_cast<int>( k ) + 1 ) + "  " + juce::String( j.m_steps[k].m_preset ),
+                    row.removeFromLeft( row.getWidth() * 0.5f ), juce::Justification::centredLeft );
         g.setColour( colour::Dim );
         g.drawText( "hold " +
                         juce::String( granular::Journey::rangeText( j.m_steps[k].m_dwellLo, j.m_steps[k].m_dwellHi ) ) +

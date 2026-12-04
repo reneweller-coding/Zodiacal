@@ -106,6 +106,8 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
               F::SPACE,
               { P::ECHO2, P::ECHO2_TIME, P::ECHO2_TIME_R, P::ECHO2_FEEDBACK, P::ECHO2_DAMP, P::ECHO2_TO_FAR } },
             { "Loop", F::MOTION, { P::LOOP_MIX, P::LOOP_TIME, P::LOOP_FEEDBACK, P::LOOP_TONE, P::LOOP_TO_FAR } } } },
+        // Mix stays a page of its own (04.12.2026): on Effects it made four rows, and every page is as high as the
+        // highest -- the pictures above would have shrunk by half on all of them
         { "Mix",
           { { "Feedback", F::MOTION, { P::FB_BUS, P::FB_TONE, P::FB_DRIVE, P::FB_TAPE } },
             { "Patina", F::FILTER, { P::PATINA, P::PATINA_WOW, P::PATINA_HISS, P::PATINA_AGE } },

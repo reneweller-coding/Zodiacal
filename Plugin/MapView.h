@@ -125,58 +125,48 @@ private:
     juce::Slider       m_radius;                 ///< the blend's width
     juce::Slider       m_glide;                  ///< how fast the sound follows
     juce::ComboBox     m_routes;                 ///< the built-in routes
-    juce::TextButton   m_walk{ "Walk" };         ///< walks the route chosen
-    juce::TextButton   m_stop{ "Stop" };         ///< stops it
+    frame::IconButton  m_walk{ frame::IconButton::IconE::PLAY, "Walks the route chosen" };   ///< walks the route
+    frame::IconButton  m_stop{ frame::IconButton::IconE::STOP, "Stops the route; the sound stays" };   ///< stops it
     juce::ToggleButton m_loop{ "Loop" };         ///< over and over
     juce::Slider       m_speed;                  ///< its pace
     juce::Label        m_status;                 ///< where the cursor is, what the route does
+    // 04.12.2026 (Rene: the pages alike): the boxes as Empyrean's Map page has them -- the map in one, the map's knobs,
+    // the route's pace, and the route with its buttons
+    juce::Rectangle<int> m_mapBox;     ///< round the map
+    juce::Rectangle<int> m_knobBox;    ///< "Map": on, radius, glide
+    juce::Rectangle<int> m_paceBox;    ///< "Route": the pace
+    juce::Rectangle<int> m_routeBox;   ///< the route chosen, its buttons, what it does
 };
 
-/** @brief The Journeys page: the journeys that come with the instrument, and the one playing. */
-class JourneyPage final : public juce::Component, private juce::ListBoxModel, private juce::Timer
+/**
+ * @brief The Journeys page: the journeys that come with the instrument, and the one playing.
+ *
+ * 04.12.2026 (Rene: the three ambient synths' pages alike): as Empyrean's -- a box with the journey to choose, Play and
+ * Stop and what plays; under it the chosen journey's timeline (a block a step, named, as long as its mean hold; the
+ * playing one lit, its line where it stands; a click goes to that step) and its steps. Until then a list on the left.
+ */
+class JourneyPage final : public juce::Component, private juce::Timer
 {
 public:
     /**
-     * @brief The page for the processor.
-     * @param[in] proc  the processor
+     * @brief Reads the built-in journeys and fills the box.
+     * @param[in,out] proc  the processor
      */
     explicit JourneyPage( ZodiacalProcessor &proc );
-    /** @brief The list on the left, the journey's steps on the right. */
+    /** @brief The box's controls. */
     void resized() override;
     /**
-     * @brief The status and the steps.
-     * @param[in] g  the context
+     * @brief The two boxes, the timeline and the steps.
+     * @param[in,out] g  where
      */
     void paint( juce::Graphics &g ) override;
 
 private:
-    /** @return how many journeys */
-    int getNumRows() override;
-    /**
-     * @brief One journey in the list: its name and its length.
-     * @param[in] row       the journey
-     * @param[in] g         the context
-     * @param[in] width     the row's width
-     * @param[in] height    its height
-     * @param[in] selected  it is chosen
-     */
-    void paintListBoxItem( int row, juce::Graphics &g, int width, int height, bool selected ) override;
-    /**
-     * @brief A double click plays it.
-     * @param[in] row  the journey
-     * @param[in] e    the mouse
-     */
-    void listBoxItemDoubleClicked( int row, const juce::MouseEvent &e ) override;
-    /**
-     * @brief A click shows its steps.
-     * @param[in] row  the journey
-     */
-    void selectedRowsChanged( int row ) override;
-    /** @brief The status follows the player. */
+    /** @brief Repaints when the step or what is left of it changed. */
     void timerCallback() override;
     /**
-     * @brief A click in the timeline goes to the step under it (04.12.2026, Rene: "in die Zeitleiste klicken, um an
-     *        diese Stelle zu springen"), the journey shown started there -- as Noctuary's and Empyrean's timelines do.
+     * @brief A click in the timeline goes to the step under it, the journey shown started there (as Noctuary's and
+     *        Empyrean's timelines do).
      * @param[in] e  the click
      */
     void mouseDown( const juce::MouseEvent &e ) override;
@@ -187,14 +177,16 @@ private:
      * @return per step its left and right edge
      */
     static std::vector<std::pair<float, float>> blocks( const granular::Journey &j, juce::Rectangle<float> band );
+    /** @brief The journey the box shows, or -1. @return its index */
+    int shown() const;
 
-    ZodiacalProcessor             &m_proc;             ///< the processor
-    std::vector<granular::Journey> m_journeys;         ///< the built-in journeys, read
-    juce::ListBox                  m_list;             ///< their list
-    juce::TextButton               m_play{ "Play" };   ///< plays the one chosen
-    juce::TextButton               m_stop{ "Stop" };   ///< stops it
-    int                            m_shown = 0;        ///< the journey whose steps are shown
-    juce::Rectangle<int>           m_stepsArea;        ///< where the steps are drawn
-    juce::Rectangle<float>         m_timeline;         ///< the timeline band (paint): a block a step, clickable
-    juce::String                   m_stamp;            ///< what the last paint showed
+    ZodiacalProcessor             &m_proc;       ///< the processor
+    std::vector<granular::Journey> m_journeys;   ///< the built-in journeys, read
+    juce::ComboBox                 m_box;        ///< which journey (Empyrean's "Choose a journey")
+    frame::IconButton m_play{ frame::IconButton::IconE::PLAY, "Plays the journey chosen from its first step" };
+    frame::IconButton m_stop{ frame::IconButton::IconE::STOP, "Stops the journey; the preset playing stays" };
+    juce::Rectangle<int>   m_top;        ///< the box with the choice
+    juce::Rectangle<int>   m_bottom;     ///< the box with the timeline and the steps
+    juce::Rectangle<float> m_timeline;   ///< the timeline band (paint): a block a step, clickable
+    juce::String           m_stamp;      ///< what the last paint showed
 };
