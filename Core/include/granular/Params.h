@@ -365,6 +365,15 @@ enum class ParamIdE : int
     ENV6_SYNC,    ///< its cycle from the clock (SyncDivNames; Free: its Speed)
     CLOCK_SOURCE,   ///< the clock the synced LFOs and envelopes follow: Internal (Tempo) or the Host's
     TEMPO,          ///< bpm: the internal clock
+    // Phase 4: the tuning as Noctuary's
+    REF_PITCH,      ///< Hz: A4
+    KEY_MAP,        ///< the twelve keys snap to the scale's degrees, or consecutive keys take consecutive degrees
+    PURITY,         ///< 0 .. 1: 0 twelve equal steps .. 1 the scale's own ratios (as before)
+    TIDE,           ///< cents: the whole tuning wandering slowly, up and down
+    TIDE_PERIOD,    ///< min: how slowly
+    TRANSPOSE,      ///< a pure fourth, fifth or octave up or down (TransposeNames), glided
+    PORTAMENTO,     ///< s: a new note glides from the last one's pitch (the played keys' from the last key, the
+                    ///< conductors' from their own last note)
 
     COUNT   ///< the number of parameters
 };
@@ -463,6 +472,10 @@ extern const char *const HallModeNames[NumHallModes];   ///< "Classic", "Scatter
 constexpr int            NumRooms = 14;                 ///< entries of RoomNames and RoomFiles
 extern const char *const RoomNames[NumRooms];           ///< "Chamber", "Chamber 2", "Hall", ... for the menu
 extern const char *const RoomFiles[NumRooms];           ///< their impulses in Noctuary's Impulses folder
+constexpr int            NumKeyMaps = 2;                ///< entries of KeyMapNames
+extern const char *const KeyMapNames[NumKeyMaps];       ///< "Snap to 12 keys", "Consecutive degrees" (Noctuary's)
+constexpr int            NumTransposes = 7;             ///< entries of TransposeNames
+extern const char *const TransposeNames[NumTransposes]; ///< "None", "Fourth up", ... "Octave down" (Noctuary's)
 constexpr int            NumNearKinds = 3;              ///< entries of NearKindNames
 extern const char *const NearKindNames[NumNearKinds];   ///< "Off", "Phrase", "Sequence"
 constexpr int            NumNearColours = 10;           ///< entries of NearColourNames

@@ -2402,6 +2402,43 @@ void testLfoClock()
     check( std::fabs( eng->clockBeats() - 4.0 ) < 0.1, "the internal clock runs at Tempo" );
 }
 
+/** @brief Plan I, phase 4 (04.12.2026): A4, Purity, Transpose and Portamento move the pitches, the defaults do not. */
+void testTuning()
+{
+    auto         e = std::make_unique<Engine>();
+    EngineConfig cfg;
+    cfg.m_realtimeGpuClass = false;
+    cfg.m_maxGrains = 65536;
+    cfg.m_corpusBytes = 16u << 20;
+    e->setParam( ParamIdE::AUTO, 0.0f );
+    e->setParam( ParamIdE::SCALE, 1.0f );   // JI Major
+    e->setParam( ParamIdE::ROOT, 0.0f );
+    if ( !e->prepare( cfg, nullptr ) )
+    {
+        check( false, "an engine for the tuning" );
+        return;
+    }
+    e->setRealtime( false );
+    e->useCorpus( testCorpus() );
+    std::vector<float> L, R;
+    run( *e, 0.1, L, R );
+    const double third = e->frequencyOf( 64 ), c4 = e->frequencyOf( 60 );
+    check( std::fabs( third / c4 - 1.25 ) < 1e-6, "the default tuning plays the scale's ratios" );
+    e->setParam( ParamIdE::REF_PITCH, 432.0f );
+    run( *e, 0.1, L, R );
+    check( std::fabs( e->frequencyOf( 60 ) / c4 - 432.0 / 440.0 ) < 1e-6, "A4 432 moves every pitch" );
+    e->setParam( ParamIdE::REF_PITCH, 440.0f );
+    e->setParam( ParamIdE::PURITY, 0.0f );
+    run( *e, 0.1, L, R );
+    check( std::fabs( e->frequencyOf( 64 ) / e->frequencyOf( 60 ) - std::exp2( 4.0 / 12.0 ) ) < 1e-6,
+           "Purity 0 plays twelve equal steps" );
+    e->setParam( ParamIdE::PURITY, 1.0f );
+    e->setParam( ParamIdE::TRANSPOSE, 2.0f );   // a fifth up
+    run( *e, 4.0, L, R );
+    std::printf( "  [probe] transposed: %.4f\n", e->frequencyOf( 60 ) / c4 );
+    check( std::fabs( e->frequencyOf( 60 ) / c4 - 1.5 ) < 1e-3, "Transpose a fifth up glides to 3/2" );
+}
+
 /**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
@@ -2425,7 +2462,7 @@ int main( int argc, char **argv )
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
         { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam },
         { "HeardBeforeMaster", testHeardBeforeMaster }, { "Cast", testCast }, { "Envelope", testEnvelope },
-        { "Filter", testFilter }, { "LfoClock", testLfoClock }
+        { "Filter", testFilter }, { "LfoClock", testLfoClock }, { "Tuning", testTuning }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

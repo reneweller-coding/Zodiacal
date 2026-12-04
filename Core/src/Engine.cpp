@@ -374,6 +374,11 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         m_vfDrift = 0.0f;
         m_clockBeats = 0.0;
         m_noteStarted = false;
+        m_tideRng.seed( config.m_seed ^ 0x71DEull );   // the tide (plan I phase 4)
+        m_tideWalk = 0.0f;
+        m_transposeCur = 0.0;
+        m_pitchMul = 1.0;
+        for ( int &n : m_lastNote ) n = -1;
         m_sky.prepare( sr, config.m_seed );   // four sounds of space (02.12.2026)
         m_rotDrift.init( m_auxRng );
         m_comodDrift.init( m_auxRng );
@@ -728,11 +733,20 @@ void Engine::startVoice( int note, float vel, int source )
     m_phraseStart = m_phraseStart || silent;
     m_noteStarted = true;   // the Retrigger LFOs start over (plan I)
     m_lastVelocity = vel;
+    // Portamento (plan I phase 4): from the pitch of its source's last note to its own, linearly in cents
+    const int   last = m_lastNote[source & 7];
+    const float porta = m_cur[ParamIdE::PORTAMENTO];
+    m_lastNote[source & 7] = note;
     m_randomNote = m_auxRng.bipolar();   // Random per Note: one draw a note (the drifts' dice, not the grains')
     Voice &v = m_voices[best];
     v = Voice{};
     v.m_note = note;
     v.m_source = source;
+    if ( porta > 0.0f && last >= 0 && last != note )
+    {
+        v.m_porta = 100.0f * static_cast<float>( last - note ) + centsOf( last ) - centsOf( note );
+        v.m_portaRate = std::fabs( v.m_porta ) / porta;
+    }
     v.m_vel = vel;
     v.m_age = ++m_voiceClock;
     // low notes near the middle, high ones wider
@@ -1017,7 +1031,7 @@ void Engine::readBrainParams()
     m_bp.m_thirds = m_cur[ParamIdE::BRAIN_THIRDS];
     m_bp.m_seventh = m_cur[ParamIdE::BRAIN_SEVENTH];
     m_bp.m_scale = &m_scale;
-    m_bp.m_scaleRootHz = scaleFrequency( m_scale, 60 + m_rootPc, 60 + m_rootPc, 440.0 );
+    m_bp.m_scaleRootHz = frequencyOf( 60 + m_rootPc );
     // How long a voice takes to arrive, for the arrival repairs (plan F1b, 20.11.2026): a conductor's voice rises
     // linearly over Attack as modulated (scheduleVoice), its velocity scaling that by Vel to Attack (plan I).
     // Both conductors' voices share it (the second's copy below). Nothing reads them while the mask is 0.
@@ -1055,7 +1069,16 @@ void Engine::readBrainParams()
 
 double Engine::frequencyOf( int note ) const
 {
-    return scaleFrequency( m_scale, note, 60 + m_rootPc, 440.0 );
+    // plan I phase 4: A4, the keys' map, the purity (a share of the scale's cents off twelve equal steps), the
+    // transposition and the tide; at their defaults exactly the scale at 440 Hz as before
+    double f = scaleFrequency( m_scale, note, 60 + m_rootPc, m_refA4, m_snapKeys );
+    if ( m_purity < 1.0f )
+    {
+        const double et = m_refA4 * std::exp2( ( note - 69 ) / 12.0 );
+        if ( f > 0.0 ) f = et * std::pow( f / et, static_cast<double>( std::max( m_purity, 0.0f ) ) );
+    }
+    if ( m_pitchMul != 1.0 ) f *= m_pitchMul;
+    return f;
 }
 
 void Engine::seedConductors( std::uint64_t seed )
@@ -1832,8 +1855,35 @@ int Engine::guestSlotIn( int gen, std::uint32_t guest ) const
 }
 
 /** @brief Remakes the scale when Scale or Root changed. */
+/**
+ * @brief The tuning's slow parts by a block (plan I phase 4): Transpose glides over a second or so in octaves, the
+ *        tide walks; their product is the factor every pitch takes (frequencyOf). Nothing moves at their defaults.
+ * @param[in] dt  seconds in the block
+ */
+void Engine::stepTuning( double dt )
+{
+    static const double Transpose[NumTransposes] = { 0.0, 0.41503749927884381, 0.58496250072115619, 1.0,
+                                                     -0.41503749927884381, -0.58496250072115619, -1.0 };
+    const double want =
+        Transpose[std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::TRANSPOSE] ) ), 0, NumTransposes - 1 )];
+    if ( m_transposeCur != want )
+    {
+        m_transposeCur += ( want - m_transposeCur ) * ( 1.0 - std::exp( -dt / 0.4 ) );
+        if ( std::fabs( want - m_transposeCur ) < 1e-5 ) m_transposeCur = want;
+    }
+    const float tide = m_cur[ParamIdE::TIDE];
+    if ( tide > 0.0f )
+        walk( m_tideWalk, 1.0f / ( 60.0f * std::max( m_cur[ParamIdE::TIDE_PERIOD], 0.5f ) ), static_cast<float>( dt ),
+              m_tideRng );
+    const double cents = 1200.0 * m_transposeCur + ( tide > 0.0f ? tide * std::clamp( m_tideWalk, -1.5f, 1.5f ) : 0.0f );
+    m_pitchMul = cents != 0.0 ? std::exp2( cents / 1200.0 ) : 1.0;
+}
+
 void Engine::refreshTuning()
 {
+    m_refA4 = m_cur[ParamIdE::REF_PITCH];   // plan I phase 4: the rest of the tuning, read every block
+    m_snapKeys = m_cur[ParamIdE::KEY_MAP] < 0.5f;
+    m_purity = m_cur[ParamIdE::PURITY];
     const int scale = static_cast<int>( m_cur[ParamIdE::SCALE] );
     const int root = static_cast<int>( m_cur[ParamIdE::ROOT] );
     if ( scale == m_scaleIndex && root == m_rootPc ) return;
@@ -1844,7 +1894,7 @@ void Engine::refreshTuning()
 
 float Engine::centsOf( int note ) const
 {
-    const double f = scaleFrequency( m_scale, note, 60 + m_rootPc, 440.0 );
+    const double f = frequencyOf( note );   // the tuning in force (plan I phase 4)
     const double et = 440.0 * std::pow( 2.0, ( note - 69 ) / 12.0 );
     return f > 0.0 ? static_cast<float>( 1200.0 * std::log2( f / et ) ) : 0.0f;
 }
@@ -2669,7 +2719,12 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     const float branch = bed || figure ? 0.0f : 0.9f * p[ParamIdE::BURST];
     const float base = density * ( 1.0f - branch );
     const float fs = static_cast<float>( m_cfg.m_sampleRate );
-    const float tune = centsOf( v.m_note );
+    if ( v.m_porta != 0.0f )
+    {   // Portamento (plan I phase 4): the voice's pitch glides from where the last note stood
+        const float step = v.m_portaRate * fdt;
+        v.m_porta = std::fabs( v.m_porta ) <= step ? 0.0f : v.m_porta - std::copysign( step, v.m_porta );
+    }
+    const float tune = centsOf( v.m_note ) + ( ground || bed || figure ? 0.0f : v.m_porta );
     const std::int64_t blockStart = m_renderPos.load( std::memory_order_relaxed );
     double             t = v.m_untilNext;
     int                births = 0;
@@ -3241,7 +3296,7 @@ void Engine::modulate( float dt )
         for ( const auto &v : m_voices )
             if ( v.m_note >= 0 && v.m_env > 0.0f && m_scaleIndex >= 0 )
             {
-                hz[count] = scaleFrequency( m_scale, v.m_note, 60 + m_rootPc, 440.0 );
+                hz[count] = frequencyOf( v.m_note );
                 gain[count++] = v.m_env;
             }
         double f1 = 0.0, f2 = 0.0;
@@ -3526,7 +3581,7 @@ void Engine::renderSub( int n )
         // an octave under the ground (32.7-61.7 Hz). Until Phase 7.1 two octaves where that stood over 50 Hz: 26-31
         // Hz, power no ear counts as bass. Not the ground's own pitch either: the units are not tuned yet (Phase
         // 7.2), and a sine in unison with a grain some cents off beats.
-        const double want = 0.5 * scaleFrequency( m_scale, m_groundNote, 60 + m_rootPc, 440.0 );
+        const double want = 0.5 * frequencyOf( m_groundNote );
         if ( m_subHz <= 0.0 ) m_subHz = want;
         m_subHz *= std::pow( want / m_subHz, 1.0 - std::exp( -static_cast<double>( n ) / fs ) );
     }
@@ -4231,7 +4286,7 @@ void Engine::mixDown( int n )
             // FloorMatch writes only afterwards.
             if ( m_groundNote >= 0 )
             {
-                const float f0 = static_cast<float>( scaleFrequency( m_scale, m_groundNote, 60 + m_rootPc, 440.0 ) );
+                const float f0 = static_cast<float>( frequencyOf( m_groundNote ) );
                 const float want = GroundCorner * f0;
                 m_groundLpHz = m_groundLpHz <= 0.0f ? want : m_groundLpHz + 0.05f * ( want - m_groundLpHz );
                 m_groundLp[0].setQ( m_groundLpHz, 0.5412f, fs );
@@ -4475,7 +4530,7 @@ void Engine::resonate( float *const *bus, int n )
                 {   // a new voice in this slot: tuned afresh, its memory emptied
                     r = Resonator{};
                     r.m_note = v.m_note;
-                    r.m_hz = static_cast<float>( scaleFrequency( m_scale, v.m_note, 60 + m_rootPc, 440.0 ) ) * ( h + 1 );
+                    r.m_hz = static_cast<float>( frequencyOf( v.m_note ) ) * ( h + 1 );
                 }
                 // (a resonance still ringing for the slot's note before is faded out over this block first, 27.11.2026:
                 // emptied at once, it stopped between two samples)
@@ -4790,6 +4845,7 @@ void Engine::renderBlock()
     // 2. Notes, tuning, the conductor.
     applyEvents( now + n );
     refreshTuning();
+    stepTuning( dt );
     readBrainParams();
     if ( m_fillAsked.exchange( false ) )
     {

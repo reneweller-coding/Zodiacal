@@ -25,6 +25,9 @@ const char *const ScaleNames[NumScaleChoices] = {
 
 const char *const RootNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 const char *const HallModeNames[NumHallModes] = { "Classic", "Scattering", "Colourless", "Rotating" };
+const char *const KeyMapNames[NumKeyMaps] = { "Snap to 12 keys", "Consecutive degrees" };
+const char *const TransposeNames[NumTransposes] = { "None",        "Fourth up",  "Fifth up",   "Octave up",
+                                                    "Fourth down", "Fifth down", "Octave down" };
 const char *const NearKindNames[NumNearKinds] = { "Off", "Phrase", "Sequence" };
 const char *const NearColourNames[NumNearColours] = { "Palette", "Flute",  "Voice", "Bowed",  "Bowl",
                                                       "Bell",    "Mallet", "Piano", "Guitar", "Radio" };
@@ -443,6 +446,13 @@ constexpr ParamDesc Table[NumParams] = {
     C( P::ENV6_SYNC, "env6_sync", "Sync 6", "Envelopes", SyncDivNames, NumSyncDivs, 0 ),
     C( P::CLOCK_SOURCE, "clock_source", "Source", "Clock", ClockSourceNames, NumClockSources, 0 ),
     F( P::TEMPO, "tempo", "Tempo", "Clock", 20.f, 300.f, 90.f, 0.6f, "bpm" ),
+    F( P::REF_PITCH, "ref_pitch", "A4", "Tuning", 415.f, 466.f, 440.f, 1.f, "Hz" ),
+    C( P::KEY_MAP, "keymap", "Keys", "Tuning", KeyMapNames, NumKeyMaps, 0 ),
+    F( P::PURITY, "purity", "Purity", "Tuning", 0.f, 1.f, 1.f, 1.f, "" ),
+    F( P::TIDE, "tide", "Tide", "Pitch", 0.f, 30.f, 0.f, 0.6f, "ct" ),
+    F( P::TIDE_PERIOD, "tide_period", "Tide Period", "Pitch", 1.f, 60.f, 12.f, 0.5f, "min" ),
+    C( P::TRANSPOSE, "transpose", "Transpose", "Pitch", TransposeNames, NumTransposes, 0 ),
+    F( P::PORTAMENTO, "portamento", "Portamento", "Pitch", 0.f, 20.f, 0.f, 0.4f, "s" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

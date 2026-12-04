@@ -567,6 +567,8 @@ private:
         float  m_vel = 1.0f;         ///< its velocity
         float         m_aim = 0.0f;         ///< a bed voice: the level its envelope moves to
         bool          m_peaked = false;     ///< a figure's note: its attack is over (Phase 7.5)
+        float         m_porta = 0.0f;       ///< a chord voice's portamento (plan I): cents off its note now ...
+        float         m_portaRate = 0.0f;   ///< ... and how fast that goes to 0, cents a second
         float         m_bend = 0.0f;        ///< a near event's note (26.11.2026): cents off its note now ...
         float         m_bendTo = 0.0f;      ///< ... where its slide goes ...
         float         m_bendRate = 0.0f;    ///< ... and how fast, cents a second
@@ -620,6 +622,7 @@ private:
     void startVoice( int note, float vel, int source );
     void stopVoice( int note, int source );
     void refreshTuning();
+    void stepTuning( double dt );
     void readBrainParams();
     void requestCorpus();
     void requestRoom( float level );
@@ -874,6 +877,15 @@ private:
     double                    m_clockBeats = 0.0;     ///< the clock: beats since prepare (or the host's position)
     float                     m_clockBpm = 90.0f;     ///< its tempo this block
     bool                      m_noteStarted = false;  ///< a voice began since the last modulate (Retrigger)
+    // the tuning (plan I phase 4)
+    double m_refA4 = 440.0;           ///< A4
+    bool   m_snapKeys = true;         ///< the keys snap to the scale's degrees
+    float  m_purity = 1.0f;           ///< 0 twelve equal steps .. 1 the scale's ratios
+    double m_pitchMul = 1.0;          ///< the transposition and the tide, a factor on every pitch
+    double m_transposeCur = 0.0;      ///< the transposition, octaves, glided toward Transpose's
+    float  m_tideWalk = 0.0f;         ///< the tide's slow walk
+    Rng    m_tideRng;                 ///< its dice (nobody else's)
+    int    m_lastNote[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };   ///< per source, its last note (Portamento)
     bool                             m_vfWas = false;   ///< it was in during the last block
     float                            m_vfDrift = 0.0f;  ///< its cutoff's slow walk
     Rng                              m_vfRng;           ///< that walk's dice (nobody else's)

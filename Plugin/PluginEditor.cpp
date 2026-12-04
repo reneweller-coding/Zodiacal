@@ -52,7 +52,9 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
               F::MOTION,
               { P::AUTO, P::AUTO_MODE, P::AUTO_NOTES, P::AUTO_RATE, P::AUTO_LOW, P::AUTO_HIGH, P::CONSONANCE,
                 P::WANDER } },
-            { "Tuning", F::FILTER, { P::SCALE, P::ROOT, P::CHORD_MASK } },
+            { "Tuning", F::FILTER, { P::SCALE, P::ROOT, P::KEY_MAP, P::REF_PITCH, P::PURITY, P::CHORD_MASK } },
+            // plan I phase 4 (04.12.2026): Noctuary's tuning, the rest of it
+            { "Pitch", F::FILTER, { P::TRANSPOSE, P::TIDE, P::TIDE_PERIOD, P::PORTAMENTO } },
             { "Floor", F::ENVELOPE,
               { P::FLOOR, P::GROUND, P::GROUND_LENGTH, P::SUB, P::SUB_TONE, P::SUB_CEILING, P::FLOOR_SPREAD } },
             { "Bed", F::ENVELOPE, { P::BED, P::BED_LENGTH } } } },
