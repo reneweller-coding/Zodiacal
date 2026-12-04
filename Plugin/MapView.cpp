@@ -487,6 +487,36 @@ void JourneyPage::selectedRowsChanged( int row )
     repaint();
 }
 
+std::vector<std::pair<float, float>> JourneyPage::blocks( const granular::Journey &j, juce::Rectangle<float> band )
+{
+    std::vector<std::pair<float, float>> out;
+    double                               total = 0.0;
+    for ( const auto &s : j.m_steps ) total += std::max( 1.0, 0.5 * ( s.m_dwellLo + s.m_dwellHi ) );
+    double at = 0.0;
+    for ( const auto &s : j.m_steps )
+    {
+        const double w = std::max( 1.0, 0.5 * ( s.m_dwellLo + s.m_dwellHi ) );
+        out.push_back( { band.getX() + band.getWidth() * static_cast<float>( at / total ),
+                         band.getX() + band.getWidth() * static_cast<float>( ( at + w ) / total ) } );
+        at += w;
+    }
+    return out;
+}
+
+void JourneyPage::mouseDown( const juce::MouseEvent &e )
+{
+    if ( !m_timeline.contains( e.position ) || m_shown < 0 || m_shown >= getNumRows() ) return;
+    const auto bs = blocks( m_journeys[static_cast<size_t>( m_shown )], m_timeline );
+    for ( size_t k = 0; k < bs.size(); ++k )
+        if ( e.position.x >= bs[k].first && e.position.x < bs[k].second )
+        {
+            m_proc.startJourney( m_shown, static_cast<int>( k ) );
+            m_list.repaint();
+            repaint();
+            return;
+        }
+}
+
 void JourneyPage::timerCallback()
 {
     const auto  &p = m_proc.journey();
@@ -525,6 +555,33 @@ void JourneyPage::paint( juce::Graphics &g )
              << ", step " << ( p.step() + 1 ) << ", " << clock( p.remaining() ) << " left";
     g.drawText( line, inner.removeFromTop( 18.0f ), juce::Justification::centredLeft );
     inner.removeFromTop( 6.0f );
+    // The timeline (04.12.2026): a block a step, as long as its mean hold; where it plays, a line; a click goes there.
+    m_timeline = inner.removeFromTop( 26.0f );
+    {
+        const auto bs = blocks( j, m_timeline );
+        for ( size_t k = 0; k < bs.size(); ++k )
+        {
+            const bool now = playing && static_cast<int>( k ) == p.step();
+            const auto b = juce::Rectangle<float>( bs[k].first, m_timeline.getY(), bs[k].second - bs[k].first,
+                                                   m_timeline.getHeight() )
+                               .reduced( 1.0f, 2.0f );
+            g.setColour( now ? colour::Accent.withAlpha( 0.55f ) : colour::Ink.withAlpha( k % 2 ? 0.16f : 0.24f ) );
+            g.fillRoundedRectangle( b, 3.0f );
+            if ( now )
+            {
+                const auto  &st = j.m_steps[k];
+                const double hold = std::max( 1.0, 0.5 * ( st.m_dwellLo + st.m_dwellHi ) );
+                const float  x = b.getX() + b.getWidth() *
+                                               static_cast<float>( juce::jlimit( 0.0, 1.0, 1.0 - p.remaining() / hold ) );
+                g.setColour( colour::Accent );
+                g.drawVerticalLine( static_cast<int>( x ), b.getY() - 2.0f, b.getBottom() + 2.0f );
+            }
+        }
+    }
+    g.setColour( colour::Dim );
+    g.drawText( "click a step in the timeline to go there", inner.removeFromTop( 16.0f ),
+                juce::Justification::centredLeft );
+    inner.removeFromTop( 4.0f );
     const float rowH =
         std::min( 20.0f, inner.getHeight() / std::max<float>( 1.0f, static_cast<float>( j.m_steps.size() ) ) );
     for ( size_t k = 0; k < j.m_steps.size(); ++k )

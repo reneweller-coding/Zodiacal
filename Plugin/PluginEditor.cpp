@@ -41,7 +41,7 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
           { { "Swarm", F::MOTION, { P::SWARM, P::SWARM_RATE, P::WIDTH, P::SOURCE_WIDTH } },
             { "Rhythm", F::MOTION, { P::BURST, P::PULSE } },
             { "Drops", F::ENVELOPE, { P::DROPS, P::DROP_LENGTH, P::DROP_LEVEL, P::DROP_HEIGHT } } } },
-        { "Harmony",
+        { "Conductor",   // 04.12.2026: "Harmony" until then (the family's names: the headings over the tabs)
           { { "Conductor",
               F::MOTION,
               { P::AUTO, P::AUTO_MODE, P::AUTO_NOTES, P::AUTO_RATE, P::AUTO_LOW, P::AUTO_HIGH, P::CONSONANCE,
@@ -50,7 +50,7 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
             { "Floor", F::ENVELOPE,
               { P::FLOOR, P::GROUND, P::GROUND_LENGTH, P::SUB, P::SUB_TONE, P::SUB_CEILING, P::FLOOR_SPREAD } },
             { "Bed", F::ENVELOPE, { P::BED, P::BED_LENGTH } } } },
-        { "Conductor",
+        { "Chords",   // 04.12.2026: "Conductor" until then (its holds, chords, voicing)
           { { "Holds", F::MOTION, { P::BRAIN_HOLD_MIN, P::BRAIN_HOLD_MAX, P::BRAIN_BASS_HOLD } },
             { "Chords",
               F::MOTION,
@@ -65,7 +65,7 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
               { P::BRAIN_SMOOTH, P::BRAIN_HARMONIC, P::BRAIN_KEY, P::BRAIN_EVEN, P::BRAIN_SPACING, P::BRAIN_CASCADE,
                 P::BRAIN_SURPRISE, P::BRAIN_HOMEOSTAT, P::BRAIN_DEJAVU, P::BRAIN_LOOP, P::BRAIN_SPREAD,
                 P::BRAIN_BIAS } } } },
-        { "Figures",
+        { "Near",   // 04.12.2026: "Figures" until then (its near events and figures play on the near voices)
           { { "Figures",
               F::MOTION,
               { P::FIGURES, P::FIGURE_EVERY, P::FIGURE_NOTES, P::FIGURE_PACE, P::FIGURE_CHANGE, P::FIGURE_REGISTER } },
@@ -95,7 +95,7 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
             { "Perseus", F::SOURCE, { P::PERSEUS, P::PERSEUS_SWELL, P::PERSEUS_BEND } },
             { "Starlight", F::FILTER, { P::KEPLER, P::KEPLER_TRANSIT, P::KEPLER_DEPTH, P::KEPLER_FLARES } },
             { "Plasma", F::SPACE, { P::PLASMA, P::PLASMA_WIDTH, P::PLASMA_EVENTS } } } },
-        { "Echoes",
+        { "Effects",   // 04.12.2026: "Echoes" until then
           { { "Blur", F::FILTER, { P::BLUR, P::BLUR_SMEAR } },
             { "Ensemble", F::MOTION, { P::ENS_MIX, P::ENS_DEPTH, P::ENS_RATE } },
             { "Delay",
@@ -333,7 +333,7 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         ++index;
     }
     {   // the matrix, the last page
-        auto *tab = m_tabs.add( new frame::FlatTab( "Matrix" ) );
+        auto *tab = m_tabs.add( new frame::FlatTab( "Modulation" ) );   // "Matrix" until 04.12.2026
         tab->onClick = [this, index] { showPage( index ); };
         addAndMakeVisible( tab );
         m_pages.push_back( std::make_unique<MatrixView>( proc ) );
@@ -350,6 +350,37 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         else
             m_pages.push_back( std::make_unique<JourneyPage>( proc ) );
         addChildComponent( *m_pages.back() );
+    }
+    {   // the family's headings over the tabs (04.12.2026; Noctuary's Pages, Empyrean's strip): the same names for the
+        // same tasks, Journeys and Map last. Every tab stays; one no heading names would go under the last.
+        auto at = [this]( const char *n )
+        {
+            for ( int i = 0; i < m_tabs.size(); ++i )
+                if ( m_tabs[i]->getButtonText() == n ) return i;
+            return -1;
+        };
+        const std::vector<std::pair<const char *, std::vector<const char *>>> order = {
+            { "Sound", { "Grains", "Selection", "Motion" } },
+            { "Worlds", { "Sky", "Near" } },
+            { "Harmony", { "Conductor", "Chords", "Cast" } },
+            { "Space", { "Space", "Effects", "Mix" } },
+            { "Modulation", { "Modulation", "LFOs", "Sources" } },
+            { "Journeys", { "Journeys", "Map" } } };
+        std::vector<bool> placed( static_cast<size_t>( m_tabs.size() ), false );
+        for ( const auto &o : order )
+        {
+            TabSection s;
+            s.m_name = o.first;
+            for ( const char *n : o.second )
+                if ( const int i = at( n ); i >= 0 && !placed[static_cast<size_t>( i )] )
+                {
+                    s.m_tabs.push_back( i );
+                    placed[static_cast<size_t>( i )] = true;
+                }
+            if ( !s.m_tabs.empty() ) m_sections.push_back( s );
+        }
+        for ( int i = 0; i < m_tabs.size(); ++i )
+            if ( !placed[static_cast<size_t>( i )] && !m_sections.empty() ) m_sections.back().m_tabs.push_back( i );
     }
     m_keyboard.setAvailableRange( 24, 108 );
     m_keyboard.setOctaveForMiddleC( 4 );   // C4 = MIDI 60, as the panel's other names count
@@ -505,6 +536,35 @@ void ZodiacalEditor::paint( juce::Graphics &g )
 {
     m_backdrop.paint( g, getLocalBounds(), HeaderHeight + 8, zodiacalui::skin(), true );
     zodiacalui::drawLogo( g, m_logoArea );
+    // the headings over the tabs (04.12.2026), as Empyrean's strip writes them
+    g.setFont( juce::FontOptions( 10.5f, juce::Font::bold ) );
+    for ( const auto &s : m_sections )
+    {
+        g.setColour( zodiacalui::colour::Dim );
+        g.drawText( s.m_name.toUpperCase(), s.m_head.withTrimmedLeft( 4 ), juce::Justification::centredLeft );
+        g.setColour( zodiacalui::colour::Dim.withAlpha( 0.35f ) );
+        g.drawHorizontalLine( s.m_head.getBottom() - 1, static_cast<float>( s.m_head.getX() + 2 ),
+                              static_cast<float>( s.m_head.getRight() - 2 ) );
+    }
+}
+
+void ZodiacalEditor::layoutTabs( juce::Rectangle<int> area )
+{
+    constexpr int Gap = 10, HeadH = 14;
+    const int     gaps = std::max( 0, static_cast<int>( m_sections.size() ) - 1 ) * Gap;
+    const int     tabW = std::min( 110, ( area.getWidth() - gaps ) / std::max( 1, m_tabs.size() ) );
+    const auto    heads = area.removeFromTop( HeadH );
+    int           x = area.getX();
+    for ( auto &s : m_sections )
+    {
+        const int w = tabW * static_cast<int>( s.m_tabs.size() );
+        s.m_head = { x, heads.getY(), w, HeadH };
+        for ( size_t k = 0; k < s.m_tabs.size(); ++k )
+            m_tabs[s.m_tabs[k]]->setBounds(
+                juce::Rectangle<int>( x + static_cast<int>( k ) * tabW, area.getY(), tabW, area.getHeight() ).reduced( 2, 2 ) );
+        x += w + Gap;
+    }
+    repaint();
 }
 
 void ZodiacalEditor::resized()
@@ -537,9 +597,8 @@ void ZodiacalEditor::resized()
     const bool big = isBigPage( m_page );
     auto       whole = r;
     auto       page = r.removeFromBottom( pageHeight );
-    auto       tabs = big ? whole.removeFromTop( 30 ) : r.removeFromBottom( 30 );
-    const int  tabW = std::min( 110, tabs.getWidth() / std::max( 1, m_tabs.size() ) );
-    for ( auto *t : m_tabs ) t->setBounds( tabs.removeFromLeft( tabW ).reduced( 2, 2 ) );
+    auto       tabs = big ? whole.removeFromTop( TabRowH ) : r.removeFromBottom( TabRowH );
+    layoutTabs( tabs );
     for ( auto &p : m_pages ) p->setBounds( page );
     r.removeFromBottom( 6 );
     m_view.setBounds( r );

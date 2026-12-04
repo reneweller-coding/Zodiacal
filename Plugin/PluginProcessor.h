@@ -183,10 +183,11 @@ public:
     /** @return the built-in route walked, -1 none */
     int routeIndex() const { return m_routeIndex; }
     /**
-     * @brief Plays a built-in journey from its first step; the map switches off.
+     * @brief Plays a built-in journey from its first step (or @p step); the map switches off.
      * @param[in] index  0 .. numBuiltinJourneys() - 1
+     * @param[in] step   the step to begin with (04.12.2026: a click in the journey's timeline goes there)
      */
-    void startJourney( int index );
+    void startJourney( int index, int step = 0 );
     /** @brief Stops the journey; the sound stays where it is. */
     void stopJourney();
     /** @return the journey's player (its step, what is left of it) */

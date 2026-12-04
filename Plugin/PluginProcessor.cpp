@@ -423,7 +423,7 @@ void ZodiacalProcessor::stopRoute()
     m_route.stop();
 }
 
-void ZodiacalProcessor::startJourney( int index )
+void ZodiacalProcessor::startJourney( int index, int step )
 {
     if ( index < 0 || index >= granular::numBuiltinJourneys() ) return;
     granular::Journey j;
@@ -433,7 +433,7 @@ void ZodiacalProcessor::startJourney( int index )
     m_journeySteps.clear();
     m_journeyHops = 0;
     for ( const auto &st : j.m_steps ) m_journeySteps.push_back( st.m_preset );
-    m_journey.start( j, static_cast<std::uint64_t>( juce::Time::currentTimeMillis() ) | 1ull );
+    m_journey.start( j, static_cast<std::uint64_t>( juce::Time::currentTimeMillis() ) | 1ull, step );
 }
 
 void ZodiacalProcessor::stopJourney()

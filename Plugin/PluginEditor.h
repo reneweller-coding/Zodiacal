@@ -148,6 +148,13 @@ private:
      * @return whether it takes the picture's place too (the map, the journeys)
      */
     bool isBigPage( int index ) const;
+    /**
+     * @brief Lays the tabs out under their headings, in the family's order (m_sections), and notes where each heading
+     *        goes for paint().
+     * @param[in] area  the tab row with the headings above it (TabRowH high)
+     * @author Rene Weller
+     */
+    void layoutTabs( juce::Rectangle<int> area );
 
     ZodiacalProcessor                       &m_proc;          ///< the processor
     frame::LookAndFeel                       m_look;          ///< the family's look in Zodiacal's colours
@@ -167,6 +174,17 @@ private:
     GrainView                                m_view;          ///< the picture of what plays
     frame::LiveRings                         m_live;          ///< where the knobs play after the matrix
     juce::OwnedArray<frame::FlatTab>         m_tabs;          ///< the pages' tabs
+    /** @brief A heading over tabs: its name, the tabs under it (indices into m_tabs) and where it is drawn. */
+    struct TabSection
+    {
+        juce::String          m_name;   ///< the heading
+        std::vector<int>      m_tabs;   ///< the tabs under it, in the order shown
+        juce::Rectangle<int>  m_head;   ///< where the heading is drawn (layoutTabs)
+    };
+    /** The family's headings over the tabs (04.12.2026, Rene: the three ambient synths' panels alike): Sound, Worlds,
+     *  Harmony, Space, Modulation, Journeys, as in Noctuary's Pages and Empyrean's strip. */
+    std::vector<TabSection>                  m_sections;
+    static constexpr int                     TabRowH = 46;    ///< the tab row with its headings, px
     std::unique_ptr<MatrixView>              m_matrix;        ///< the matrix page
     std::vector<std::unique_ptr<juce::Component>> m_pages;    ///< the pages (parameter pages and the matrix)
     int                                      m_page = 0;      ///< the page shown

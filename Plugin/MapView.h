@@ -174,6 +174,19 @@ private:
     void selectedRowsChanged( int row ) override;
     /** @brief The status follows the player. */
     void timerCallback() override;
+    /**
+     * @brief A click in the timeline goes to the step under it (04.12.2026, Rene: "in die Zeitleiste klicken, um an
+     *        diese Stelle zu springen"), the journey shown started there -- as Noctuary's and Empyrean's timelines do.
+     * @param[in] e  the click
+     */
+    void mouseDown( const juce::MouseEvent &e ) override;
+    /**
+     * @brief Where each step's block lies in the timeline: widths after the steps' mean holds.
+     * @param[in] j     the journey
+     * @param[in] band  the timeline band
+     * @return per step its left and right edge
+     */
+    static std::vector<std::pair<float, float>> blocks( const granular::Journey &j, juce::Rectangle<float> band );
 
     ZodiacalProcessor             &m_proc;             ///< the processor
     std::vector<granular::Journey> m_journeys;         ///< the built-in journeys, read
@@ -182,5 +195,6 @@ private:
     juce::TextButton               m_stop{ "Stop" };   ///< stops it
     int                            m_shown = 0;        ///< the journey whose steps are shown
     juce::Rectangle<int>           m_stepsArea;        ///< where the steps are drawn
+    juce::Rectangle<float>         m_timeline;         ///< the timeline band (paint): a block a step, clickable
     juce::String                   m_stamp;            ///< what the last paint showed
 };
