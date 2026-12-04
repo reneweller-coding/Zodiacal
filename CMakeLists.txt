@@ -65,8 +65,10 @@ add_library(GranularCore STATIC
     Core/src/Route.cpp
     Core/src/Journeys.cpp
     Core/src/Cast.cpp
-    Core/src/Engine.cpp)
-target_include_directories(GranularCore PUBLIC Core/include PRIVATE ThirdParty/dr_libs)
+    Core/src/Engine.cpp
+    Core/filter/src/Filter.cpp)
+# Core/filter: Noctuary's voice filter, byte for byte (plan I phase 2, 04.12.2026; Tools/family/sync_filter.py)
+target_include_directories(GranularCore PUBLIC Core/include Core/filter PRIVATE ThirdParty/dr_libs)
 target_compile_definitions(GranularCore PRIVATE $<$<COMPILE_LANGUAGE:CXX>:_WIN32_WINNT=0x0A00 UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS>)
 target_compile_options(GranularCore PRIVATE
     $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo --Werror cross-execution-space-call -Xcompiler=/wd4211>
@@ -106,6 +108,9 @@ if(GRANULAR_BUILD_TOOLS)
     if(Python3_Interpreter_FOUND)
         add_test(NAME brain_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Tools/family/sync_brain.py"
                  --check "${CMAKE_SOURCE_DIR}/Core/include/granular/ClusterBrain.h" --product granular)
+        # Noctuary's voice filter (plan I phase 2): Core/filter must be Noctuary's files byte for byte
+        add_test(NAME filter_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Tools/family/sync_filter.py"
+                 --check)
         # The music audit (Tools/audit/music_audit.py, 21.11.2026, Empyrean's e0efcc7): the conductors and the figures
         # of 200 presets for an hour each, without the card (granular_brain_audit), against Tests/golden/
         # music_audit.json. Labelled slow: about five minutes on two processes.

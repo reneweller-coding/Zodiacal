@@ -2279,6 +2279,36 @@ void testEnvelope()
     check( quick > 2.0 * plain, "Vel to Attack 1: a hard note arrives sooner" );
 }
 
+/** @brief Plan I, phase 2 (04.12.2026): Noctuary's voice filter on the voices' buses. */
+void testFilter()
+{
+    auto filter = []( float model, float cutoff, float reso )
+    {
+        return [=]( Engine &e )
+        {
+            e.setParam( ParamIdE::ATTACK, 0.3f );
+            e.setParam( ParamIdE::FILTER_ON, 1.0f );
+            e.setParam( ParamIdE::FILTER_MODEL, model );
+            e.setParam( ParamIdE::CUTOFF, cutoff );
+            e.setParam( ParamIdE::FILTER_RESONANCE, reso );
+            e.setParam( ParamIdE::FILTER_ENV, 0.0f );
+            e.setParam( ParamIdE::KEY_TRACK, 0.0f );
+            e.setParam( ParamIdE::FILTER_DRIFT, 0.0f );
+        };
+    };
+    const double dry = noteLevel( []( Engine &e ) { e.setParam( ParamIdE::ATTACK, 0.3f ); }, 3.0 );
+    const double shut = noteLevel( filter( 2.0f, 40.0f, 0.0f ), 3.0 );       // LP 24 at 40 Hz
+    const double open = noteLevel( filter( 1.0f, 18000.0f, 0.0f ), 3.0 );    // LP 12 wide open
+    const double high = noteLevel( filter( 3.0f, 12000.0f, 0.0f ), 3.0 );    // HP 12 high up
+    const double moog = noteLevel( filter( 10.0f, 900.0f, 0.8f ), 3.0 );     // the Moog ladder, ringing
+    std::printf( "  [probe] filter: dry %.5f, LP24 40 Hz %.5f, LP12 open %.5f, HP 12 kHz %.5f, Moog %.5f\n", dry,
+                 shut, open, high, moog );
+    check( dry > 0.0 && shut < 0.2 * dry, "the filter shut takes the voices away" );
+    check( open > 0.7 * dry && open < 1.4 * dry, "the filter wide open leaves them" );
+    check( high < 0.5 * dry, "a high pass high up thins them" );
+    check( std::isfinite( moog ) && moog > 0.0 && moog < 4.0 * dry, "a circuit model plays" );
+}
+
 /**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
@@ -2301,7 +2331,8 @@ int main( int argc, char **argv )
         { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors },
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
         { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam },
-        { "HeardBeforeMaster", testHeardBeforeMaster }, { "Cast", testCast }, { "Envelope", testEnvelope }
+        { "HeardBeforeMaster", testHeardBeforeMaster }, { "Cast", testCast }, { "Envelope", testEnvelope },
+        { "Filter", testFilter }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

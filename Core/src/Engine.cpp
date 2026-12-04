@@ -5,6 +5,8 @@
  */
 #include "granular/Engine.h"
 
+#include "ambient/Filter.h"   // Noctuary's voice filter (plan I phase 2; Core/filter)
+
 #include "granular/Catalog.h"
 #include "granular/Sun.h"
 
@@ -239,6 +241,12 @@ long raiseGpuClass()
     return fn ? fn( GetCurrentProcess(), 5 ) : -1;
 }
 
+/** @brief Noctuary's voice filter, one per bus pair: near, far, clear (plan I phase 2). */
+struct VoiceFilterBank
+{
+    std::array<ambient::VoiceFilter, 3> m_f;   ///< the filters
+};
+
 Engine::Engine()
 {
     const ParamValues defaults;
@@ -359,6 +367,11 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         for ( auto &o : m_airOs ) o.reset();
         m_airOn = false;
         m_auxRng.seed( config.m_seed ^ 0xA0C5ull );
+        m_vfRng.seed( config.m_seed ^ 0xF117E5ull );   // the voice filter's drift (plan I)
+        if ( !m_vf ) m_vf = std::make_unique<VoiceFilterBank>();
+        for ( auto &f : m_vf->m_f ) f.prepare( sr );
+        m_vfWas = false;
+        m_vfDrift = 0.0f;
         m_sky.prepare( sr, config.m_seed );   // four sounds of space (02.12.2026)
         m_rotDrift.init( m_auxRng );
         m_comodDrift.init( m_auxRng );
@@ -4509,6 +4522,76 @@ void Engine::resonate( float *const *bus, int n )
     m_resMix = want;
 }
 
+/**
+ * @brief The voice filter (plan I phase 2, 04.12.2026): Noctuary's VoiceFilter -- fifteen models behind Cutoff,
+ *        Resonance, Drive and Morph -- on the voices' buses: near, far and the near voices' clear bus, not the floor.
+ *        The GPU sums every grain into those buses, so it is the cloud's filter rather than one per voice, as a
+ *        paraphonic synth's: Env Amount follows the newest held voice's envelope (the loudest let go when none is
+ *        held), Key Track the voices' mean note weighted by their envelopes, Drift a slow walk of its own. Set once a
+ *        block (Noctuary sets its voices' once a block too); switched in or out it crosses over the block.
+ * @param[in] n  samples in the block
+ */
+void Engine::voiceFilter( int n )
+{
+    const bool on = m_cur[ParamIdE::FILTER_ON] >= 0.5f;
+    if ( ( !on && !m_vfWas ) || !m_vf ) return;
+    auto &bank = m_vf->m_f;
+    const float   fs = static_cast<float>( m_cfg.m_sampleRate );
+    float         env = 0.0f, noteSum = 0.0f, weight = 0.0f;
+    bool          held = false;
+    std::uint32_t newest = 0;
+    for ( const auto &v : m_voices )
+    {
+        if ( v.m_note < 0 ) continue;
+        noteSum += v.m_env * static_cast<float>( v.m_note );
+        weight += v.m_env;
+        if ( !v.m_releasing )
+        {
+            if ( !held || v.m_age > newest )
+            {
+                held = true;
+                newest = v.m_age;
+                env = v.m_env;
+            }
+        }
+        else if ( !held )
+            env = std::max( env, v.m_env );
+    }
+    const float note = weight > 1e-4f ? noteSum / weight : 60.0f;
+    walk( m_vfDrift, 0.15f, static_cast<float>( n ) / fs, m_vfRng );
+    const float octaves = m_cur[ParamIdE::KEY_TRACK] * ( note - 60.0f ) / 12.0f + m_cur[ParamIdE::FILTER_ENV] * 4.0f * env +
+                          m_cur[ParamIdE::FILTER_DRIFT] * std::clamp( m_vfDrift, -2.0f, 2.0f );
+    const float cutoff = std::clamp( m_cur[ParamIdE::CUTOFF] * std::exp2( octaves ), 10.0f, 0.45f * fs );
+    const auto  model = static_cast<ambient::FilterModelE>(
+        std::clamp( static_cast<int>( std::lround( m_cur[ParamIdE::FILTER_MODEL] ) ), 0, ambient::NumFilterModels - 1 ) );
+    if ( on && !m_vfWas )
+        for ( auto &f : bank ) f.reset();   // back in: from silence, not from what it heard last time
+    for ( auto &f : bank )
+        f.set( model, cutoff, m_cur[ParamIdE::FILTER_RESONANCE], m_cur[ParamIdE::FILTER_DRIVE],
+               m_cur[ParamIdE::FILTER_MORPH] );
+    static constexpr int Pairs[3][2] = { { 0, 1 }, { 2, 3 }, { 6, 7 } };   // near, far, clear
+    const bool           cross = on != m_vfWas;
+    float               *g = m_gpuOut.data();
+    for ( int b = 0; b < 3; ++b )
+    {
+        float *l = g + Pairs[b][0] * n, *r = g + Pairs[b][1] * n;
+        for ( int i = 0; i < n; ++i )
+        {
+            float yl = 0.0f, yr = 0.0f;
+            bank[static_cast<size_t>( b )].tick( l[i], r[i], yl, yr );
+            if ( cross )
+            {
+                const float w = static_cast<float>( i + 1 ) / static_cast<float>( n ), wet = on ? w : 1.0f - w;
+                yl = l[i] + ( yl - l[i] ) * wet;
+                yr = r[i] + ( yr - r[i] ) * wet;
+            }
+            l[i] = yl;
+            r[i] = yr;
+        }
+    }
+    m_vfWas = on;
+}
+
 /** @brief Renders one GPU block into the ring (the worker, or process() offline). */
 void Engine::renderBlock()
 {
@@ -4562,6 +4645,8 @@ void Engine::renderBlock()
         m_genLive[1].store( 0 );
         m_hall.clear();
         m_echo.clear();
+        if ( m_vf )
+            for ( auto &f : m_vf->m_f ) f.reset();
         m_glideT = 1.0f;
         m_prevGen = -1;
         m_genFade = 1.0f;
@@ -4874,6 +4959,9 @@ void Engine::renderBlock()
             }
         }
     }
+
+    // 4a. The voice filter (plan I): on the voices' buses, before the resonators and the space
+    voiceFilter( n );
 
     // 4b. The resonators on the chord: on every bus but the floor, before the hall (the near voices' clear bus too:
     // past them, a near voice had lost its resonance -- Phase 7.3)

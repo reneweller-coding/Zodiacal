@@ -308,6 +308,16 @@ enum class ParamIdE : int
     DECAY,        ///< s: after its attack a voice falls toward Sustain (three time constants)
     SUSTAIN,      ///< 0 .. 1: the level it holds while its key is down (1: as before, no decay)
     VEL_ATTACK,   ///< -1 .. 1: velocity on the attack, x4 shorter (or longer) at full and soft (Noctuary's Vel to Attack)
+    // Phase 2: Noctuary's voice filter (Filter.h) on the voices' buses, off by default
+    FILTER_ON,          ///< the filter is in
+    FILTER_MODEL,       ///< which of the fifteen models (ambient::FilterModelNames)
+    CUTOFF,             ///< Hz: its corner (or centre, or comb pitch)
+    FILTER_RESONANCE,   ///< 0 .. 1: its resonance
+    FILTER_ENV,         ///< -1 .. 1: the newest voice's envelope on the cutoff, four octaves at 1
+    KEY_TRACK,          ///< 0 .. 1: the voices' mean note on the cutoff (1: an octave an octave)
+    FILTER_DRIFT,       ///< 0 .. 1: the cutoff wandering slowly, octaves
+    FILTER_DRIVE,       ///< 0 .. 1: the drive into it
+    FILTER_MORPH,       ///< 0 .. 1: the SEM's response, low pass, notch, high pass
 
     COUNT   ///< the number of parameters
 };

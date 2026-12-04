@@ -8,6 +8,8 @@
 #include "granular/Catalog.h"
 #include "granular/Modulation.h"
 
+#include "ambient/Filter.h"   // FilterModelNames (Noctuary's, Core/filter)
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -386,6 +388,15 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::DECAY, "decay", "Decay", "Voice", 0.01f, 60.f, 4.f, 0.3f, "s" ),
     F( P::SUSTAIN, "sustain", "Sustain", "Voice", 0.f, 1.f, 1.f, 1.f, "" ),
     F( P::VEL_ATTACK, "env_vel_attack", "Vel to Attack", "Voice", -1.f, 1.f, 0.f, 1.f, "" ),
+    T( P::FILTER_ON, "filter_on", "On", "Filter", 0.f ),
+    C( P::FILTER_MODEL, "filter_model", "Model", "Filter", ambient::FilterModelNames, ambient::NumFilterModels, 1 ),
+    F( P::CUTOFF, "cutoff", "Cutoff", "Filter", 40.f, 18000.f, 2500.f, 0.25f, "Hz" ),
+    F( P::FILTER_RESONANCE, "filter_resonance", "Resonance", "Filter", 0.f, 1.f, 0.15f, 1.f, "" ),
+    F( P::FILTER_ENV, "filter_env", "Env Amount", "Filter", -1.f, 1.f, 0.3f, 1.f, "" ),
+    F( P::KEY_TRACK, "keytrack", "Key Track", "Filter", 0.f, 1.f, 0.5f, 1.f, "" ),
+    F( P::FILTER_DRIFT, "filter_drift", "Drift", "Filter", 0.f, 1.f, 0.3f, 1.f, "" ),
+    F( P::FILTER_DRIVE, "filter_drive", "Drive", "Filter", 0.f, 1.f, 0.f, 1.f, "" ),
+    F( P::FILTER_MORPH, "filter_morph", "Morph", "Filter", 0.f, 1.f, 0.f, 1.f, "" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

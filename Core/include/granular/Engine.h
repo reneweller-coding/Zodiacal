@@ -70,6 +70,12 @@
 namespace granular
 {
 
+/**
+ * @brief Noctuary's voice filters on the voices' buses (plan I phase 2; Engine.cpp): kept out of this header, as their
+ *        SIMD paths follow the flags of the core, not of whoever includes the engine.
+ */
+struct VoiceFilterBank;
+
 constexpr int MaxVoices = 24;              ///< voices (clouds) at once
 constexpr int DropStream = MaxVoices;      ///< the drops' stream on the GPU
 constexpr int GroundStream = MaxVoices + 1;   ///< the ground voices' streams (two: one fades as the next comes)
@@ -645,6 +651,7 @@ private:
     void scheduleDrops( int n );
     void modulate( float dt );
     void resonate( float *const *bus, int n );
+    void voiceFilter( int n );
     void pushRequest( const GrainRequest &r, int gen, int voice, float pan, float centre, float length, float gain );
     void freeLives( std::int64_t now );
     int  takeSlot();
@@ -846,6 +853,11 @@ private:
     bool                         m_nearHolds = false;     ///< it asked the conductors to hold (so it lets them go once)
     GrainLeveler                 m_leveler;              ///< the grains' level toward its long average (Leveler.h)
     float                        m_levGain = 1.0f;       ///< the leveler's gain at the last block's end
+    // the voice filter (plan I phase 2, 04.12.2026): Noctuary's, on the near, far and clear buses
+    std::unique_ptr<VoiceFilterBank> m_vf;              ///< one filter per bus pair (made by prepare)
+    bool                             m_vfWas = false;   ///< it was in during the last block
+    float                            m_vfDrift = 0.0f;  ///< its cutoff's slow walk
+    Rng                              m_vfRng;           ///< that walk's dice (nobody else's)
     Svf    m_tameSplit[4];         ///< the tamer's measures: high passes at 1425 and 5700 Hz, L and R
     double m_tamePow[3] = {};      ///< the mix's power, over 1425 and over 5700 Hz, followed
     float  m_tameCut[2] = {};      ///< the two shelves' cuts, dB, gliding

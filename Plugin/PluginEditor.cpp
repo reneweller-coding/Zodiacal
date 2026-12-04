@@ -37,7 +37,12 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
           { { "Scan", F::SOURCE, { P::COHERENCE, P::SCAN, P::SPRAY } },
             { "Fit", F::FILTER, { P::HARMONY, P::CHORD, P::SHIFT, P::REGISTER } },
             { "Timbre", F::FILTER, { P::BRIGHT, P::NOISE, P::FOCUS, P::VARIETY, P::CALM } },
-            { "Pitch", F::FILTER, { P::DETUNE, P::OCTAVES } } } },
+            { "Pitch", F::FILTER, { P::DETUNE, P::OCTAVES } },
+            // plan I phase 2 (04.12.2026): Noctuary's voice filter, on the voices' sum
+            { "Filter",
+              F::FILTER,
+              { P::FILTER_ON, P::FILTER_MODEL, P::CUTOFF, P::FILTER_RESONANCE, P::FILTER_ENV, P::KEY_TRACK,
+                P::FILTER_DRIFT, P::FILTER_DRIVE, P::FILTER_MORPH } } } },
         { "Motion",
           { { "Swarm", F::MOTION, { P::SWARM, P::SWARM_RATE, P::WIDTH, P::SOURCE_WIDTH } },
             { "Rhythm", F::MOTION, { P::BURST, P::PULSE } },
