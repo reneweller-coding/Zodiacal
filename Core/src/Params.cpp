@@ -381,6 +381,11 @@ constexpr ParamDesc Table[NumParams] = {
     F( P::PLASMA, "plasma", "Plasma", "Plasma", 0.f, 1.f, 0.f, 1.f, "" ),
     F( P::PLASMA_WIDTH, "plasma_width", "Width", "Plasma", 0.f, 1.f, 0.3f, 1.f, "" ),
     F( P::PLASMA_EVENTS, "plasma_events", "Shocks", "Plasma", 0.f, 4.f, 0.5f, 0.5f, "/min" ),
+
+    // plan I (04.12.2026): Noctuary's keys and ranges, defaults that play as before
+    F( P::DECAY, "decay", "Decay", "Voice", 0.01f, 60.f, 4.f, 0.3f, "s" ),
+    F( P::SUSTAIN, "sustain", "Sustain", "Voice", 0.f, 1.f, 1.f, 1.f, "" ),
+    F( P::VEL_ATTACK, "env_vel_attack", "Vel to Attack", "Voice", -1.f, 1.f, 0.f, 1.f, "" ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

@@ -32,7 +32,7 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
         { "Grains",
           { { "Corpus", F::SOURCE, { P::PALETTE, P::PALETTE_CLIPS, P::PALETTE_SEED } },
             { "Grains", F::SOURCE, { P::DENSITY, P::LENGTH, P::LENGTH_JITTER, P::SHAPE, P::FLAT, P::REVERSE } },
-            { "Voice", F::ENVELOPE, { P::ATTACK, P::RELEASE, P::VELOCITY } } } },
+            { "Voice", F::ENVELOPE, { P::ATTACK, P::DECAY, P::SUSTAIN, P::RELEASE, P::VELOCITY, P::VEL_ATTACK } } } },
         { "Selection",
           { { "Scan", F::SOURCE, { P::COHERENCE, P::SCAN, P::SPRAY } },
             { "Fit", F::FILTER, { P::HARMONY, P::CHORD, P::SHIFT, P::REGISTER } },

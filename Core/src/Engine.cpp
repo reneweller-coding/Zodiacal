@@ -766,6 +766,10 @@ void Engine::startVoice( int note, float vel, int source )
             v.m_swellPhase = 6.2831853f * m_varyRng.uniform();
         }
     }
+    // Vel to Attack (plan I, Noctuary's Voice.cpp): a hard note arrives sooner, a soft one later, x4 at the ends
+    const float velAttack = m_cur[ParamIdE::VEL_ATTACK];
+    if ( velAttack != 0.0f )
+        v.m_attackMul *= std::pow( 4.0f, velAttack * ( 0.5f - std::clamp( vel, 0.0f, 1.0f ) ) * 2.0f );
 }
 
 /**
@@ -999,11 +1003,11 @@ void Engine::readBrainParams()
     m_bp.m_scale = &m_scale;
     m_bp.m_scaleRootHz = scaleFrequency( m_scale, 60 + m_rootPc, 60 + m_rootPc, 440.0 );
     // How long a voice takes to arrive, for the arrival repairs (plan F1b, 20.11.2026): a conductor's voice rises
-    // linearly over Attack as modulated (scheduleVoice) and its velocity does not change that, so Vel to Attack is 0.
+    // linearly over Attack as modulated (scheduleVoice), its velocity scaling that by Vel to Attack (plan I).
     // Both conductors' voices share it (the second's copy below). Nothing reads them while the mask is 0.
     m_bp.m_arrive = m_arriveMask.load( std::memory_order_relaxed );
     m_bp.m_attack = m_cur[ParamIdE::ATTACK];
-    m_bp.m_velAttack = 0.0f;
+    m_bp.m_velAttack = m_cur[ParamIdE::VEL_ATTACK];   // plan I (04.12.2026): Noctuary's curve, startVoice
     // The rest a pitch keeps after it is let go before the conductor may take it again (21.11.2026, Empyrean cd1bad8).
     // Zodiacal had no knob for it and kept none, so a note let go could be struck again at the next decision: 41 % of
     // the conductors' onsets over the audit's 400 presets struck a pitch let go less than 30 s before. Nine tenths of
@@ -2560,6 +2564,17 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         v.m_env *= std::exp( -6.9f * fdt / std::max( release, 0.01f ) );
     else if ( figure && v.m_peaked )   // a figure's note past its attack falls to its sustain (Empyrean's)
         v.m_env += ( FigureSustain - v.m_env ) * ( 1.0f - std::exp( -fdt / FigureDecay ) );
+    else if ( !ground && v.m_peaked && p[ParamIdE::SUSTAIN] < 1.0f )
+    {   // plan I (04.12.2026): past its attack a voice falls toward Sustain over Decay (Noctuary's: three time
+        // constants); Sustain 1 holds it at the top as before. At Sustain 0 the voice is done when it has died away.
+        const float sustain = std::max( p[ParamIdE::SUSTAIN], 0.0f );
+        v.m_env += ( sustain - v.m_env ) * ( 1.0f - std::exp( -3.0f * fdt / std::max( p[ParamIdE::DECAY], 0.01f ) ) );
+        if ( sustain < 1e-4f && v.m_env < 0.001f )
+        {
+            v.m_note = -1;
+            return;
+        }
+    }
     else
     {
         v.m_env = std::min( 1.0f, v.m_env + fdt / std::max( attack, 0.005f ) );

@@ -302,6 +302,13 @@ enum class ParamIdE : int
     PLASMA_WIDTH,      ///< 0 .. 1: its band's width
     PLASMA_EVENTS,     ///< /min: shocks arriving: it rings out and moves up to the next note of the chord
 
+    // Plan I (04.12.2026, Family/docs/PLAN_ZODIACAL_SETTINGS.md; Rene: "Zudem scheint man bei Zodiacal auch im
+    // Allgemeinen viel weniger Einstellmoeglichkeiten zu haben"): the settings its siblings have. Every default plays
+    // as before, so no preset changes its sound. Phase 1: the envelope as Noctuary's
+    DECAY,        ///< s: after its attack a voice falls toward Sustain (three time constants)
+    SUSTAIN,      ///< 0 .. 1: the level it holds while its key is down (1: as before, no decay)
+    VEL_ATTACK,   ///< -1 .. 1: velocity on the attack, x4 shorter (or longer) at full and soft (Noctuary's Vel to Attack)
+
     COUNT   ///< the number of parameters
 };
 

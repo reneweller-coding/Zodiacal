@@ -2201,6 +2201,85 @@ void testCast()
 }
 
 /**
+ * @brief One note on the test corpus, its level over the last second (plan I's tests).
+ * @param[in] set      sets the parameters before the note
+ * @param[in] seconds  how long it plays
+ * @param[in] vel      its velocity
+ * @return the RMS of the last second, 0 when the engine could not play
+ */
+double noteLevel( const std::function<void( Engine & )> &set, double seconds, float vel = 0.8f )
+{
+    auto         e = std::make_unique<Engine>();
+    EngineConfig cfg;
+    cfg.m_seed = 21;
+    cfg.m_realtimeGpuClass = false;
+    cfg.m_maxGrains = 65536;
+    cfg.m_corpusBytes = 16u << 20;
+    cfg.m_ceiling = false;
+    e->setParam( ParamIdE::AUTO, 0.0f );
+    e->setParam( ParamIdE::DENSITY, 80.0f );
+    e->setParam( ParamIdE::DROPS, 0.0f );
+    e->setParam( ParamIdE::SWARM, 0.0f );
+    e->setParam( ParamIdE::GROUND, 0.0f );
+    e->setParam( ParamIdE::SUB, 0.0f );
+    e->setParam( ParamIdE::FLOOR, 0.0f );
+    e->setParam( ParamIdE::BED, 0.0f );
+    e->setParam( ParamIdE::LEVELER, 0.0f );
+    for ( const ParamIdE id : { ParamIdE::ECHO, ParamIdE::NEAR_MIX, ParamIdE::EARLY, ParamIdE::ENS_MIX,
+                                ParamIdE::HALL_SEND, ParamIdE::DISTANCE } )
+        e->setParam( id, 0.0f );   // dry: the effects' tails are not the envelope
+    set( *e );
+    if ( !e->prepare( cfg, nullptr ) ) return 0.0;
+    e->setRealtime( false );
+    if ( !e->useCorpus( testCorpus() ) ) return 0.0;
+    e->noteOn( 60, vel, 0 );
+    std::vector<float> L, R;
+    run( *e, seconds, L, R );
+    const size_t from = L.size() - static_cast<size_t>( DefaultSampleRate );
+    double       s = 0.0;
+    for ( size_t i = from; i < L.size(); ++i ) s += 0.5 * ( double( L[i] ) * L[i] + double( R[i] ) * R[i] );
+    return std::sqrt( s / static_cast<double>( L.size() - from ) );
+}
+
+/** @brief Plan I, phase 1 (04.12.2026): Decay and Sustain, Vel to Attack. */
+void testEnvelope()
+{
+    auto attack = []( Engine &e ) { e.setParam( ParamIdE::ATTACK, 0.3f ); };
+    const double held = noteLevel( attack, 5.0 );
+    const double fallen = noteLevel(
+        [&]( Engine &e )
+        {
+            attack( e );
+            e.setParam( ParamIdE::DECAY, 0.6f );
+            e.setParam( ParamIdE::SUSTAIN, 0.25f );
+        },
+        5.0 );
+    std::printf( "  [probe] envelope: held %.5f, Sustain 0.25 %.5f\n", held, fallen );
+    check( held > 0.0 && fallen < 0.45 * held && fallen > 0.1 * held, "Sustain 0.25 holds a quarter of the level" );
+    const double gone = noteLevel(
+        [&]( Engine &e )
+        {
+            attack( e );
+            e.setParam( ParamIdE::DECAY, 0.3f );
+            e.setParam( ParamIdE::SUSTAIN, 0.0f );
+        },
+        4.0 );
+    std::printf( "  [probe] Sustain 0: %.6f\n", gone );
+    check( gone < 0.05 * held, "Sustain 0: the note dies away with its key down" );
+    auto slow = []( Engine &e ) { e.setParam( ParamIdE::ATTACK, 8.0f ); };
+    const double plain = noteLevel( slow, 2.0, 1.0f );
+    const double quick = noteLevel(
+        [&]( Engine &e )
+        {
+            slow( e );
+            e.setParam( ParamIdE::VEL_ATTACK, 1.0f );
+        },
+        2.0, 1.0f );
+    std::printf( "  [probe] Vel to Attack: %.5f without, %.5f with\n", plain, quick );
+    check( quick > 2.0 * plain, "Vel to Attack 1: a hard note arrives sooner" );
+}
+
+/**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
  * @param[in] argv  the program and that part: only the tests whose name holds it run
@@ -2222,7 +2301,7 @@ int main( int argc, char **argv )
         { "Glide", testGlide },           { "Library", testLibrary }, { "Conductors", testConductors },
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
         { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam },
-        { "HeardBeforeMaster", testHeardBeforeMaster }, { "Cast", testCast }
+        { "HeardBeforeMaster", testHeardBeforeMaster }, { "Cast", testCast }, { "Envelope", testEnvelope }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

@@ -291,6 +291,14 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
                     if ( auto *p = m_state.getParameter( key ) )
                         p->setValueNotifyingHost( p->convertTo0to1( zero ? 0.0f : d.m_def ) );
             }
+            // Plan I (04.12.2026): every parameter from Decay on is younger than the states saved before it; at its
+            // default it plays as they were saved (Sustain 1, the filter off, the LFOs' depth 1, purity 1 ...)
+            for ( int i = static_cast<int>( ParamIdE::DECAY ); i < granular::NumParams; ++i )
+            {
+                const auto &d = granular::paramDesc( static_cast<ParamIdE>( i ) );
+                if ( !tree.getChildWithProperty( "id", juce::String( d.m_key ) ).isValid() )
+                    if ( auto *p = m_state.getParameter( d.m_key ) ) p->setValueNotifyingHost( p->convertTo0to1( d.m_def ) );
+            }
             // Every value told to the host again, on its parameter's grid: a switch the host had set to 0.9 (on) keeps
             // that 0.9 as its value, stays on through the state, so JUCE sees no change, and the host would keep its 0.9
             // (pluginval, 12.11.2026: Autoplay).
