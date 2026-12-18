@@ -515,11 +515,27 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     m_title.setFont( juce::FontOptions( "Segoe UI Light", 26.0f, juce::Font::plain ).withKerningFactor( 0.3f ) );
     m_title.setColour( juce::Label::textColourId, zodiacalui::colour::Accent );
     addAndMakeVisible( m_title );
+    m_proc.refreshUserPresets();
     fillBank();
     m_bank.onChange = [this]
     {
-        const int i = m_bank.getSelectedId() - 1;
-        if ( i >= 0 && i != m_proc.getCurrentProgram() ) m_proc.setCurrentProgram( i );
+        const int id = m_bank.getSelectedId();
+        if ( id > UserIdBase )
+        {   // one of the player's presets (18.12.2026)
+            const size_t k = static_cast<size_t>( id - UserIdBase - 1 );
+            if ( k < m_proc.userPresets().size() ) playUserFile( m_proc.userPresets()[k].m_file );
+            return;
+        }
+        const int i = id - 1;
+        if ( i >= 0 && ( i != m_proc.getCurrentProgram() || m_proc.currentUserPreset().isNotEmpty() ) )
+            m_proc.setCurrentProgram( i );
+    };
+    // the player's presets read from their folder anew whenever the menu opens (one saved elsewhere, one deleted)
+    m_bank.onBeforePopup = [this]
+    {
+        if ( !m_proc.refreshUserPresets() ) return;
+        fillBank();
+        showBankSelection();
     };
     addAndMakeVisible( m_bank );
     // the arrows pass the presets marked "never again" by (21.11.2026; ZodiacalProcessor::stepPreset)
@@ -545,6 +561,17 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     m_panic.onClick = [this] { m_proc.engine().panic(); };
     m_panic.setTooltip( "Everything silent at once: voices, grains, hall, echo" );
     addAndMakeVisible( m_panic );
+    // the player's own presets (18.12.2026, as in Empyrean): files in Documents/Zodiacal/Presets
+    m_save.onClick = [this] { showSaveMenu(); };
+    m_save.setTooltip( "Your presets: save the sound as a file (in Documents/Zodiacal/Presets), load one; they are "
+                       "listed first in the presets' menu and the browser" );
+    addAndMakeVisible( m_save );
+    // the layers' mixer (18.12.2026, as in Noctuary 1296098)
+    m_mixButton.onClick = [this] { toggleMixer(); };
+    m_mixButton.setTooltip( "The layers' mixer: the conductor, Brain 2, the keys, the figures, the drops, the bed, the "
+                            "floor and the sky, each with its levels, Mute and Solo. Mute and Solo are not part of the "
+                            "sound: presets and projects never see them" );
+    addAndMakeVisible( m_mixButton );
     m_error.setColour( juce::Label::textColourId, zodiacalui::colour::Bad );
     addChildComponent( m_error );
     addAndMakeVisible( m_view );
@@ -688,6 +715,7 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
 
 ZodiacalEditor::~ZodiacalEditor()
 {
+    m_mixer.reset();   // it uses the editor's look and feel
     setLookAndFeel( nullptr );
 }
 
@@ -715,6 +743,14 @@ void ZodiacalEditor::fillBank()
     // 10,240 presets (12.11.2026): a menu per group, in it one per mood -- the bank writes its group as "Group/Mood"
     m_bank.clear( juce::dontSendNotification );
     juce::PopupMenu *root = m_bank.getRootMenu();
+    if ( !m_proc.userPresets().empty() )
+    {   // the player's own first (18.12.2026, as in Empyrean)
+        juce::PopupMenu yours;
+        for ( size_t i = 0; i < m_proc.userPresets().size(); ++i )
+            yours.addItem( UserIdBase + static_cast<int>( i ) + 1, m_proc.userPresets()[i].m_name );
+        root->addSubMenu( "Your presets", yours );
+        root->addSeparator();
+    }
     juce::String     group, mood;
     juce::PopupMenu  groupMenu, moodMenu;
     auto             closeMood = [&]()
@@ -760,6 +796,19 @@ void ZodiacalEditor::openBrowser()
     b.m_title = "Presets";
     b.m_key = ZodiacalProcessor::BankKey;
     b.m_entries.reserve( static_cast<size_t>( granular::numPresets() ) );
+    // the player's own first (18.12.2026): their files, as the folder holds them now
+    m_proc.refreshUserPresets();
+    auto files = std::make_shared<std::vector<juce::File>>();
+    for ( const auto &u : m_proc.userPresets() )
+    {
+        frame::PresetBrowser::Entry e;
+        e.m_name = u.m_name;
+        e.m_group = "Yours";
+        e.m_index = static_cast<int>( files->size() );
+        e.m_yours = true;
+        files->push_back( u.m_file );
+        b.m_entries.push_back( e );
+    }
     for ( int i = 0; i < granular::numPresets(); ++i )
     {
         const auto              &p = granular::factoryPreset( i );
@@ -771,9 +820,308 @@ void ZodiacalEditor::openBrowser()
         e.m_index = i;
         b.m_entries.push_back( e );
     }
-    b.m_choose = [this]( const frame::PresetBrowser::Entry &e ) { m_proc.setCurrentProgram( e.m_index ); };
+    b.m_choose = [this, files]( const frame::PresetBrowser::Entry &e )
+    {
+        if ( !e.m_yours )
+            m_proc.setCurrentProgram( e.m_index );
+        else if ( e.m_index >= 0 && e.m_index < static_cast<int>( files->size() ) )
+            playUserFile( ( *files )[static_cast<size_t>( e.m_index )] );
+    };
     m_browser.setBounds( getLocalBounds() );
     m_browser.open( std::move( b ) );
+}
+
+namespace
+{
+/**
+ * @brief The layers' mixer (18.12.2026, as in Noctuary 1296098): a strip for each layer (granular::LayerE) -- its
+ *        name, its levels as faders where it has any, Mute and Solo.
+ *
+ * The faders are the layers' own parameters (Figure Level, Drop Level, Bed, Ground and Sub, the sky's four sounds),
+ * so they are the panel's knobs moving, and automation and presets see them. The conductors' and the keys' grains
+ * have no level of their own. Mute and Solo are not parameters: they are the processor's
+ * (ZodiacalProcessor::setLayerMute), so they outlast the window and the editor and are never saved. The buttons read
+ * the processor eight times a second, so they show what the engine is doing whoever set it.
+ */
+class MixerPanel final : public juce::Component, private juce::Timer
+{
+public:
+    /**
+     * @brief Builds the strips on the processor.
+     * @param[in,out] proc  the processor: the parameters, and Mute and Solo
+     * @param[in]     laf   the editor's look and feel
+     */
+    MixerPanel( ZodiacalProcessor &proc, juce::LookAndFeel &laf ) : m_proc( proc )
+    {
+        struct Level
+        {
+            ParamIdE    m_id;     ///< the parameter
+            const char *m_name;   ///< its short name over the fader
+        };
+        static const std::vector<Level> levels[granular::NumLayers] = {
+            {},
+            {},
+            {},
+            { { P::FIGURE_LEVEL, "Level" } },
+            { { P::DROP_LEVEL, "Level" } },
+            { { P::BED, "Level" } },
+            { { P::GROUND, "Ground" }, { P::SUB, "Sub" } },
+            { { P::SATURN, "Saturn" }, { P::PERSEUS, "Perseus" }, { P::KEPLER, "Star" }, { P::PLASMA, "Plasma" } } };
+        setLookAndFeel( &laf );
+        for ( int k = 0; k < granular::NumLayers; ++k )
+        {
+            Strip &s = m_strips[static_cast<size_t>( k )];
+            s.m_name.setText( granular::layerName( k ), juce::dontSendNotification );
+            s.m_name.setJustificationType( juce::Justification::centred );
+            s.m_name.setFont( juce::FontOptions( 13.0f, juce::Font::bold ) );
+            addAndMakeVisible( s.m_name );
+            for ( const Level &l : levels[k] )
+            {
+                auto f = std::make_unique<Fader>();
+                f->m_label.setText( l.m_name, juce::dontSendNotification );
+                f->m_label.setJustificationType( juce::Justification::centred );
+                f->m_label.setFont( juce::FontOptions( 11.0f ) );
+                f->m_label.setColour( juce::Label::textColourId, zodiacalui::colour::Dim );
+                f->m_slider.setSliderStyle( juce::Slider::LinearVertical );
+                f->m_slider.setTextBoxStyle( juce::Slider::TextBoxBelow, false, 52, 18 );
+                f->m_slider.setTooltip( granular::paramDesc( l.m_id ).m_name );
+                f->m_attach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+                    proc.state(), ZodiacalProcessor::paramId( l.m_id ), f->m_slider );
+                addAndMakeVisible( f->m_label );
+                addAndMakeVisible( f->m_slider );
+                s.m_faders.push_back( std::move( f ) );
+            }
+            if ( s.m_faders.empty() )
+            {
+                s.m_none.setText( "no level\nof its own", juce::dontSendNotification );
+                s.m_none.setJustificationType( juce::Justification::centred );
+                s.m_none.setFont( juce::FontOptions( 11.0f ) );
+                s.m_none.setColour( juce::Label::textColourId, zodiacalui::colour::Faint );
+                addAndMakeVisible( s.m_none );
+            }
+            s.m_mute.setClickingTogglesState( false );
+            s.m_solo.setClickingTogglesState( false );
+            s.m_mute.setColour( juce::TextButton::buttonOnColourId, zodiacalui::colour::Bad );
+            s.m_solo.setColour( juce::TextButton::buttonOnColourId, zodiacalui::colour::Accent );
+            s.m_mute.setTooltip( "Mute: this layer falls silent (a tenth of a second); again and it sounds. Nothing of "
+                                 "it is saved." );
+            s.m_solo.setTooltip( "Solo: every layer that is not soloed falls silent; again and the others come back. "
+                                 "Mute wins over Solo." );
+            s.m_mute.onClick = [this, k]
+            {
+                m_proc.setLayerMute( k, !m_proc.layerMuted( k ) );
+                refresh();
+            };
+            s.m_solo.onClick = [this, k]
+            {
+                m_proc.setLayerSolo( k, !m_proc.layerSoloed( k ) );
+                refresh();
+            };
+            addAndMakeVisible( s.m_mute );
+            addAndMakeVisible( s.m_solo );
+        }
+        refresh();
+        startTimerHz( 8 );
+    }
+    /** @brief Stops the clock and lets go of the look and feel. */
+    ~MixerPanel() override
+    {
+        stopTimer();
+        setLookAndFeel( nullptr );
+    }
+    /** @return the width the strips want: a unit per fader, one for a strip without */
+    static int units()
+    {
+        return 3 + 1 + 1 + 1 + 2 + 4;   // the conductors and the keys, figures, drops, bed, the floor's two, the sky's four
+    }
+    /**
+     * @brief The window's fill and the lines between the strips.
+     * @param[in,out] g  the graphics
+     */
+    void paint( juce::Graphics &g ) override
+    {
+        g.fillAll( zodiacalui::colour::Bg );
+        g.setColour( zodiacalui::colour::Edge );
+        for ( size_t k = 1; k < m_strips.size(); ++k )
+            g.drawVerticalLine( m_strips[k].m_left - 2, 8.0f, static_cast<float>( getHeight() - 8 ) );
+    }
+    /** @brief The strips side by side, each as wide as its faders; the faders take what the labels and buttons leave. */
+    void resized() override
+    {
+        const int   pad = 8;
+        const float unit = static_cast<float>( getWidth() - 2 * pad ) / static_cast<float>( units() );
+        float       x = static_cast<float>( pad );
+        for ( Strip &s : m_strips )
+        {
+            const int n = std::max<int>( 1, static_cast<int>( s.m_faders.size() ) );
+            const int x0 = juce::roundToInt( x ), x1 = juce::roundToInt( x + unit * static_cast<float>( n ) );
+            x += unit * static_cast<float>( n );
+            s.m_left = x0;
+            auto r = juce::Rectangle<int>( x0, pad, x1 - x0, getHeight() - 2 * pad ).reduced( 3, 0 );
+            s.m_name.setBounds( r.removeFromTop( 20 ) );
+            auto buttons = r.removeFromBottom( 30 ).reduced( 0, 2 );
+            const int bw = std::min( 30, buttons.getWidth() / 2 );
+            buttons = buttons.withSizeKeepingCentre( 2 * bw, buttons.getHeight() );
+            s.m_mute.setBounds( buttons.removeFromLeft( bw ).reduced( 2, 0 ) );
+            s.m_solo.setBounds( buttons.reduced( 2, 0 ) );
+            if ( s.m_faders.empty() )
+                s.m_none.setBounds( r );
+            const int fw = r.getWidth() / n;
+            for ( auto &f : s.m_faders )
+            {
+                auto c = r.removeFromLeft( fw );
+                f->m_label.setBounds( c.removeFromTop( 16 ) );
+                f->m_slider.setBounds( c.reduced( 2, 2 ) );
+            }
+        }
+    }
+
+private:
+    /** @brief One fader: a level parameter of a layer. */
+    struct Fader
+    {
+        juce::Label  m_label;    ///< its short name
+        juce::Slider m_slider;   ///< the fader
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> m_attach;   ///< its parameter's link
+    };
+    /** @brief One layer's controls. */
+    struct Strip
+    {
+        juce::Label                         m_name;           ///< the layer's name
+        juce::Label                         m_none;           ///< said where it has no level
+        std::vector<std::unique_ptr<Fader>> m_faders;         ///< its levels
+        juce::TextButton                    m_mute{ "M" };    ///< Mute
+        juce::TextButton                    m_solo{ "S" };    ///< Solo
+        int                                 m_left = 0;       ///< where it begins (for the lines between)
+    };
+    /** @brief Brings the buttons up to date (Mute and Solo may have been set elsewhere); a layer that Mute or another's
+     *         Solo silences has its faders and its name dimmed. */
+    void refresh()
+    {
+        bool anySolo = false;
+        for ( int k = 0; k < granular::NumLayers; ++k ) anySolo = anySolo || m_proc.layerSoloed( k );
+        for ( int k = 0; k < granular::NumLayers; ++k )
+        {
+            Strip     &s = m_strips[static_cast<size_t>( k )];
+            const bool muted = m_proc.layerMuted( k ), soloed = m_proc.layerSoloed( k );
+            s.m_mute.setToggleState( muted, juce::dontSendNotification );
+            s.m_solo.setToggleState( soloed, juce::dontSendNotification );
+            const float alpha = muted || ( anySolo && !soloed ) ? 0.45f : 1.0f;
+            s.m_name.setAlpha( alpha );
+            for ( auto &f : s.m_faders ) f->m_slider.setAlpha( alpha );
+        }
+    }
+    /** @brief The clock that keeps refresh() going. */
+    void timerCallback() override { refresh(); }
+
+    ZodiacalProcessor                         &m_proc;     ///< the parameters, and Mute and Solo
+    std::array<Strip, granular::NumLayers>     m_strips;   ///< the strips
+};
+
+/** @brief The mixer's window: closing it hides it, so it keeps its place for the next time; the editor owns it. */
+class MixerWindow final : public juce::DocumentWindow
+{
+public:
+    /**
+     * @brief Makes the window around a panel.
+     * @param[in,out] proc  the processor
+     * @param[in]     laf   the editor's look and feel
+     */
+    MixerWindow( ZodiacalProcessor &proc, juce::LookAndFeel &laf )
+        : juce::DocumentWindow( "Zodiacal: layers", zodiacalui::colour::Bg, juce::DocumentWindow::closeButton )
+    {
+        setUsingNativeTitleBar( true );
+        setContentOwned( new MixerPanel( proc, laf ), false );
+        setResizable( true, false );
+        setResizeLimits( 520, 260, 1600, 900 );
+        centreWithSize( 60 * MixerPanel::units() + 16, 380 );
+    }
+    /** @brief Hides the window; the editor keeps it. */
+    void closeButtonPressed() override { setVisible( false ); }
+};
+}   // namespace
+
+void ZodiacalEditor::toggleMixer()
+{
+    if ( m_mixer == nullptr ) m_mixer = std::make_unique<MixerWindow>( m_proc, m_look );
+    m_mixer->setVisible( !m_mixer->isVisible() );
+    if ( m_mixer->isVisible() ) m_mixer->toFront( true );
+}
+
+void ZodiacalEditor::showSaveMenu()
+{
+    juce::PopupMenu    m;
+    const juce::String own = m_proc.currentUserPreset();
+    const juce::File   ownFile = m_proc.currentUserFile();
+    m.addItem( own.isNotEmpty() ? "Save \"" + own + "\"" : juce::String( "Save" ), own.isNotEmpty(), false,
+               [this, ownFile]
+               {
+                   juce::String why;
+                   if ( !m_proc.saveUserPreset( ownFile, why ) )
+                       juce::AlertWindow::showMessageBoxAsync( juce::MessageBoxIconType::WarningIcon, "Save",
+                                                               "Not saved: " + why );
+               } );
+    m.addItem( "Save as ...", [this] { saveAs(); } );
+    m.addItem( "Load a preset file ...", [this] { loadFromFile(); } );
+    m.addSeparator();
+    m.addItem( "Open your presets' folder",
+               []
+               {
+                   ZodiacalProcessor::presetFolder().createDirectory();
+                   ZodiacalProcessor::presetFolder().startAsProcess();
+               } );
+    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &m_save ) );
+}
+
+void ZodiacalEditor::saveAs()
+{
+    const juce::File folder = ZodiacalProcessor::presetFolder();
+    folder.createDirectory();
+    const juce::String own = m_proc.currentUserPreset();
+    const juce::String suggestion =
+        own.isNotEmpty() ? own + " 2" : "My " + m_proc.getProgramName( m_proc.getCurrentProgram() );
+    m_chooser = std::make_unique<juce::FileChooser>(
+        "Save the sound as your preset", folder.getChildFile( juce::File::createLegalFileName( suggestion ) )
+                                             .withFileExtension( ZodiacalProcessor::PresetExtension ),
+        juce::String( "*" ) + ZodiacalProcessor::PresetExtension );
+    m_chooser->launchAsync( juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles |
+                                juce::FileBrowserComponent::warnAboutOverwriting,
+                            [this]( const juce::FileChooser &fc )
+                            {
+                                const juce::File f = fc.getResult();
+                                if ( f == juce::File() ) return;
+                                juce::String why;
+                                if ( !m_proc.saveUserPreset( f, why ) )
+                                    juce::AlertWindow::showMessageBoxAsync( juce::MessageBoxIconType::WarningIcon,
+                                                                            "Save", "Not saved: " + why );
+                                else
+                                {   // the new file in the list (saveUserPreset read the folder anew)
+                                    fillBank();
+                                    showBankSelection();
+                                }
+                            } );
+}
+
+void ZodiacalEditor::loadFromFile()
+{
+    const juce::File folder = ZodiacalProcessor::presetFolder();
+    folder.createDirectory();
+    m_chooser = std::make_unique<juce::FileChooser>( "Load a preset", folder,
+                                                     juce::String( "*" ) + ZodiacalProcessor::PresetExtension );
+    m_chooser->launchAsync( juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                            [this]( const juce::FileChooser &fc )
+                            {
+                                const juce::File f = fc.getResult();
+                                if ( f.existsAsFile() ) playUserFile( f );
+                            } );
+}
+
+void ZodiacalEditor::playUserFile( const juce::File &file )
+{
+    juce::String why;
+    if ( !m_proc.loadUserPreset( file, why ) )
+        juce::AlertWindow::showMessageBoxAsync( juce::MessageBoxIconType::WarningIcon, "Load", "Not loaded: " + why );
+    showBankSelection();
 }
 
 void ZodiacalEditor::showJamMenu()
@@ -811,13 +1159,20 @@ void ZodiacalEditor::showPage( int index )
     resized();   // the tabs move above a big page
 }
 
+void ZodiacalEditor::showBankSelection()
+{
+    m_shownProgram = m_proc.getCurrentProgram();
+    m_shownUser = m_proc.currentUserPreset();
+    if ( m_shownUser.isNotEmpty() )
+        m_bank.setText( "Yours: " + m_shownUser, juce::dontSendNotification );
+    else
+        m_bank.setSelectedId( m_shownProgram + 1, juce::dontSendNotification );
+}
+
 void ZodiacalEditor::timerCallback()
 {
-    if ( const int p = m_proc.getCurrentProgram(); p != m_shownProgram )
-    {
-        m_shownProgram = p;
-        m_bank.setSelectedId( p + 1, juce::dontSendNotification );
-    }
+    if ( m_proc.getCurrentProgram() != m_shownProgram || m_proc.currentUserPreset() != m_shownUser )
+        showBankSelection();
     {   // the jam's button says the part
         using RT = frame::Settings::JamRoleE;
         const RT           r = frame::Settings::of( ZodiacalProcessor::App ).jamRole();
@@ -903,13 +1258,16 @@ void ZodiacalEditor::resized()
     m_logoArea = header.removeFromLeft( HeaderHeight ).toFloat().reduced( 4.0f );
     m_title.setBounds( header.removeFromLeft( 170 ) );
     m_panic.setBounds( header.removeFromRight( 70 ).reduced( 2, 10 ) );
+    m_mixButton.setBounds( header.removeFromRight( 56 ).reduced( 2, 10 ) );
     m_fill.setBounds( header.removeFromRight( 60 ).reduced( 2, 10 ) );
     m_jamButton.setBounds( header.removeFromRight( 100 ).reduced( 2, 10 ) );
     m_auto.setBounds( header.removeFromRight( 100 ).reduced( 2, 10 ) );
     m_prev.setBounds( header.removeFromLeft( 34 ).reduced( 2, 10 ) );
-    m_bank.setBounds( header.removeFromLeft( std::min( 340, header.getWidth() - 40 ) ).reduced( 2, 10 ) );
+    m_bank.setBounds(
+        header.removeFromLeft( std::clamp( header.getWidth() - 34 - 72 - 64, 120, 340 ) ).reduced( 2, 10 ) );
     m_next.setBounds( header.removeFromLeft( 34 ).reduced( 2, 10 ) );
     m_browse.setBounds( header.removeFromLeft( 72 ).reduced( 2, 10 ) );
+    m_save.setBounds( header.removeFromLeft( 64 ).reduced( 2, 10 ) );
     if ( m_browser.isVisible() ) m_browser.setBounds( getLocalBounds() );
     m_error.setBounds( header.reduced( 8, 10 ) );
     r.removeFromTop( 6 );

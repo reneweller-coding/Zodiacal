@@ -147,6 +147,8 @@ void ZodiacalProcessor::processBlock( juce::AudioBuffer<float> &buffer, juce::Mi
     }
     for ( int i = 0; i < granular::NumParams; ++i )
         m_engine.setParam( static_cast<ParamIdE>( i ), m_raw[static_cast<size_t>( i )]->load( std::memory_order_relaxed ) );
+    // the layers' mixer (18.12.2026): Mute and Solo into the engine, not a parameter (setLayerMute)
+    m_engine.setLayerMix( m_layerMute.load( std::memory_order_relaxed ), m_layerSolo.load( std::memory_order_relaxed ) );
     if ( auto *head = getPlayHead() )   // the host's clock, for Clock Source Host (plan I phase 3)
         if ( const auto pos = head->getPosition() )
             m_engine.setHostClock( pos->getBpm().orFallback( 0.0 ), pos->getPpqPosition().orFallback( -1.0 ),
@@ -233,11 +235,112 @@ int ZodiacalProcessor::getNumPrograms()
     return std::max( 1, granular::numPresets() );
 }
 
+void ZodiacalProcessor::setLayerMute( int layer, bool on )
+{
+    if ( layer < 0 || layer >= granular::NumLayers ) return;
+    const unsigned bit = 1u << layer;
+    if ( on )
+        m_layerMute.fetch_or( bit, std::memory_order_relaxed );
+    else
+        m_layerMute.fetch_and( ~bit, std::memory_order_relaxed );
+}
+
+void ZodiacalProcessor::setLayerSolo( int layer, bool on )
+{
+    if ( layer < 0 || layer >= granular::NumLayers ) return;
+    const unsigned bit = 1u << layer;
+    if ( on )
+        m_layerSolo.fetch_or( bit, std::memory_order_relaxed );
+    else
+        m_layerSolo.fetch_and( ~bit, std::memory_order_relaxed );
+}
+
+juce::File ZodiacalProcessor::presetFolder()
+{
+    return juce::File::getSpecialLocation( juce::File::userDocumentsDirectory )
+        .getChildFile( "Zodiacal" )
+        .getChildFile( "Presets" );
+}
+
+bool ZodiacalProcessor::refreshUserPresets()
+{
+    std::vector<UserPreset> found;
+    for ( const juce::File &f :
+          presetFolder().findChildFiles( juce::File::findFiles, true, juce::String( "*" ) + PresetExtension ) )
+        found.push_back( { f.getFileNameWithoutExtension(), f } );
+    std::sort( found.begin(), found.end(),
+               []( const UserPreset &a, const UserPreset &b ) { return a.m_name.compareNatural( b.m_name ) < 0; } );
+    bool same = found.size() == m_userPresets.size();
+    for ( size_t i = 0; same && i < found.size(); ++i )
+        same = found[i].m_file == m_userPresets[i].m_file;
+    m_userPresets = std::move( found );
+    return !same;
+}
+
+bool ZodiacalProcessor::saveUserPreset( const juce::File &file, juce::String &why )
+{
+    if ( file == juce::File() || file.getFileNameWithoutExtension().trim().isEmpty() )
+    {
+        why = "a preset needs a name";
+        return false;
+    }
+    const juce::File to = file.hasFileExtension( PresetExtension ) ? file : file.withFileExtension( PresetExtension );
+    // the state's XML (every parameter under its key), with the matrix and the name, as a project keeps the sound --
+    // its parameters only: the project's own marks (the program, the map, the morph's slots) stay out
+    const juce::ValueTree state = m_state.copyState();
+    juce::ValueTree       tree( state.getType() );
+    for ( const juce::ValueTree &child : state ) tree.appendChild( child.createCopy(), nullptr );
+    tree.setProperty( "mod", modText(), nullptr );
+    tree.setProperty( "preset", to.getFileNameWithoutExtension(), nullptr );
+    const std::unique_ptr<juce::XmlElement> xml = tree.createXml();
+    to.getParentDirectory().createDirectory();
+    if ( xml == nullptr || !xml->writeTo( to ) )
+    {
+        why = "it could not be written into " + to.getParentDirectory().getFullPathName();
+        return false;
+    }
+    refreshUserPresets();
+    m_userPreset = to.getFileNameWithoutExtension();
+    m_userFile = to;
+    return true;
+}
+
+bool ZodiacalProcessor::loadUserPreset( const juce::File &file, juce::String &why )
+{
+    const std::unique_ptr<juce::XmlElement> xml = juce::XmlDocument::parse( file );
+    if ( xml == nullptr || !xml->hasTagName( m_state.state.getType() ) )
+    {
+        why = file.getFileName() + " is not a Zodiacal preset";
+        return false;
+    }
+    const juce::ValueTree tree = juce::ValueTree::fromXml( *xml );
+    morphOff();
+    for ( int i = 0; i < granular::NumParams; ++i )
+    {
+        const auto  id = static_cast<ParamIdE>( i );
+        const auto &d = granular::paramDesc( id );
+        auto       *p = m_state.getParameter( d.m_key );
+        if ( p == nullptr || granular::keptByPresets( id ) ) continue;   // the listener's own knobs stay
+        const juce::ValueTree v = tree.getChildWithProperty( "id", juce::String( d.m_key ) );
+        // one the file does not name (younger than it) at its default, as a factory preset leaves it
+        const float value = v.isValid() ? static_cast<float>( v.getProperty( "value", d.m_def ) ) : d.m_def;
+        p->setValueNotifyingHost( p->convertTo0to1( value ) );
+    }
+    setModText( tree.getProperty( "mod", juce::String() ).toString() );
+    updateCast( -1, false );   // a player's own preset has no neighbours on the map: no guests (as in Empyrean)
+    m_engine.requestFill();
+    m_userPreset = file.getFileNameWithoutExtension();
+    m_userFile = file;
+    return true;
+}
+
 void ZodiacalProcessor::setCurrentProgram( int index )
 {
     if ( index < 0 || index >= granular::numPresets() ) return;
     morphOff();
     m_program = index;
+    m_userPreset.clear();   // a factory preset plays now
+    m_userFile = juce::File();
     granular::ParamValues v;
     granular::presetValues( index, v );
     for ( int i = 0; i < granular::NumParams; ++i )
@@ -260,6 +363,16 @@ void ZodiacalProcessor::getStateInformation( juce::MemoryBlock &dest )
 {
     auto tree = m_state.copyState();
     tree.setProperty( "program", m_program, nullptr );
+    if ( m_userPreset.isNotEmpty() )   // the player's preset playing, for its name in the header
+    {
+        tree.setProperty( "userPreset", m_userPreset, nullptr );
+        tree.setProperty( "userFile", m_userFile.getFullPathName(), nullptr );
+    }
+    else
+    {   // (a state read back keeps its properties in the tree)
+        tree.removeProperty( "userPreset", nullptr );
+        tree.removeProperty( "userFile", nullptr );
+    }
     tree.setProperty( "mod", modText(), nullptr );
     tree.setProperty( "map",
                       juce::String( m_map.m_on ? 1 : 0 ) + " " + juce::String( m_map.m_x ) + " " +
@@ -284,6 +397,9 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
         {
             auto tree = juce::ValueTree::fromXml( *xml );
             m_program = std::clamp( static_cast<int>( tree.getProperty( "program", 0 ) ), 0, getNumPrograms() - 1 );
+            m_userPreset = tree.getProperty( "userPreset", juce::String() ).toString();
+            m_userFile = m_userPreset.isNotEmpty() ? juce::File( tree.getProperty( "userFile", juce::String() ).toString() )
+                                                   : juce::File();
             m_state.replaceState( tree );
             // a state saved before Depth (Phase 7.3), the chord mask (7.2), the second conductor and Root Every (7.5),
             // the near events (26.11.2026) or the cast with Vary, Form, Answer and Pace (27.11.2026) keeps the sound it
@@ -432,6 +548,8 @@ void ZodiacalProcessor::setSlotFromPreset( int slot, int index )
 void ZodiacalProcessor::applySound( const granular::MorphState &s, double seconds )
 {
     morphOff();
+    m_userPreset.clear();   // a factory preset or the map's blend plays now
+    m_userFile = juce::File();
     m_engine.beginGlide( seconds );
     for ( int i = 0; i < granular::NumParams; ++i )
     {

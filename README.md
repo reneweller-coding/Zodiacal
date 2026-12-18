@@ -32,6 +32,16 @@ for, transposed as little as possible. Up to 262,144 grains sound at once.
   **Browse** in the header finds them by name, corner and mood; a star marks a favourite, the
   ring beside it "never again" -- the arrows and the journeys pass such a preset by, the map and the menu still reach
   it (both lists in %APPDATA%\Zodiacal\Zodiacal.frame).
+- **Your presets** (18.12.2026, as in Empyrean): **Save** in the header writes the whole sound -- every parameter and
+  the matrix, as Zodiacal's state XML -- into a file `<name>.zodiacal` (a file chooser in Documents\Zodiacal\Presets),
+  loads one from anywhere, or opens the folder. The folder's presets come first in the presets' menu ("Your presets")
+  and in the browser ("Yours"); one playing shows as "Yours: <name>". The listener's own knobs (the cast, Vary, Form,
+  Pace, Spread, the clock, MPE, the morph) stay as a factory preset leaves them.
+- **Mix** (18.12.2026, as in Noctuary): **Mix** in the header opens the layers' mixer -- Conductor, Brain 2, Played,
+  Figures, Drops, Bed, Floor (ground, sub, Spread) and Sky, each with its own levels as faders where it has any, and
+  Mute and Solo (Mute wins). They fade in a tenth of a second and are not part of the sound: no preset, project,
+  undo or dice sees them; they outlast the editor. While a layer is held down, the leveler and the floor's match
+  hold their levels. With nothing muted or soloed every sample is as before.
 - **Map, routes, journeys** (after Empyrean): every preset a point from dark to bright and still to moving; a cursor
   that plays the blend of the presets round it, walks over the map, and 86 journeys -- presets in a row, each held for
   minutes and glided into the next, the grains moving over into the next corpus one by one.

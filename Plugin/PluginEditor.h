@@ -14,6 +14,7 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -214,6 +215,19 @@ private:
     bool                                m_loading = false;   ///< load() is filling the rows
 };
 
+/** @brief The bank's menu: says before it opens, so the player's presets can be read from their folder anew. */
+class BankBox final : public juce::ComboBox
+{
+public:
+    /** @brief Calls onBeforePopup, then opens the menu. */
+    void showPopup() override
+    {
+        if ( onBeforePopup ) onBeforePopup();
+        juce::ComboBox::showPopup();
+    }
+    std::function<void()> onBeforePopup;   ///< called before the menu opens
+};
+
 /** @brief The panel (see the file comment). */
 class ZodiacalEditor final : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer
 {
@@ -240,8 +254,23 @@ private:
      * @param[in] index  the page
      */
     void showPage( int index );
-    /** @brief Fills the bank's menu, grouped. */
+    /** @brief Fills the bank's menu: the player's presets first ("Your presets"), then the factory's, grouped. */
     void fillBank();
+    /** @brief The bank's menu shows what plays: the player's preset ("Yours: name") or the factory's. */
+    void showBankSelection();
+    /** @brief Shows the layers' mixer window, or hides it if it is showing (18.12.2026). */
+    void toggleMixer();
+    /** @brief The Save button's menu: save the player's preset playing, save as, load a file, the folder. */
+    void showSaveMenu();
+    /** @brief Saves the sound as a preset file, the place and name from a file chooser in the presets' folder. */
+    void saveAs();
+    /** @brief Plays a preset file chosen with a file chooser. */
+    void loadFromFile();
+    /**
+     * @brief Plays one of the player's preset files and tells the player when it cannot.
+     * @param[in] file  the file
+     */
+    void playUserFile( const juce::File &file );
     /** @brief Opens the preset browser on the factory bank (its groups as sections, the moods as groups). */
     void openBrowser();
     /** @brief The family jam's menu: Off, Lead, Follow, "Hear leader", and what is heard (21.11.2026, Jam.h). */
@@ -281,7 +310,8 @@ private:
     frame::Backdrop                          m_backdrop;      ///< the picture behind
     juce::Rectangle<float>                   m_logoArea;      ///< where the logo is drawn
     juce::Label                              m_title;         ///< the name
-    juce::ComboBox                           m_bank;          ///< the factory presets
+    BankBox                                  m_bank;          ///< the player's presets and the factory's
+    static constexpr int                     UserIdBase = 1 << 20;   ///< the player's presets' ids in m_bank: past it
     juce::TextButton                         m_prev{ "<" };   ///< the previous preset
     juce::TextButton                         m_next{ ">" };   ///< the next
     juce::TextButton                         m_browse{ "Browse" };   ///< opens the preset browser (21.11.2026)
@@ -289,6 +319,13 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_autoBinding;   ///< bound to Autoplay
     juce::TextButton                         m_fill{ "Fill" };     ///< the conductor fills its chord at once
     juce::TextButton                         m_panic{ "Panic" };   ///< everything silent
+    juce::TextButton                         m_save{ "Save" };     ///< the player's presets: save, load (18.12.2026)
+    juce::TextButton                         m_mixButton{ "Mix" }; ///< the layers' mixer (18.12.2026)
+    /** @brief The layers' mixer window (a strip per layer: its levels, Mute, Solo), made on first use; hidden, not
+     *         destroyed, when closed, and destroyed before the look and feel is let go. */
+    std::unique_ptr<juce::DocumentWindow>    m_mixer;
+    std::unique_ptr<juce::FileChooser>       m_chooser;       ///< the preset file chooser while it is open
+    juce::String                             m_shownUser;     ///< the player's preset the menu shows, empty none
     juce::TextButton                         m_jamButton{ "Jam: off" };   ///< the family jam's menu (21.11.2026)
     juce::Label                              m_error;         ///< why the engine did not open
     GrainView                                m_view;          ///< the picture of what plays

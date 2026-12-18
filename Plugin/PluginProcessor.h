@@ -17,8 +17,10 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <array>
+#include <atomic>
 #include <mutex>
 #include <string>
+#include <vector>
 
 /** @brief The processor. */
 class ZodiacalProcessor final : public juce::AudioProcessor, private juce::Timer
@@ -258,6 +260,82 @@ public:
     /** @brief The family jam's line for the panel. @return who leads, who follows, what is heard */
     juce::String jamStatus() const { return m_jam.status(); }
 
+    /**
+     * @name The layers' mixer (18.12.2026, as in Noctuary 1296098)
+     * Mute and Solo for the parts of the sound (granular::LayerE: the conductor, Brain 2, the played keys, the figures,
+     * the drops, the bed, the floor, the sky), a listening aid (granular::Engine::setLayerMix). They live here, in
+     * the processor, so they outlast the editor being closed and opened again, and go into the engine every block.
+     * They are not parameters: no preset, project, undo step or automation lane holds them, and no dice throw them --
+     * like a desk's solo button they are for listening now.
+     * @{ */
+    /**
+     * @brief Mutes or unmutes a layer. Any thread.
+     * @param[in] layer  a granular::LayerE (others are ignored)
+     * @param[in] on     true: silent
+     */
+    void setLayerMute( int layer, bool on );
+    /**
+     * @brief Solos a layer or lets it go. Any thread.
+     * @param[in] layer  a granular::LayerE (others are ignored)
+     * @param[in] on     true: while any layer is soloed, the ones that are not fall silent
+     */
+    void setLayerSolo( int layer, bool on );
+    /** @brief Whether a layer is muted. Any thread. @param[in] layer a granular::LayerE @return true when muted */
+    bool layerMuted( int layer ) const
+    {
+        return layer >= 0 && layer < 32 && ( ( m_layerMute.load( std::memory_order_relaxed ) >> layer ) & 1u ) != 0u;
+    }
+    /** @brief Whether a layer is soloed. Any thread. @param[in] layer a granular::LayerE @return true when soloed */
+    bool layerSoloed( int layer ) const
+    {
+        return layer >= 0 && layer < 32 && ( ( m_layerSolo.load( std::memory_order_relaxed ) >> layer ) & 1u ) != 0u;
+    }
+    /** @} */
+
+    /**
+     * @name The player's own presets (18.12.2026, as in Empyrean)
+     * The whole sound -- every parameter in the state's XML and the matrix -- as a file "<name>.zodiacal" in
+     * Documents/Zodiacal/Presets (or wherever the player saves one). Loaded, it sets what a factory preset sets (the
+     * listener's own knobs, granular::keptByPresets, stay) and shows as "Yours: <name>", its file's name.
+     * @{ */
+    /** @brief One of the player's presets in the folder. */
+    struct UserPreset
+    {
+        juce::String m_name;   ///< its name (its file's, without the extension)
+        juce::File   m_file;   ///< its file
+    };
+    /** @brief The extension of a preset file. */
+    static constexpr const char *PresetExtension = ".zodiacal";
+    /** @brief Where the player's presets live: Documents/Zodiacal/Presets. @return the folder */
+    static juce::File presetFolder();
+    /** @brief The player's presets as last read from the folder, by name. @return them */
+    const std::vector<UserPreset> &userPresets() const { return m_userPresets; }
+    /**
+     * @brief Reads the folder again.
+     * @return true when the list changed
+     */
+    bool refreshUserPresets();
+    /**
+     * @brief Saves the sound now (every parameter and the matrix) as a preset file; it becomes the preset playing.
+     * @param[in]  file  where (".zodiacal" is added when it has no extension)
+     * @param[out] why   receives the reason when it cannot
+     * @return true when written
+     */
+    bool saveUserPreset( const juce::File &file, juce::String &why );
+    /**
+     * @brief Plays a preset file: its parameters but the listener's (keptByPresets; one it does not name at its
+     *        default) and its matrix, as a factory preset's are set; Morph A - B lets go, no guests.
+     * @param[in]  file  the file
+     * @param[out] why   receives the reason when it cannot
+     * @return true when it plays
+     */
+    bool loadUserPreset( const juce::File &file, juce::String &why );
+    /** @return the player's preset playing (its name), empty while a factory preset or a blend plays */
+    juce::String currentUserPreset() const { return m_userPreset; }
+    /** @return the file of the player's preset playing (none while a factory preset plays) */
+    juce::File currentUserFile() const { return m_userFile; }
+    /** @} */
+
 private:
     /** @return the host's parameters, from the table, each under its key and granular::hostName() */
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
@@ -310,6 +388,12 @@ private:
     frame::JamBus           m_jam{ App };            ///< the family jam's bus (Jam.h)
     int                     m_jamPostedRoot = -1;    ///< audio thread, leading: the root posted last
     int                     m_jamPostedScale = -1;   ///< audio thread, leading: the scale posted last
+    /** @var std::atomic\<unsigned\> m_layerMute
+     *  @brief The layers' mixer: the muted layers as bits (setLayerMute); m_layerSolo the soloed ones. */
+    std::atomic<unsigned>   m_layerMute{ 0u }, m_layerSolo{ 0u };   ///< m_layerSolo: the soloed layers as bits
+    std::vector<UserPreset> m_userPresets;   ///< the player's presets in the folder (refreshUserPresets)
+    juce::String            m_userPreset;    ///< the player's preset playing, empty none
+    juce::File              m_userFile;      ///< its file
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( ZodiacalProcessor )
 };

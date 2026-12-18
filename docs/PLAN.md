@@ -510,6 +510,23 @@ with the fix below.
 - Listening: hoerprobe12 (work/renders/hoerprobe12) -- twenty presets of the moods not heard before, from a cold start,
   three minutes each, **at the bank's own levels** (not levelled one by one).
 
+## The layers' mixer and the player's presets (18.12.2026)
+
+- **Mix** (as in Noctuary a384714/1296098): Mute and Solo for eight layers (granular::LayerE) -- the conductor, Brain 2,
+  the played keys, the figures and near events, the drops, the bed (grains: each request carries its layer in bits
+  8 .. 11 of m_bus, Engine::pushRequest; the GPU's render kernel scales a grain by its layer's gain on the line across
+  the block, renderKernel<true>, only while a layer is off one -- at rest renderKernel<false>, the kernel as before),
+  the floor (ground, sub and Spread together, after the floor's ceiling in mixDown) and the sky (rendered alone and
+  laid in while it fades). Engine::setLayerMix(mute, solo), read once per GPU block, 0.1 s linear. The processor owns
+  the masks; not a parameter. While a layer of grains is held down the leveler holds its gain and FloorMatch its
+  levels (setHold). The cloud's split by who began a note cost nothing on this path, so the conductors and the keys
+  are three strips. Checked: zodi_render "Cloud Bowl" 20 s, old and new exe the same file (sha256 b1b2204b67c8a0ab);
+  selftest LayerMix (set and let go before a note: the same samples; the fade's line; Mute; Solo; Mute over Solo).
+- **Your presets** (as in Empyrean): files `<name>.zodiacal` -- the state's XML (every parameter, "mod", "preset") --
+  in Documents/Zodiacal/Presets; Save / Save as (file chooser) / Load a file / the folder under **Save** in the header;
+  listed first in the menu ("Your presets") and the browser ("Yours"). Loading sets what a factory preset sets
+  (keptByPresets stay), no guests. Not in the journeys or the map.
+
 ## Open
 
 - **The sound plan, Phase 7 (docs/PLAN_SOUND.md, 18.11.2026):** the user on 0.6.0 -- still far too little bass, too
@@ -529,8 +546,7 @@ with the fix below.
 - pluginval (13.11.2026): one segfault ten seconds in, in the first run right after another session's GPU job had
   ended; thirteen runs since, all clean. Watch for it.
 - Listening (the user): the archetypes, the palettes, the Drops, the Haze at 100,000 grains a second.
-- Next phases to discuss: user presets and the browser (Frame's PresetBrowser),
-  own recordings as a corpus (a folder of WAV/FLAC), descriptor targets drawn from a picture or a recording (Find by
+- Next phases to discuss: own recordings as a corpus (a folder of WAV/FLAC), descriptor targets drawn from a picture or a recording (Find by
   sound), morph between presets, the family jam, Quest, the manual, a release.
 - Clips are loaded whole; a large palette is trimmed to the card's budget (768 MB per generation). Excerpts per clip
   would give more variety per megabyte.
