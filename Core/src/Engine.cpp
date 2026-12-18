@@ -459,6 +459,17 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         m_floorMatch.setAims( FloorBassAim, FloorSubAim );
     }
     for ( auto &b : m_floorBuf ) b.assign( static_cast<size_t>( n ), 0.0f );
+    for ( auto &b : m_skyBuf ) b.assign( static_cast<size_t>( n ), 0.0f );
+    {   // the layers' mixer (18.12.2026): a prepared engine starts where Mute and Solo stand, without a fade
+        const unsigned mute = m_layerMute.load( std::memory_order_relaxed ),
+                       solo = m_layerSolo.load( std::memory_order_relaxed );
+        for ( int k = 0; k < NumLayers; ++k )
+        {
+            const bool muted = ( ( mute >> k ) & 1u ) != 0u, soloed = ( ( solo >> k ) & 1u ) != 0u;
+            m_layerGain[k] = m_layerFrom[k] = muted || ( solo != 0u && !soloed ) ? 0.0f : 1.0f;
+            m_layerView[k].store( m_layerGain[k], std::memory_order_relaxed );
+        }
+    }
     for ( auto &gv : m_ground ) gv = Voice{};
     for ( auto &gv : m_groundR ) gv = Voice{};
     for ( auto &bv : m_bed ) bv = Voice{};
@@ -544,6 +555,27 @@ float Engine::param( ParamIdE id ) const
 {
     const int i = static_cast<int>( id );
     return i >= 0 && i < NumParams ? m_params[i].load( std::memory_order_relaxed ) : 0.0f;
+}
+
+const char *layerName( int layer )
+{
+    static const char *const names[NumLayers] = { "Conductor", "Brain 2", "Played", "Figures",
+                                                  "Drops",     "Bed",     "Floor",  "Sky" };
+    return layer >= 0 && layer < NumLayers ? names[layer] : "";
+}
+
+void Engine::setLayerMix( unsigned muteMask, unsigned soloMask )
+{
+    constexpr unsigned all = ( 1u << NumLayers ) - 1u;
+    m_layerMute.store( muteMask & all, std::memory_order_relaxed );
+    m_layerSolo.store( soloMask & all, std::memory_order_relaxed );
+}
+
+bool Engine::layersAtOne( int first, int last ) const
+{
+    for ( int k = first; k < last; ++k )
+        if ( m_layerFrom[k] != 1.0f || m_layerGain[k] != 1.0f ) return false;
+    return true;
 }
 
 void Engine::setParams( const ParamValues &values )
@@ -2605,6 +2637,21 @@ void Engine::pushRequest( const GrainRequest &r, int gen, int voice, float pan, 
     GrainRequest q = r;
     q.m_slot = slot;
     unitRange( q, gen, voice );
+    {   // the layers' mixer (18.12.2026): the grain carries its layer above its bus, for the GPU's gain on it
+        int layer = LAYER_FLOOR;
+        if ( voice >= 0 && voice < MaxVoices )
+        {
+            const int src = m_voices[static_cast<size_t>( voice )].m_source;
+            layer = src == GRAIN_CONDUCTOR ? LAYER_CONDUCTOR : src == GRAIN_SECOND ? LAYER_SECOND : LAYER_PLAYED;
+        }
+        else if ( voice == DropStream )
+            layer = LAYER_DROPS;
+        else if ( voice >= FigureStream )
+            layer = LAYER_FIGURES;
+        else if ( voice >= BedStream )
+            layer = LAYER_BED;
+        q.m_bus |= layer << GrainGroupShift;
+    }
     m_requests.push_back( q );
     const std::int64_t now = m_renderPos.load( std::memory_order_relaxed );
     m_lives.push( { now + q.m_onsetSample + static_cast<std::int64_t>( q.m_length ) + m_cfg.m_gpuBlock, slot, gen } );
@@ -3865,7 +3912,19 @@ void Engine::mixDown( int n )
         int                                 chord[ClusterBrain::Slots];
         const int                           count = conductorsSounding( chord );
         const std::function<double( int )> freq = [this]( int note ) { return frequencyOf( note ); };
-        m_sky.render( sp, freq, chord, count, m_rootPc, SkyLevel, nl, nr, fl, fr, n );
+        if ( layersAtOne( LAYER_SKY, LAYER_SKY + 1 ) )
+            m_sky.render( sp, freq, chord, count, m_rootPc, SkyLevel, nl, nr, fl, fr, n );
+        else
+        {   // the layers' mixer (18.12.2026): the sky alone, then laid in on the line across the block; muted it still
+            // runs, so it comes back where it would be
+            float *sky[4] = { m_skyBuf[0].data(), m_skyBuf[1].data(), m_skyBuf[2].data(), m_skyBuf[3].data() };
+            for ( float *b : sky ) std::fill_n( b, n, 0.0f );
+            m_sky.render( sp, freq, chord, count, m_rootPc, SkyLevel, sky[0], sky[1], sky[2], sky[3], n );
+            float *const dst[4] = { nl, nr, fl, fr };
+            for ( int c = 0; c < 4; ++c )
+                for ( int i = 0; i < n; ++i )
+                    dst[c][i] += ramp( m_layerFrom[LAYER_SKY], m_layerGain[LAYER_SKY], i ) * sky[c][i];
+        }
     }
 
     // The feedback loop's return (Noctuary's): what the last block wrote into the ring comes back into the near plane,
@@ -4474,6 +4533,9 @@ void Engine::mixDown( int n )
         renderSub( n );
         const float floor = cur( ParamIdE::FLOOR ), keep = 1.0f - floor;
         const float ground = cur( ParamIdE::GROUND ), sub = cur( ParamIdE::SUB );
+        // while the mixer holds anything but the floor down, the match holds the floor's levels: it sets them by what
+        // the rest holds, and would take the floor away with it (18.12.2026)
+        m_floorMatch.setHold( !layersAtOne( 0, LAYER_FLOOR ) || !layersAtOne( LAYER_SKY, LAYER_SKY + 1 ) );
         if ( floor > 0.0f )
             m_floorMatch.process( nl, nr, gL, gR, sL, sR, oL, oR, n );
         else
@@ -4489,6 +4551,7 @@ void Engine::mixDown( int n )
             dbToGain( cur( ParamIdE::SUB_CEILING ) ) / std::max( dbToGain( m_base[ParamIdE::MASTER] ), 1.0e-3f );
         const float hold = std::exp( -1.0f / ( 0.5f * fs ) );
         const float att = 1.0f - std::exp( -1.0f / ( 0.005f * fs ) ), rel = 1.0f - std::exp( -1.0f / ( 0.5f * fs ) );
+        const bool  floorAtOne = layersAtOne( LAYER_FLOOR, LAYER_FLOOR + 1 );
         for ( int i = 0; i < n; ++i )
         {
             const float l = keep * ( ground * gL[i] + sub * sL[i] ) + floor * oL[i];
@@ -4497,8 +4560,17 @@ void Engine::mixDown( int n )
             m_floorPeak = peak > m_floorPeak ? peak : m_floorPeak * hold;
             const float target = m_floorPeak > ceiling ? ceiling / m_floorPeak : 1.0f;
             m_floorLim += ( target < m_floorLim ? att : rel ) * ( target - m_floorLim );
-            nl[i] += l * m_floorLim;
-            nr[i] += r * m_floorLim;
+            if ( floorAtOne )
+            {
+                nl[i] += l * m_floorLim;
+                nr[i] += r * m_floorLim;
+            }
+            else
+            {   // the layers' mixer (18.12.2026): past the floor's ceiling, so its peak holds what it would
+                const float gm = ramp( m_layerFrom[LAYER_FLOOR], m_layerGain[LAYER_FLOOR], i );
+                nl[i] += l * m_floorLim * gm;
+                nr[i] += r * m_floorLim * gm;
+            }
         }
     }
     // the tonal balance, on everything with the floor in it
@@ -5140,9 +5212,41 @@ void Engine::renderBlock()
                       ( 1.0f - std::exp( -static_cast<float>( dt ) / 4.0f ) );
     }
 
-    // 4. The GPU.
-    if ( !m_gpu.render( m_requests.data(), static_cast<int>( m_requests.size() ), m_highWater, m_gpuOut.data() ) )
-        std::fill( m_gpuOut.begin(), m_gpuOut.end(), 0.0f );
+    {   // The layers' mixer (18.12.2026, as in Noctuary a384714): Mute silences a layer, a Solo every layer that is not
+        // one, Mute wins; each layer on a straight line over LayerFadeSec, which ends exactly at 0 or 1
+        const unsigned mute = m_layerMute.load( std::memory_order_relaxed ),
+                       solo = m_layerSolo.load( std::memory_order_relaxed );
+        const float    step = static_cast<float>( dt ) / LayerFadeSec;
+        for ( int k = 0; k < NumLayers; ++k )
+        {
+            const bool  muted = ( ( mute >> k ) & 1u ) != 0u, soloed = ( ( solo >> k ) & 1u ) != 0u;
+            const float t = muted || ( solo != 0u && !soloed ) ? 0.0f : 1.0f;
+            m_layerFrom[k] = m_layerGain[k];
+            if ( m_layerGain[k] < t )
+                m_layerGain[k] = std::min( t, m_layerGain[k] + step );
+            else if ( m_layerGain[k] > t )
+                m_layerGain[k] = std::max( t, m_layerGain[k] - step );
+            m_layerView[k].store( m_layerGain[k], std::memory_order_relaxed );
+        }
+    }
+
+    // 4. The GPU (the grains' layers by the mixer; the floor's and the sky's are scaled in mixDown).
+    bool rendered = false;
+    if ( layersAtOne( 0, LAYER_FLOOR ) )
+        rendered = m_gpu.render( m_requests.data(), static_cast<int>( m_requests.size() ), m_highWater, m_gpuOut.data() );
+    else
+    {
+        float from[GrainGroups], to[GrainGroups];
+        for ( int k = 0; k < GrainGroups; ++k )
+        {
+            const bool grains = k < LAYER_FLOOR;   // the ground's grains are the floor's: scaled with the sub
+            from[k] = grains ? m_layerFrom[k] : 1.0f;
+            to[k] = grains ? m_layerGain[k] : 1.0f;
+        }
+        rendered = m_gpu.render( m_requests.data(), static_cast<int>( m_requests.size() ), m_highWater, m_gpuOut.data(),
+                                 from, to );
+    }
+    if ( !rendered ) std::fill( m_gpuOut.begin(), m_gpuOut.end(), 0.0f );
     m_gpuMs.store( 0.98f * m_gpuMs.load( std::memory_order_relaxed ) + 0.02f * m_gpu.lastGpuMs(), std::memory_order_relaxed );
     m_birthRate.store( 0.995f * m_birthRate.load( std::memory_order_relaxed ) +
                            0.005f * static_cast<float>( m_requests.size() / dt ),
@@ -5211,8 +5315,12 @@ void Engine::renderBlock()
         for ( int i = 0; i < 4 * n; ++i ) pw += static_cast<double>( g[i] ) * g[i];
         for ( int i = 6 * n; i < 8 * n; ++i ) pw += static_cast<double>( g[i] ) * g[i];   // the near voices'
         const float db = static_cast<float>( 10.0 * std::log10( pw / ( 2.0 * n ) + 1e-20 ) );
-        const float want = m_leveler.process( db, static_cast<float>( n / fs ), m_cur[ParamIdE::LEVELER] );
-        const float to = dbToGain( want ), from = m_levGain, step = ( to - from ) / static_cast<float>( n );
+        // while the mixer holds a layer of grains down, the leveler holds its gain: it would ride the rest up, and
+        // bring it back that much too loud (18.12.2026)
+        const float to = layersAtOne( 0, LAYER_FLOOR )
+                             ? dbToGain( m_leveler.process( db, static_cast<float>( n / fs ), m_cur[ParamIdE::LEVELER] ) )
+                             : m_levGain;
+        const float from = m_levGain, step = ( to - from ) / static_cast<float>( n );
         for ( int c : { 0, 1, 2, 3, 6, 7 } )
             for ( int i = 0; i < n; ++i ) g[c * n + i] *= from + step * static_cast<float>( i + 1 );
         m_levGain = to;

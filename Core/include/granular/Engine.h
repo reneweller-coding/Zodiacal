@@ -161,6 +161,30 @@ enum GrainSourceE : int
     GRAIN_FIGURE = 6       ///< a figure
 };
 
+/**
+ * @brief The layers' mixer (18.12.2026, as in Noctuary 1296098): the parts of the sound that Mute and Solo act on.
+ *        The first six are grains and are scaled on the GPU by the layer each grain carries (GrainGroupShift); the
+ *        floor (the ground's grains, the sub, Spread's sines) and the sky are scaled where they join the mix.
+ */
+enum LayerE : int
+{
+    LAYER_CONDUCTOR = 0,   ///< the conductor's notes (its guests' too)
+    LAYER_SECOND = 1,      ///< the second conductor's (Brain 2)
+    LAYER_PLAYED = 2,      ///< the keys, by hand or from the host
+    LAYER_FIGURES = 3,     ///< the figures and the near events
+    LAYER_DROPS = 4,       ///< the drops
+    LAYER_BED = 5,         ///< the bed under thin passages
+    LAYER_FLOOR = 6,       ///< the floor: the ground, the sub and Spread's sines
+    LAYER_SKY = 7,         ///< the four sounds of space (Saturn, Perseus, the star, the plasma)
+    NumLayers = 8          ///< how many
+};
+static_assert( NumLayers <= GrainGroups, "every layer has a group on the GPU" );
+/**
+ * @param[in] layer  a LayerE
+ * @return its name as the mixer shows it ("" out of range)
+ */
+const char *layerName( int layer );
+
 /** @brief Where the corpus stands, for the panel. */
 struct CorpusStatus
 {
@@ -495,6 +519,34 @@ public:
      * @param[in] v  0 .. 1
      */
     void setPressure( float v ) { m_pressure.store( v, std::memory_order_relaxed ); }
+    /**
+     * @brief The layers' mixer (18.12.2026, as in Noctuary a384714): which layers are muted and which soloed -- a
+     *        listening aid, as a desk's Mute and Solo are, and not a parameter.
+     *
+     * A muted layer falls silent; while any layer is soloed, every layer that is not falls silent too, and Mute wins
+     * over Solo. Each layer fades to its new gain in a straight line over LayerFadeSec. Nothing of it is a parameter,
+     * so presets, projects and the undo history never see it. While a layer of grains is held down the leveler and
+     * the floor's match hold their levels (they would ride the rest up and bring it back too loud). With nothing
+     * muted or soloed every sample is as it was. Any thread; read once per GPU block.
+     * @param[in] muteMask  bit k set: LayerE k muted (bits past NumLayers are ignored)
+     * @param[in] soloMask  bit k set: LayerE k soloed
+     */
+    void setLayerMix( unsigned muteMask, unsigned soloMask );
+    /** @return the mute mask setLayerMix() was last given */
+    unsigned layerMuteMask() const { return m_layerMute.load( std::memory_order_relaxed ); }
+    /** @return the solo mask setLayerMix() was last given */
+    unsigned layerSoloMask() const { return m_layerSolo.load( std::memory_order_relaxed ); }
+    /**
+     * @brief A layer's gain from the mixer as the last block left it (for the tests and the panel).
+     * @param[in] layer  a LayerE
+     * @return 0 silent .. 1 as it is
+     */
+    float layerGain( int layer ) const
+    {
+        return layer >= 0 && layer < NumLayers ? m_layerView[layer].load( std::memory_order_relaxed ) : 1.0f;
+    }
+    /** @brief How long Mute or Solo takes to fade a layer out or in, seconds: a straight line. */
+    static constexpr float LayerFadeSec = 0.1f;
     /**
      * @brief The host's clock for Clock Source Host (plan I phase 3): its tempo and, while it plays, where it stands.
      *        Audio thread, before process().
@@ -1179,6 +1231,21 @@ private:
     float              m_patinaDc[4] = {};      ///< the DC blocker ahead of it
     float              m_floorPeak = 0.0f;      ///< the floor's ceiling: its peak, held
     float              m_floorLim = 1.0f;       ///< and its gain
+    /** @var std::atomic\<unsigned\> m_layerMute
+     *  @brief The layers' mixer (setLayerMix): the muted layers as bits; m_layerSolo the soloed ones. Written from any
+     *         thread, read once per GPU block (renderBlock). */
+    std::atomic<unsigned> m_layerMute{ 0u }, m_layerSolo{ 0u };   ///< m_layerSolo: the soloed layers as bits
+    /// each layer's gain from the mixer at the end of this GPU block (m_layerFrom: at its start); both all ones at rest
+    float m_layerGain[NumLayers] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+    float m_layerFrom[NumLayers] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };   ///< at the block's start
+    std::atomic<float> m_layerView[NumLayers] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };   ///< layerGain()
+    std::vector<float> m_skyBuf[4];   ///< the sky alone while the mixer fades it (near L R, far L R)
+    /**
+     * @param[in] first  the first layer
+     * @param[in] last   one past the last
+     * @return whether the layers first .. last-1 stand at one through this block
+     */
+    bool layersAtOne( int first, int last ) const;
 
     // the panel's grains
     mutable std::mutex     m_dotMutex;         ///< guards m_dots

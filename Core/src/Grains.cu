@@ -68,6 +68,13 @@ struct DevClip
     int   m_units;       ///< how many (one every UnitHop frames, the silent ones too)
 };
 
+/** @brief The layers' mixer for one block (18.12.2026): each layer's gain at its start and at its end. */
+struct LayerGains
+{
+    float m_from[GrainGroups];   ///< at the block's start
+    float m_to[GrainGroups];     ///< at its end
+};
+
 /** @brief A slot: a live grain (64 bytes). */
 struct DevGrain
 {
@@ -86,7 +93,7 @@ struct DevGrain
     int   m_lo;       ///< its clip's first frame
     int   m_hi;       ///< one past its clip's last
     int   m_loop;     ///< its clip loops
-    int   m_bus;      ///< 0 near and far, 1 the floor, 2 clear (near) and far
+    int   m_bus;      ///< 0 near and far, 1 the floor, 2 clear (near) and far; its layer in bits 8 .. 11 (the mixer)
 };
 static_assert( sizeof( DevGrain ) == 64, "a slot is 64 bytes" );
 
@@ -594,11 +601,12 @@ __global__ void __launch_bounds__( SelectThreads )
     // note explains costs, and the dice are half as loud
     // (not the floor's: a palette without low tones -- Glass & Ice -- grounds itself on its noise; Dust Shard's bass
     // fell to -17 dB without it)
-    const bool  tonalAsk = r.m_noise < TonalAsk && r.m_bus != 1;
+    const int   bus = r.m_bus & 0xff;   // its low byte (the layer stands above it, GrainGroupShift)
+    const bool  tonalAsk = r.m_noise < TonalAsk && bus != 1;
     const float temperature = tonalAsk ? 0.5f * r.m_temperature : r.m_temperature;
     // foreign notes cost on the voices' buses only: an inharmonic palette's units read as several notes, and the
     // floor's ground, low-passed under its second harmonic, would ground itself on noise without low partials
-    const float foreignCost = r.m_bus != 1 ? ForeignCost : 0.0f;
+    const float foreignCost = bus != 1 ? ForeignCost : 0.0f;
     // the units it may choose from (26.11.2026): the near events' colour, or the palette without it
     int lo = 0, hi = nUnits;
     if ( r.m_unitHi > r.m_unitLo )
@@ -735,9 +743,13 @@ __global__ void __launch_bounds__( SelectThreads )
  * @param[in]     audio0     generation 0's audio, 16-bit stereo frames
  * @param[in]     audio1     generation 1's
  * @param[out]    partial    OutChannels x n per block
+ * @param[in]     mix        the layers' mixer (18.12.2026): each layer's gain at the block's start and end (Mix only)
+ * @tparam        Mix        false: every layer at one, the kernel as it always was; true: each grain scaled by its
+ *                           layer's gain on the line across the block, a layer silent all through skipped
  */
+template <bool Mix>
 __global__ void renderKernel( DevGrain *__restrict__ grains, int highWater, const short2 *__restrict__ audio0,
-                              const short2 *__restrict__ audio1, float *__restrict__ partial )
+                              const short2 *__restrict__ audio1, float *__restrict__ partial, LayerGains mix )
 {
     __shared__ DevGrain sg[GrainsPerBlock];
     const int           n = blockDim.x;
@@ -759,6 +771,15 @@ __global__ void renderKernel( DevGrain *__restrict__ grains, int highWater, cons
         if ( G.m_length <= 0 ) continue;
         const int a = G.m_age + i;
         if ( a < 0 || a >= G.m_length ) continue;
+        [[maybe_unused]] float gm = 1.0f;   // the mixer's gain on this grain's layer (Mix)
+        if constexpr ( Mix )
+        {
+            const int   k = ( G.m_bus >> GrainGroupShift ) & ( GrainGroups - 1 );
+            const float g0 = mix.m_from[k], g1 = mix.m_to[k];
+            if ( g0 == 0.0f && g1 == 0.0f ) continue;
+            gm = g0 + ( g1 - g0 ) * static_cast<float>( i + 1 ) / static_cast<float>( n );
+        }
+        const int bus = G.m_bus & 0xff;
         const float w = window( ( static_cast<float>( a ) + 0.5f ) / static_cast<float>( G.m_length ), G.m_shape, G.m_flat );
         const float p = G.m_frac + G.m_inc * static_cast<float>( i );
         const float pf = floorf( p );
@@ -780,14 +801,19 @@ __global__ void renderKernel( DevGrain *__restrict__ grains, int highWater, cons
         const float   m = 0.5f * ( l + r ), sd = 0.5f * ( l - r ) * G.m_width;
         l = ( m + sd ) * w;
         r = ( m - sd ) * w;
-        if ( G.m_bus == 1 )
+        if constexpr ( Mix )
+        {
+            l *= gm;
+            r *= gm;
+        }
+        if ( bus == 1 )
         {   // the floor: on its own bus, so that its level can be set by what the rest holds (FloorMatch)
             gl += G.m_gainL * l;
             gr += G.m_gainR * r;
             continue;
         }
         const float nearShare = 1.0f - G.m_far;
-        if ( G.m_bus == 2 )
+        if ( bus == 2 )
         {   // a near voice (Phase 7.3): its near share past the blur and the ensemble
             cl += nearShare * G.m_gainL * l;
             cr += nearShare * G.m_gainR * r;
@@ -962,7 +988,7 @@ bool GrainEngine::open( const GrainConfig &config, std::string *error )
     d.m_maxUnits = config.corpusBytes / 4 / UnitHop + 4096;
     bool good = ok( cudaSetDevice( 0 ), "cudaSetDevice", error ) &&
                 ok( cudaGetDeviceProperties( &d.m_props, 0 ), "cudaGetDeviceProperties", error );
-    if ( cudaFuncAttributes attr{}; good && cudaFuncGetAttributes( &attr, renderKernel ) != cudaSuccess )
+    if ( cudaFuncAttributes attr{}; good && cudaFuncGetAttributes( &attr, renderKernel<false> ) != cudaSuccess )
     {
         cudaGetLastError();
         if ( error )
@@ -1055,7 +1081,8 @@ int GrainEngine::units( int gen ) const
     return m && gen >= 0 && gen < 2 ? m->m_nUnits[gen] : 0;
 }
 
-bool GrainEngine::render( const GrainRequest *requests, int count, int highWater, float *out )
+bool GrainEngine::render( const GrainRequest *requests, int count, int highWater, float *out, const float *layerFrom,
+                          const float *layerTo )
 {
     const int n = m ? m->m_cfg.blockSize : 0;
     if ( !m )
@@ -1081,7 +1108,20 @@ bool GrainEngine::render( const GrainRequest *requests, int count, int highWater
     const int blocks = ( highWater + GrainsPerBlock - 1 ) / GrainsPerBlock;
     if ( blocks > 0 )
     {
-        renderKernel<<<blocks, n, 0, d.m_stream>>>( d.m_grains, highWater, d.m_audio[0], d.m_audio[1], d.m_partial );
+        LayerGains mix{};
+        bool       mixing = false;   // the mixer at rest (every layer at one at both ends) runs the kernel as before
+        for ( int k = 0; k < GrainGroups; ++k )
+        {
+            mix.m_from[k] = layerFrom != nullptr ? layerFrom[k] : 1.0f;
+            mix.m_to[k] = layerTo != nullptr ? layerTo[k] : 1.0f;
+            mixing = mixing || mix.m_from[k] != 1.0f || mix.m_to[k] != 1.0f;
+        }
+        if ( mixing )
+            renderKernel<true>
+                <<<blocks, n, 0, d.m_stream>>>( d.m_grains, highWater, d.m_audio[0], d.m_audio[1], d.m_partial, mix );
+        else
+            renderKernel<false>
+                <<<blocks, n, 0, d.m_stream>>>( d.m_grains, highWater, d.m_audio[0], d.m_audio[1], d.m_partial, mix );
         sumKernel<<<OutChannels, n, 0, d.m_stream>>>( d.m_partial, blocks, d.m_dOut );
         cudaMemcpyAsync( d.m_hOut, d.m_dOut, sizeof( float ) * OutChannels * n, cudaMemcpyDeviceToHost, d.m_stream );
     }

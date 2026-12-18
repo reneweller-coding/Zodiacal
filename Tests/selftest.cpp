@@ -2529,6 +2529,100 @@ void testMorph()
 }
 
 /**
+ * @brief The layers' mixer (18.12.2026, as in Noctuary a384714): set and let go before a note, nothing changes to the
+ *        bit; Mute fades a layer out on a line over a tenth of a second and silences it; Solo leaves only its layer;
+ *        Mute wins over Solo; no parameter moves.
+ */
+void testLayerMix()
+{
+    // the played notes on the test corpus and the plasma (the sky), nearly dry: no figures, echo, loop or reflections,
+    // the hall short (its tail is what is left 1 s after a mute: -48 dB, -65 dB after 3 s)
+    auto make = []( float plasma )
+    {
+        auto         e = std::make_unique<Engine>();
+        EngineConfig cfg;
+        cfg.m_realtimeGpuClass = false;
+        cfg.m_maxGrains = 65536;
+        cfg.m_corpusBytes = 16u << 20;
+        for ( ParamIdE id : { ParamIdE::AUTO, ParamIdE::DROPS, ParamIdE::GROUND, ParamIdE::BED, ParamIdE::SUB,
+                              ParamIdE::FLOOR, ParamIdE::DISTANCE, ParamIdE::HALL_SEND, ParamIdE::ECHO, ParamIdE::NEAR_MIX,
+                              ParamIdE::EARLY, ParamIdE::LOOP_MIX, ParamIdE::ROOM, ParamIdE::FB_BUS, ParamIdE::NEAR_KIND,
+                              ParamIdE::FIGURES, ParamIdE::PATINA } )
+            e->setParam( id, 0.0f );
+        e->setParam( ParamIdE::HALL_DECAY, 0.5f );
+        e->setParam( ParamIdE::PLASMA, plasma );
+        if ( !e->prepare( cfg, nullptr ) || ( e->setRealtime( false ), !e->useCorpus( testCorpus() ) ) )
+            return std::unique_ptr<Engine>();
+        e->noteOn( 57, 0.8f, 0 );
+        e->noteOn( 64, 0.8f, 0 );
+        return e;
+    };
+    auto tailDb = []( const std::vector<float> &x )   // the last half second's power
+    {
+        double p = 0.0;
+        for ( size_t i = x.size() - 24000; i < x.size(); ++i ) p += static_cast<double>( x[i] ) * x[i];
+        return 10.0 * std::log10( p / 24000.0 + 1e-30 );
+    };
+    std::vector<float> L, R, L2, R2;
+    auto               a = make( 0.0f ), b = make( 0.0f );
+    if ( !a || !b )
+    {
+        check( false, "an engine for the layers' mixer" );
+        return;
+    }
+    b->setLayerMix( 1u << LAYER_PLAYED, 1u << LAYER_SKY );
+    b->setLayerMix( 0u, 0u );
+    run( *a, 1.5, L, R );
+    run( *b, 1.5, L2, R2 );
+    check( L == L2 && R == R2, "the mixer set and let go before a note: the same samples" );
+    const double neutral = tailDb( L );
+    float        before[NumParams];
+    for ( int i = 0; i < NumParams; ++i ) before[i] = b->param( static_cast<ParamIdE>( i ) );
+    b->setLayerMix( 1u << LAYER_PLAYED, 0u );
+    std::vector<float> fade;   // the played layer's gain every 512 samples through the fade
+    L2.assign( 512, 0.0f );
+    R2.assign( 512, 0.0f );
+    for ( int k = 0; k < 24; ++k )
+    {
+        b->process( L2.data(), R2.data(), 512 );
+        fade.push_back( b->layerGain( LAYER_PLAYED ) );
+    }
+    int    between = 0;
+    double jump = 0.0;
+    for ( size_t k = 0; k < fade.size(); ++k )
+    {
+        between += fade[k] > 0.0f && fade[k] < 1.0f ? 1 : 0;
+        jump = std::max( jump, static_cast<double>( ( k ? fade[k - 1] : 1.0f ) - fade[k] ) );
+    }
+    check( between >= 3 && jump < 0.15 && fade.back() == 0.0f,
+           "Mute fades the layer out on a line (" + std::to_string( between ) + " steps between, the largest " +
+               std::to_string( jump ) + ")" );
+    run( *b, 1.0, L2, R2 );
+    const double muted1 = tailDb( L2 );
+    run( *b, 2.0, L2, R2 );
+    const double muted = tailDb( L2 );
+    std::printf( "  [probe] layer mix: muted %.1f dB after 1 s, %.1f dB after 3 s\n", muted1, muted );
+    bool         still = true;
+    for ( int i = 0; i < NumParams; ++i ) still = still && b->param( static_cast<ParamIdE>( i ) ) == before[i];
+    check( muted < neutral - 25.0 && still, "a muted layer is silent, and no parameter moved (" +
+                                                std::to_string( neutral ) + " -> " + std::to_string( muted ) + " dB)" );
+    auto c = make( 1.0f );
+    if ( !c ) return;
+    run( *c, 1.0, L, R );
+    const double both = tailDb( L );
+    c->setLayerMix( 0u, 1u << LAYER_SKY );
+    run( *c, 1.5, L, R );
+    const double sky = tailDb( L );
+    const bool   soloed = c->layerGain( LAYER_PLAYED ) == 0.0f && c->layerGain( LAYER_SKY ) == 1.0f;
+    c->setLayerMix( 1u << LAYER_SKY, 1u << LAYER_SKY );
+    run( *c, 1.0, L, R );
+    const double none = tailDb( L );
+    check( soloed && sky > -60.0 && sky < both && none < sky - 25.0,
+           "Solo leaves its layer alone, Mute wins over Solo (" + std::to_string( both ) + ", " + std::to_string( sky ) +
+               ", " + std::to_string( none ) + " dB)" );
+}
+
+/**
  * @brief The tests.
  * @param[in] argc  1, or 2 with a part of a test's name
  * @param[in] argv  the program and that part: only the tests whose name holds it run
@@ -2551,7 +2645,8 @@ int main( int argc, char **argv )
         { "Figures", testFigures },       { "Arrival", testArrival }, { "FigureNotes", testFigureNotes },
         { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam },
         { "HeardBeforeMaster", testHeardBeforeMaster }, { "Cast", testCast }, { "Envelope", testEnvelope },
-        { "Filter", testFilter }, { "LfoClock", testLfoClock }, { "Tuning", testTuning }, { "Mpe", testMpe }, { "Morph", testMorph }
+        { "Filter", testFilter }, { "LfoClock", testLfoClock }, { "Tuning", testTuning }, { "Mpe", testMpe }, { "Morph", testMorph },
+        { "LayerMix", testLayerMix }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();

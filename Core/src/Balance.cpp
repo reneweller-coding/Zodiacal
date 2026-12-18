@@ -479,7 +479,15 @@ void FloorMatch::process( const float *restL, const float *restR, const float *a
         if ( m_count >= m_blockLength )
         {
             m_count = 0;
-            block();
+            if ( !m_hold )
+                block();
+            else
+            {   // held (the layers' mixer): this block is not counted, and the levels stay where they are
+                m_blockRest.fill( 0.0 );
+                for ( int v = 0; v < Voices; ++v )
+                    for ( int k = 0; k < 3; ++k ) m_blockVoice[v][k] = 0.0;
+                m_from = m_to;
+            }
         }
     }
 }

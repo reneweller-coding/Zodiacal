@@ -285,6 +285,12 @@ public:
      * @return its level now, dB against one
      */
     float levelDb( int voice ) const { return m_db[static_cast<size_t>( voice )]; }
+    /**
+     * @brief Holds the levels where they are (18.12.2026, the layers' mixer): while a layer of the rest is muted or
+     *        another soloed, what the rest holds is not the music, and the floor would follow it away.
+     * @param[in] hold  true: the blocks go by unmeasured, the levels stay; false: as always
+     */
+    void setHold( bool hold ) { m_hold = hold; }
 
 private:
     /** @brief A block's end: the gate, the averages, the aims and the next block's ramp. */
@@ -317,6 +323,7 @@ private:
     float m_voiceCoef = 0.0f;   ///< the voices' (about 20 s, Phase 7.1: at 4 s it chased a ground's decay)
     float                        m_fastCoef = 0.0f;      ///< the presence's step per block (half a second)
     bool                         m_heard = false;        ///< a gated block has been averaged
+    bool                         m_hold = false;         ///< setHold(): the levels held, the blocks unmeasured
 };
 
 }   // namespace granular

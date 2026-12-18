@@ -40,6 +40,10 @@ namespace granular
 constexpr int GrainsPerBlock = 64;     ///< slots one render block sums
 constexpr int SearchCap = 65536;       ///< units one request scores at most (an even sample of a larger corpus)
 constexpr int OutChannels = 8;         ///< near L, near R, far L, far R, floor L, floor R, clear L, clear R
+/// The layers' mixer (18.12.2026, as in Noctuary 1296098): a grain carries its layer in bits 8 .. 11 of its request's
+/// m_bus (GrainRequest::m_bus), and render() may scale each layer's grains by a gain ramped across the block
+constexpr int GrainGroups = 8;
+constexpr int GrainGroupShift = 8;     ///< where the layer stands in m_bus (its low byte is the bus)
 
 /** @brief How the GPU half is laid out; fixed while it is open. */
 struct GrainConfig
@@ -95,8 +99,9 @@ struct GrainRequest
     std::int32_t  m_flags;          ///< RequestFlagE
     std::uint32_t m_seed;           ///< its dice
     std::int32_t  m_bus;            ///< 0 the near and far buses (by m_far), 1 the floor's (the ground voice), 2 a near
-                                    ///< voice's: its near share on the clear bus (Phase 7.3), its far share far
-    std::int32_t  m_gen;            ///< the generation it chooses from (12.11.2026: a glide fades between two)
+                                    ///< voice's: its near share on the clear bus (Phase 7.3), its far share far;
+                                    ///< bits 8 .. 11 its layer for the mixer (GrainGroupShift), 0 .. GrainGroups-1
+    std::int32_t  m_gen;           ///< the generation it chooses from (12.11.2026: a glide fades between two)
     std::int32_t  m_unitLo;         ///< the first unit it may choose from (26.11.2026: the near events' colour) ...
     std::int32_t  m_unitHi;         ///< ... and one past the last; m_unitHi <= m_unitLo: every unit
     float         m_alignHz;        ///< REQ_ALIGN: its voice's pitch as heard (the note, its tuning and swarm), Hz
@@ -164,9 +169,14 @@ public:
      * @param[in]  count     how many (at most maxRequests)
      * @param[in]  highWater one past the highest slot in use
      * @param[out] out       receives OutChannels x blockSize samples, channel after channel
+     * @param[in]  layerFrom the layers' mixer (18.12.2026): each layer's gain at the block's start, GrainGroups of
+     *                       them (null: every layer at one)
+     * @param[in]  layerTo   and at its end; the grains are scaled on the line between. All ones -- the mixer at rest
+     *                       -- run the kernel as before, to the bit
      * @return false when the GPU failed
      */
-    bool render( const GrainRequest *requests, int count, int highWater, float *out );
+    bool render( const GrainRequest *requests, int count, int highWater, float *out, const float *layerFrom = nullptr,
+                 const float *layerTo = nullptr );
     /**
      * @brief What the last render() chose, one per request.
      * @return the choices, as many as that render's requests
