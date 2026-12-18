@@ -192,6 +192,14 @@ void testParams()
         presets = presets && presetValues( p, v ) && parseValues( factoryPreset( p ).m_values, v ) > 40;
     }
     check( presets, "every factory preset reads (" + std::to_string( numPresets() ) + ")" );
+    // What a host lists (18.12.2026, as in Noctuary 09b1afd): a host shows a parameter by its name alone, and "Depth"
+    // four times over told an automation lane nothing. Every name it lists is its own.
+    std::set<std::string> names;
+    for ( int i = 0; i < NumParams; ++i ) names.insert( hostName( static_cast<ParamIdE>( i ) ) );
+    check( static_cast<int>( names.size() ) == NumParams && names.count( "" ) == 0 && names.count( "Delay 2 Feedback" ) == 1 &&
+               names.count( "Depth" ) == 0 && names.count( "Feedback" ) == 1 && names.count( "Density" ) == 1,
+           "every parameter has a host name of its own (" + std::to_string( NumParams - static_cast<int>( names.size() ) ) +
+               " listed more than once)" );
 }
 
 /** @brief The catalogue and the palettes. */

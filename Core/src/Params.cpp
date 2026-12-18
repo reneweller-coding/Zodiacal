@@ -13,6 +13,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace granular
 {
@@ -509,6 +512,54 @@ float clampParam( ParamIdE id, float v )
     v = std::clamp( v, d.m_min, d.m_max );
     if ( d.m_kind != ParamKindE::FLOAT || d.m_integer ) v = std::round( v );
     return v;
+}
+
+namespace
+{
+
+/**
+ * @brief A parameter's name with its box in front ("Delay 2 Feedback"), or the name alone when it already begins with
+ *        the box ("Feedback" of the Feedback box), where the box would only say it twice.
+ * @param[in] p  the row
+ * @return the name for a host
+ */
+std::string withGroup( const ParamDesc &p )
+{
+    const std::string box = p.m_group != nullptr ? p.m_group : "";
+    const std::string name = p.m_name;
+    if ( box.empty() ) return name;
+    if ( name.compare( 0, box.size(), box ) == 0 && ( name.size() == box.size() || name[box.size()] == ' ' ) )
+        return name;
+    return box + " " + name;
+}
+
+}   // namespace
+
+const char *hostName( ParamIdE id )
+{
+    static const std::vector<std::string> names = []
+    {
+        std::vector<std::string>             out( NumParams );
+        std::unordered_map<std::string, int> uses;
+        for ( const ParamDesc &p : Table ) ++uses[p.m_name];
+        for ( int i = 0; i < NumParams; ++i )
+            out[i] = uses[Table[i].m_name] > 1 ? withGroup( Table[i] ) : std::string( Table[i].m_name );
+        const auto count = [&out]
+        {
+            std::unordered_map<std::string, int> shown;
+            for ( const std::string &s : out ) ++shown[s];
+            return shown;
+        };
+        // A name kept as it was can still meet one that got its box in front.
+        auto shown = count();
+        for ( int i = 0; i < NumParams; ++i )
+            if ( shown[out[i]] > 1 && out[i] == Table[i].m_name ) out[i] = withGroup( Table[i] );
+        shown = count();
+        for ( int i = 0; i < NumParams; ++i )
+            if ( shown[out[i]] > 1 ) out[i] += std::string( " (" ) + Table[i].m_key + ")";
+        return out;
+    }();
+    return names[static_cast<size_t>( std::clamp( static_cast<int>( id ), 0, NumParams - 1 ) )].c_str();
 }
 
 ParamValues::ParamValues()

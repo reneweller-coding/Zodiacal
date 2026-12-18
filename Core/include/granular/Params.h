@@ -432,6 +432,19 @@ const ParamDesc &paramDesc( ParamIdE id );
 ParamIdE paramByKey( const char *key );
 
 /**
+ * @brief The name a host lists a parameter by: its own over the whole table (18.12.2026, as in Noctuary 09b1afd).
+ *
+ * The table's names are the panel's labels, read under a box's title: "Depth" four times, "Feedback" three. A host
+ * shows the name alone, so a name that more than one parameter has gets its box in front ("Delay 2 Feedback",
+ * "LFOs Depth 1") -- unless the name already begins with it ("Feedback" of the Feedback box stays "Feedback"); a name
+ * still not unique after that gets its box too, and anything left over its key in brackets. Only the shown name
+ * changes: presets, projects and automation find a parameter by its key.
+ * @param[in] id  the parameter
+ * @return the name, unique over the table; built once, valid for the program's life
+ */
+const char *hostName( ParamIdE id );
+
+/**
  * @brief A value on the parameter's normalised axis (JUCE's skewed range): what a modulation depth is a fraction of.
  * @param[in] id  the parameter
  * @param[in] v   the plain value

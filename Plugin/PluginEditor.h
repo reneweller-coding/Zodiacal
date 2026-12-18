@@ -259,6 +259,13 @@ private:
      */
     void layoutTabs( juce::Rectangle<int> area );
     /**
+     * @brief The size the window opens at (18.12.2026, after Noctuary 0401407 and Empyrean's startSize): the size the
+     *        player left it at ("windowWidth", "windowHeight" in the settings), where a screen still holds it; nothing
+     *        kept, the size it has always opened at (1180 x 880).
+     * @return width and height in pixels
+     */
+    juce::Point<int> startSize() const;
+    /**
      * @brief The inspector over the pages' bottom, or away.
      * @param[in] open  shown
      */
@@ -308,6 +315,7 @@ private:
     int                                      m_shownProgram = -1;   ///< the program the menu shows
     juce::File                               m_shot;          ///< ZODIACAL_SHOT: the picture to write, then quit
     int                                      m_shotTicks = 0; ///< timer ticks since the shot mode began
+    bool m_rememberSize = false;   ///< resized() keeps the window's size for the next opening (not in the shot mode)
     frame::PresetBrowser m_browser{ zodiacalui::skin(), "Zodiacal" };   ///< the bank by name, group, star, never again
     juce::TooltipWindow  m_tips{ this, 700 };                            ///< the tooltips (the browser's marks, Fill)
 };

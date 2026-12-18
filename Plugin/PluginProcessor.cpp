@@ -26,19 +26,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout ZodiacalProcessor::layout()
     {
         const ParamDesc       &d = granular::paramDesc( static_cast<ParamIdE>( i ) );
         const juce::ParameterID id( d.m_key, 1 );
+        const juce::String      name( granular::hostName( static_cast<ParamIdE>( i ) ) );   // unique (as in Noctuary 09b1afd)
         if ( d.m_kind == ParamKindE::TOGGLE )
-            l.add( std::make_unique<juce::AudioParameterBool>( id, d.m_name, d.m_def >= 0.5f ) );
+            l.add( std::make_unique<juce::AudioParameterBool>( id, name, d.m_def >= 0.5f ) );
         else if ( d.m_kind == ParamKindE::CHOICE )
         {
             juce::StringArray names;
             for ( int k = 0; k < d.m_numChoices; ++k ) names.add( d.m_choices[k] );
-            l.add( std::make_unique<juce::AudioParameterChoice>( id, d.m_name, names, static_cast<int>( d.m_def ) ) );
+            l.add( std::make_unique<juce::AudioParameterChoice>( id, name, names, static_cast<int>( d.m_def ) ) );
         }
         else
         {
             juce::NormalisableRange<float> range( d.m_min, d.m_max, d.m_integer ? 1.0f : 0.0f, d.m_skew );
             l.add( std::make_unique<juce::AudioParameterFloat>(
-                id, d.m_name, range, d.m_def,
+                id, name, range, d.m_def,
                 juce::AudioParameterFloatAttributes().withLabel( d.m_unit ).withStringFromValueFunction(
                     [&d]( float v, int )
                     {

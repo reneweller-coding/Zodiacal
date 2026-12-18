@@ -259,7 +259,7 @@ public:
     juce::String jamStatus() const { return m_jam.status(); }
 
 private:
-    /** @return the host's parameters, from the table */
+    /** @return the host's parameters, from the table, each under its key and granular::hostName() */
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     /** @brief The walk, the map's blend and the journey, ten times a second. */
     void timerCallback() override;

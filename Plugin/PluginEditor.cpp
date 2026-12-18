@@ -668,7 +668,12 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     showPage( 0 );
     setResizable( true, true );
     setResizeLimits( 960, 700, 3000, 2000 );
-    setSize( 1180, 880 );
+    {
+        const juce::Point<int> size = startSize();
+        setSize( size.x, size.y );
+    }
+    // From here on the size the player drags the window to is kept; the pictures' size is not a choice.
+    m_rememberSize = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isEmpty();
     // ZODIACAL_SHOT=<file.png>[;page[;browser]]: a picture of the panel once the corpus plays, then the program ends
     // (silent); "browser" opens the preset browser over it (21.11.2026)
     if ( const auto shot = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ); shot.isNotEmpty() )
@@ -868,8 +873,31 @@ void ZodiacalEditor::layoutTabs( juce::Rectangle<int> area )
     repaint();
 }
 
+juce::Point<int> ZodiacalEditor::startSize() const
+{
+    const juce::Point<int> fallback( 1180, 880 );
+    if ( juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isNotEmpty() ) return fallback;
+    const frame::Settings &s = frame::Settings::of( ZodiacalProcessor::App );
+    const int              w = s.value( "windowWidth" ).getIntValue(), h = s.value( "windowHeight" ).getIntValue();
+    if ( w < 960 || h < 700 || w > 3000 || h > 2000 ) return fallback;
+    // Where any screen holds it: it may have been left on a larger one than the main one.
+    for ( const auto &d : juce::Desktop::getInstance().getDisplays().displays )
+        if ( w <= d.userBounds.getWidth() && h <= d.userBounds.getHeight() ) return { w, h };
+    return fallback;
+}
+
 void ZodiacalEditor::resized()
 {
+    if ( m_rememberSize && juce::Desktop::getInstance().getKioskModeComponent() == nullptr )
+    {   // the size it is left at, written by the settings file's own timer (a window being dragged), not a maximised one
+        const auto *window = findParentComponentOfClass<juce::ResizableWindow>();
+        if ( window == nullptr || !window->isFullScreen() )
+        {
+            frame::Settings &s = frame::Settings::of( ZodiacalProcessor::App );
+            s.setValue( "windowWidth", juce::String( getWidth() ), false );
+            s.setValue( "windowHeight", juce::String( getHeight() ), false );
+        }
+    }
     auto r = getLocalBounds().reduced( 10, 8 );
     auto header = r.removeFromTop( HeaderHeight );
     m_logoArea = header.removeFromLeft( HeaderHeight ).toFloat().reduced( 4.0f );
@@ -1069,7 +1097,7 @@ void MatrixView::store()
 void MatrixView::timerCallback()
 {
     if ( m_proc.modText() != m_shown ) load();
-    repaint();
+    if ( isShowing() ) repaint();   // twenty times a second: only while in sight (as Noctuary's browser in 2ff6b79)
 }
 
 void MatrixView::resized()

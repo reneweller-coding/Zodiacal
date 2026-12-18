@@ -269,6 +269,9 @@ void GrainView::timerCallback()
         if ( d.m_unit >= 0 && d.m_unit < static_cast<int>( m_lit.size() ) ) m_lit[static_cast<size_t>( d.m_unit )] = d.m_born;
     }
     while ( !m_dots.empty() && ( m_dots.front().m_born < m_now - Keep || m_dots.size() > 12000 ) ) m_dots.pop_front();
+    // The dots and the roll above are kept while away; the status lines and the drawing, thirty times a second, only
+    // while in sight (18.12.2026, as Noctuary's browser in 2ff6b79): the map and the journeys' pages hide this view.
+    if ( !isShowing() ) return;
 
     const auto  cs = m_engine.corpusStatus();
     const auto  st = m_engine.stats();
