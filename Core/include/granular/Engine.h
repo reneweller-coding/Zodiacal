@@ -711,6 +711,7 @@ private:
     void applyEvents( std::int64_t until );
     void startVoice( int note, float vel, int source, int channel = 0 );
     void stopVoice( int note, int source, int channel = 0 );
+    /** @brief Works out the tuning in force from the scale, the root and Purity. */
     void refreshTuning();
     void stepTuning( double dt );
     void readBrainParams();

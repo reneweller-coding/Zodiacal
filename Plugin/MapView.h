@@ -194,7 +194,9 @@ private:
     ZodiacalProcessor             &m_proc;       ///< the processor
     std::vector<granular::Journey> m_journeys;   ///< the built-in journeys, read
     juce::ComboBox                 m_box;        ///< which journey (Empyrean's "Choose a journey")
+    /** @brief Starts the journey chosen. */
     frame::IconButton m_play{ frame::IconButton::IconE::PLAY, "Plays the journey chosen from its first step" };
+    /** @brief Ends it. */
     frame::IconButton m_stop{ frame::IconButton::IconE::STOP, "Stops the journey; the preset playing stays" };
     juce::Rectangle<int>   m_top;        ///< the box with the choice
     juce::Rectangle<int>   m_bottom;     ///< the box with the timeline and the steps

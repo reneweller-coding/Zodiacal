@@ -768,6 +768,7 @@ void Engine::applyEvents( std::int64_t until )
  * @param[in] note    MIDI note
  * @param[in] vel     velocity
  * @param[in] source  0 played, 1 the conductor, 4 the second conductor
+ * @param[in] channel  MIDI channel, 0 none (the conductors)
  */
 void Engine::startVoice( int note, float vel, int source, int channel )
 {
@@ -1052,6 +1053,7 @@ void Engine::takeCast()
  * @brief Lets go of a voice.
  * @param[in] note    MIDI note
  * @param[in] source  0 played, 1 the conductor, 4 the second conductor
+ * @param[in] channel  only a voice of this MIDI channel, 0 any
  */
 void Engine::stopVoice( int note, int source, int channel )
 {
