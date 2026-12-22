@@ -1150,7 +1150,10 @@ double Engine::frequencyOf( int note ) const
     double f = scaleFrequency( m_scale, note, 60 + m_rootPc, m_refA4, m_snapKeys );
     if ( m_purity < 1.0f )
     {
-        const double et = m_refA4 * std::exp2( ( note - 69 ) / 12.0 );
+        // towards the semitone the degree stands at, not the key pressed (22.12.2026, as in Noctuary): a key that is no
+        // degree of the scale snaps to one, and drawn back towards itself it stood (1 - Purity) semitones beside it
+        const double key = f > 0.0 ? std::round( 12.0 * std::log2( f / m_refA4 ) ) : note - 69.0;
+        const double et = m_refA4 * std::exp2( key / 12.0 );
         if ( f > 0.0 ) f = et * std::pow( f / et, static_cast<double>( std::max( m_purity, 0.0f ) ) );
     }
     if ( m_pitchMul != 1.0 ) f *= m_pitchMul;
