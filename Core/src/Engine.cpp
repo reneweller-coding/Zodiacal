@@ -1128,6 +1128,9 @@ void Engine::readBrainParams()
 
     m_brain2On = m_cur[ParamIdE::BRAIN2_ON] >= 0.5f;
     m_brain2Interval = static_cast<int>( std::lround( m_cur[ParamIdE::BRAIN2_INTERVAL] ) );
+    // the notes let go count while they sound out (ClusterBrain::tailWeight, 22.12.2026); the envelope is at -60 dB after its
+    // release, so at -43 dB after 0.72 of it
+    m_bp.m_tailSeconds = 0.72f * m_cur[ParamIdE::RELEASE];
     m_bp2 = m_bp;
     m_bp2.m_on = m_brain2On;
     m_bp2.m_mode = BrainModeE::FREE;
