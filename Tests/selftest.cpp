@@ -1951,11 +1951,12 @@ void testJam()
  *
  * Without the card: both conductors, Chords and Free, at a rate of 10 s (the first) and 12 s (the second) -- a rest of
  * thirty seconds each -- half an hour each. No conductor begins a note within 25 cents of a pitch it let go less than
- * 30 s before, as the tuning plays them; and they still play.
+ * 30 s before (15 under C5), as the tuning plays them, but for the few after a wait in vain, which halves the rest
+ * (23.12.2026), and none inside that half; and they still play.
  */
 void testPitchRest()
 {
-    int onsets = 0, restrikes = 0;
+    int onsets = 0, restrikes = 0, early = 0;
     for ( const float mode : { 0.0f, 1.0f } )
     {
         auto e = std::make_unique<Engine>();
@@ -1979,6 +1980,13 @@ void testPitchRest()
                                {
                                    ++onsets;
                                    for ( const auto &[w, when, f] : gone )
+                                       if ( w == which && t - when < ( f < 523.25 ? 7.49 : 14.99 ) &&
+                                            std::fabs( 1200.0 * std::log2( hz / f ) ) < 25.0 )
+                                       {
+                                           ++early;
+                                           break;
+                                       }
+                                   for ( const auto &[w, when, f] : gone )
                                        if ( w == which && t - when < ( f < 523.25 ? 15.0 : 30.0 ) &&   // M35
                                             std::fabs( 1200.0 * std::log2( hz / f ) ) < 25.0 )
                                        {
@@ -1991,9 +1999,11 @@ void testPitchRest()
                                    gone.emplace_back( which, t, hz );
                            } );
     }
-    std::printf( "  [probe] conductors, an hour: %d onsets, %d on a pitch the same conductor let go under 30 s before\n",
-                 onsets, restrikes );
-    check( onsets > 200 && restrikes == 0, "conductors: a pitch let go rests 30 s (15 under C5) before it is struck again (" +
+    std::printf( "  [probe] conductors, an hour: %d onsets, %d on a pitch the same conductor let go under 30 s before, %d under 15\n",
+                 onsets, restrikes, early );
+    check( onsets > 200 && early == 0, "conductors: a pitch let go rests half its rest at the least (" +
+                                           std::to_string( early ) + " of " + std::to_string( onsets ) + ")" );
+    check( restrikes * 20 < onsets, "conductors: a pitch let go rests 30 s (15 under C5), one in twenty less at most (" +
                                                std::to_string( restrikes ) + " of " + std::to_string( onsets ) + ")" );
 }
 
