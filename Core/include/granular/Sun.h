@@ -2,7 +2,8 @@
  * @file Sun.h
  * @brief Where the sun stands (Phase 30, the night arc): its elevation for a place and a moment, the night it makes,
  *        and a place to begin with from the computer's time zone.
- * @note Copied from Empyrean `Core/include/additiv/Sun.h` (13.11.2026); namespace granular.
+ *
+ * @note Shared by the family; its home is Empyrean's Sun.h: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  */
 #pragma once

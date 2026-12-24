@@ -56,6 +56,7 @@ add_library(GranularCore STATIC
     Core/src/Loudness.cpp
     Core/src/Modulation.cpp
     Core/src/Balance.cpp
+    Core/src/Floor.cpp
     Core/src/Image.cpp
     Core/src/Blur.cpp
     Core/src/Sun.cpp
@@ -108,6 +109,11 @@ if(GRANULAR_BUILD_TOOLS)
     if(Python3_Interpreter_FOUND)
         add_test(NAME brain_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Tools/family/sync_brain.py"
                  --check "${CMAKE_SOURCE_DIR}/Core/include/granular/ClusterBrain.h" --product granular)
+        # What the family shares (24.12.2026): the files Tools/family/sync_shared.py copies from their one home, and the
+        # values of Constants.h (sample rate, reference pitch, pi), written nowhere else. A second each.
+        add_test(NAME shared_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Tools/family/sync_shared.py"
+                 --check)
+        add_test(NAME constants_once COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Tools/family/check_constants.py")
         # Noctuary's voice filter (plan I phase 2): Core/filter must be Noctuary's files byte for byte
         add_test(NAME filter_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Tools/family/sync_filter.py"
                  --check)

@@ -796,6 +796,7 @@ void ZodiacalEditor::openBrowser()
     frame::PresetBrowser::Bank b;
     b.m_title = "Presets";
     b.m_key = ZodiacalProcessor::BankKey;
+    b.m_never = true;   // the arrows and the journeys pass the marked ones by
     b.m_entries.reserve( static_cast<size_t>( granular::numPresets() ) );
     // the player's own first (18.12.2026): their files, as the folder holds them now
     m_proc.refreshUserPresets();

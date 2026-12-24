@@ -20,6 +20,8 @@ import sys
 
 sys.path.insert(0, "G:/Tools/Games")
 import gpu_card  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "family"))
+from family_constants import PLAYED_LUFS  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -39,7 +41,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--count", type=int, default=64)
     ap.add_argument("--seed", type=int, default=74)
-    ap.add_argument("--target", type=float, default=-16.8)
+    ap.add_argument("--target", type=float, default=PLAYED_LUFS)
     ap.add_argument("--tolerance", type=float, default=1.5)
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)

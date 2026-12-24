@@ -25,7 +25,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 #: the headers, from Noctuary's Core/include/ambient into Core/filter/ambient
-HEADERS = ("Filter.h", "CircuitFilter.h", "Oversample.h", "Dsp.h", "Rate.h", "Simd.h")
+HEADERS = ("Filter.h", "CircuitFilter.h", "Oversample.h", "Dsp.h", "Constants.h", "Simd.h")
 #: the source, from Noctuary's Core/src into Core/filter/src
 SOURCES = ("Filter.cpp",)
 

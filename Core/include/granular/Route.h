@@ -12,7 +12,8 @@
  *   point;point;...   point = \<preset name\>|travel|hold[|radius]   or   x,y|travel|hold[|radius]
  * (in a file a line break separates points too). A preset name resolves to that preset's place
  * on the map (presetMapPosition), so routes survive a new layout of the map. Times in seconds.
- * @note Copied from Empyrean `Core/include/additiv/Route.h` (12.11.2026); namespace granular.
+ *
+ * @note Shared by the family; its home is Empyrean's Route.h: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  */
 #pragma once

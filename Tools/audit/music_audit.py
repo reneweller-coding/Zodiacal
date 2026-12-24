@@ -65,13 +65,15 @@ import subprocess
 import sys
 import tempfile
 import time
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "family"))
+from family_constants import CONCERT_A, SAMPLE_RATE  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 GOLDEN = os.path.join(ROOT, "Tests", "golden", "music_audit.json")
 GOLDEN_SEED = 2011
 GOLDEN_N = 200
-BLOCK = 128.0 / 48000.0    # one GPU block: the step of a render, and of the golden
+BLOCK = 128.0 / SAMPLE_RATE    # one GPU block: the step of a render, and of the golden
 EXES = [os.path.join(ROOT, "build", "msvc", "Release", "granular_brain_audit.exe"),
         os.path.join(ROOT, "bin", "msvc", "granular_brain_audit.exe")]
 REST_S = 30.0
@@ -90,7 +92,7 @@ def one_pitch(a, b):
 
 def cents(hz):
     """Cents above A 440."""
-    return 1200.0 * math.log2(hz / 440.0)
+    return 1200.0 * math.log2(hz / CONCERT_A)
 
 
 def folded(d):
@@ -444,7 +446,7 @@ def main():
     ap.add_argument("--seed", type=int, default=2011, help="the sample's draw")
     ap.add_argument("--dice", type=int, default=0x5EED, help="the engine's seed (zodi_render's default)")
     ap.add_argument("--hours", type=float, default=1.0)
-    ap.add_argument("--dt", type=float, default=8 * 128.0 / 48000.0)
+    ap.add_argument("--dt", type=float, default=8 * 128.0 / SAMPLE_RATE)
     ap.add_argument("--arrive", type=int, default=None)
     ap.add_argument("--exe", default=None)
     ap.add_argument("--chunk", type=int, default=25)

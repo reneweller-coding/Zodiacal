@@ -3,11 +3,13 @@
  * @brief The output's true-peak limiter: the family's (Totality's tot/fx/Dynamics.h, 20.10.2026), so that no peak
  *        between the samples passes -1 dBTP -- the soft clip before it rounds the sample peaks, this catches what a
  *        player's reconstruction (and a lossy codec after it) would make of them.
+ *
+ * @note Shared by the family; its home is Empyrean's Limiter.h: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  */
 #pragma once
 
-#include "granular/Rate.h"
+#include "granular/Constants.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>

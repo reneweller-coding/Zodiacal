@@ -16,6 +16,7 @@
 #include "granular/Journey.h"
 #include "granular/PresetMap.h"
 #include "granular/Route.h"
+#include "TestRate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,7 +60,7 @@ void sine( double hz, double seconds, std::vector<float> &L, std::vector<float> 
     L.resize( n );
     R.resize( n );
     for ( size_t i = 0; i < n; ++i )
-        L[i] = R[i] = 0.5f * static_cast<float>( std::sin( 2.0 * 3.14159265358979 * hz * static_cast<double>( i ) / 44100.0 ) );
+        L[i] = R[i] = 0.5f * static_cast<float>( std::sin( TwoPiD * hz * static_cast<double>( i ) / 44100.0 ) );
 }
 
 /**
@@ -98,7 +99,7 @@ void harmonic( const std::vector<double> &f0s, double seconds, std::vector<float
         for ( int k = 1; k <= 8; ++k )
             for ( size_t i = 0; i < n; ++i )
                 L[i] += static_cast<float>(
-                    0.15 / k * std::sin( 2.0 * 3.14159265358979 * k * f0 * static_cast<double>( i ) / 44100.0 ) );
+                    0.15 / k * std::sin( TwoPiD * k * f0 * static_cast<double>( i ) / 44100.0 ) );
     R = L;
 }
 
@@ -114,11 +115,11 @@ double pitchNear( const std::vector<float> &x, double hz, double rate )
     double best = 0.0, at = hz;
     for ( int c = -60; c <= 60; ++c )
     {
-        const double f = hz * std::pow( 2.0, c / 1200.0 ), w = 2.0 * 3.14159265358979 * f / rate;
+        const double f = hz * std::pow( 2.0, c / 1200.0 ), w = TwoPiD * f / rate;
         double       re = 0.0, im = 0.0;
         for ( size_t i = 0; i < x.size(); ++i )
         {
-            const double win = 0.5 - 0.5 * std::cos( 2.0 * 3.14159265358979 * static_cast<double>( i ) / x.size() );
+            const double win = 0.5 - 0.5 * std::cos( TwoPiD * static_cast<double>( i ) / x.size() );
             re += win * x[i] * std::cos( w * static_cast<double>( i ) );
             im += win * x[i] * std::sin( w * static_cast<double>( i ) );
         }
@@ -245,7 +246,7 @@ void testCatalog()
  */
 void testChordMask()
 {
-    const double       rate = 48000.0;
+    const double       rate = DefaultSampleRate;
     const float        chord[3] = { 261.63f, 329.63f, 392.0f };   // C4 E4 G4
     std::vector<float> parts;
     for ( float f0 : chord )
@@ -299,7 +300,7 @@ void testChordMask()
     {
         for ( int i = 0; i < W; ++i )
             x[static_cast<size_t>( i )] = s[at + static_cast<size_t>( i )] *
-                                          ( 0.5f - 0.5f * std::cos( 6.2831853f * static_cast<float>( i ) / W ) );
+                                          ( 0.5f - 0.5f * std::cos( TwoPi * static_cast<float>( i ) / W ) );
         fft.forward( x.data(), re.data(), im.data() );
         for ( int k = 0; k <= W / 2; ++k )
             power[static_cast<size_t>( k )] +=
@@ -686,7 +687,7 @@ void testGpu()
         {
             GrainRequest q = request( i * 127 );
             q.m_temperature = 0.3f;
-            q.m_length = 48000.0f;
+            q.m_length = TestRateF;
             q.m_gainL = q.m_gainR = 1e-3f;
             rs.push_back( q );
         }
@@ -753,7 +754,7 @@ void testEngine()
         check( false, "an engine plays the test corpus" );
         return;
     }
-    const LoudnessResult a = measureLoudness( L.data(), R.data(), L.size(), DefaultSampleRate, 48000 );
+    const LoudnessResult a = measureLoudness( L.data(), R.data(), L.size(), DefaultSampleRate, TestRate );
     bool                 finite = true;
     for ( float x : L ) finite = finite && std::isfinite( x );
     check( finite && a.m_loudest3s > -40.0f && a.m_peakDb < 0.0f,
@@ -761,7 +762,7 @@ void testEngine()
     chord( 60.0f, 11, L2, R2 );
     check( L == L2 && R == R2, "the same seed renders the same samples" );
     chord( 3000.0f, 11, L2, R2 );
-    const LoudnessResult b = measureLoudness( L2.data(), R2.data(), L2.size(), DefaultSampleRate, 48000 );
+    const LoudnessResult b = measureLoudness( L2.data(), R2.data(), L2.size(), DefaultSampleRate, TestRate );
     check( std::fabs( a.m_loudest3s - b.m_loudest3s ) < 5.0f,
            "60 and 3000 grains a second sound about as loud (" + std::to_string( a.m_loudest3s ) + ", " +
                std::to_string( b.m_loudest3s ) + ")" );
@@ -776,7 +777,7 @@ void testEngine()
  */
 double powerAt( const std::vector<float> &x, double hz, double rate )
 {
-    const double w = 2.0 * 3.14159265358979 * hz / rate, c = 2.0 * std::cos( w );
+    const double w = TwoPiD * hz / rate, c = 2.0 * std::cos( w );
     double       s1 = 0.0, s2 = 0.0, all = 0.0;
     for ( float v : x )
     {
@@ -897,7 +898,7 @@ void testModulation()
         }
         r->noteOn( 57, 0.8f, 0 );   // A3, 220 Hz in 12-TET
         run( *r, 3.0, L, R );
-        L.erase( L.begin(), L.begin() + 48000 );
+        L.erase( L.begin(), L.begin() + TestRate );
         shares[pass] = powerAt( L, 220.0, DefaultSampleRate );
     }
     check( shares[1] > 20.0 * shares[0],
@@ -956,7 +957,7 @@ void testFloor()
         e->noteOn( 79, 0.8f, 0 );
         std::vector<float> L, R;
         run( *e, 12.0, L, R );
-        L.erase( L.begin(), L.begin() + 6 * 48000 );   // FloorMatch listens over seconds
+        L.erase( L.begin(), L.begin() + 6 * TestRate );   // FloorMatch listens over seconds
         shares[pass] = shareUnder( L, 141.0f, DefaultSampleRate );
         if ( pass == 1 )
         {
@@ -1004,7 +1005,7 @@ void testSky()
         CorpusData         c;
         std::vector<float> a( static_cast<size_t>( 2.0 * 44100.0 ), 0.0f );
         for ( size_t i = 0; i < a.size(); ++i )
-            a[i] = 0.2f * static_cast<float>( std::sin( 2.0 * 3.14159265358979 * 220.0 * static_cast<double>( i ) / 44100.0 ) );
+            a[i] = 0.2f * static_cast<float>( std::sin( TwoPiD * 220.0 * static_cast<double>( i ) / 44100.0 ) );
         addClip( c, a.data(), a.data(), static_cast<std::int64_t>( a.size() ), 44100.0, 57, false, "A3", -1, -1 );
         c.m_key = "sky test";
         auto         e = std::make_unique<Engine>();
@@ -1031,7 +1032,7 @@ void testSky()
         ran = level( { { which[k], 1.0f }, { ParamIdE::SATURN_STORMS, 0.0f }, { ParamIdE::KEPLER_DEPTH, 0.0f } }, 10.0,
                      L, R );
         if ( !ran ) break;
-        L.erase( L.begin(), L.begin() + 48000 );
+        L.erase( L.begin(), L.begin() + TestRate );
         double p = 0.0;
         for ( float x : L ) p += static_cast<double>( x ) * x;
         sounds[k] = 10.0 * std::log10( std::max( p / static_cast<double>( L.size() ), 1e-30 ) );
@@ -1071,7 +1072,7 @@ void testGroundHarmonics()
             for ( int h = 1; h <= 12; ++h )
                 L[i] += 0.25f / static_cast<float>( h ) *
                         static_cast<float>(
-                            std::sin( 2.0 * 3.14159265358979 * 110.0 * h * static_cast<double>( i ) / 44100.0 ) );
+                            std::sin( TwoPiD * 110.0 * h * static_cast<double>( i ) / 44100.0 ) );
         R = L;
         addClip( c, L.data(), R.data(), static_cast<std::int64_t>( n ), 44100.0, 45, false, "A2 harmonic", -1, -1 );
     }
@@ -1104,8 +1105,8 @@ void testGroundHarmonics()
     // middle, how the halves' partials met moved the fifth by 4 dB (-8.4 .. -12.5 dB as the voice's grains or strands
     // drew other dice before the ground's, 01.12.2026)
     run( *e, 24.0, L, R );
-    L.erase( L.begin(), L.begin() + 6 * 48000 );
-    R.erase( R.begin(), R.begin() + 6 * 48000 );
+    L.erase( L.begin(), L.begin() + 6 * TestRate );
+    R.erase( R.begin(), R.begin() + 6 * TestRate );
     const double f0 = 73.416;
     auto         both = [&]( double hz )
     { return 0.5 * ( powerNear( L, hz, 25.0, DefaultSampleRate ) + powerNear( R, hz, 25.0, DefaultSampleRate ) ); };
@@ -1183,7 +1184,7 @@ void testBedAndTame()
         e->noteOn( pass < 2 ? 69 : 57, 0.8f, 0 );
         std::vector<float> L, R;
         run( *e, 16.0, L, R );
-        L.erase( L.begin(), L.begin() + 8 * 48000 );   // the bed comes in over seconds, the tamer listens over six
+        L.erase( L.begin(), L.begin() + 8 * TestRate );   // the bed comes in over seconds, the tamer listens over six
         double p = 0.0;
         for ( float v : L ) p += static_cast<double>( v ) * v;
         if ( pass < 2 )
@@ -1217,7 +1218,7 @@ double bandCorrelation( const std::vector<float> &L, const std::vector<float> &R
     {
         for ( int i = 0; i < W; ++i )
         {
-            const float w = 0.5f - 0.5f * std::cos( 6.2831853f * static_cast<float>( i ) / W );
+            const float w = 0.5f - 0.5f * std::cos( TwoPi * static_cast<float>( i ) / W );
             a[static_cast<size_t>( i )] = L[at + static_cast<size_t>( i )] * w;
             b[static_cast<size_t>( i )] = R[at + static_cast<size_t>( i )] * w;
         }
@@ -1301,8 +1302,8 @@ void testPlanes()
         e->noteOn( 79, 0.8f, 0 );
         std::vector<float> L, R;
         run( *e, 16.0, L, R );
-        L.erase( L.begin(), L.begin() + 6 * 48000 );
-        R.erase( R.begin(), R.begin() + 6 * 48000 );
+        L.erase( L.begin(), L.begin() + 6 * TestRate );
+        R.erase( R.begin(), R.begin() + 6 * TestRate );
         const double c = bandCorrelation( L, R, 56.0, 250.0, DefaultSampleRate );
         check( c < 0.5, "the ground in two halves is wide: correlation 56-250 Hz " + std::to_string( c ) );
     }
@@ -1439,13 +1440,13 @@ void testHeardBeforeMaster()
  */
 void testLeveler()
 {
-    const float block = 1024.0f / 48000.0f;
+    const float block = 1024.0f / TestRateF;
     {
         GrainLeveler lev;
         float        lo = 1e9f, hi = -1e9f;
         for ( int b = 0; b * block < 600.0f; ++b )
         {
-            const float t = b * block, in = -30.0f + 2.0f * std::sin( 6.2831853f * t / 120.0f );
+            const float t = b * block, in = -30.0f + 2.0f * std::sin( TwoPi * t / 120.0f );
             const float out = in + lev.process( in, block, 0.6f );
             if ( t > 360.0f )
             {
@@ -1757,11 +1758,11 @@ void testArrival()
         std::map<std::pair<int, int>, double> on;
         int                                   shortNotes = 0;
         hash = 1469598103934665603ull;
-        e->auditConductor( 1800.0, 128.0 / 48000.0,
+        e->auditConductor( 1800.0, 128.0 / DefaultSampleRate,
                            [&]( double t, int which, const BrainEvent &ev )
                            {
                                const bool start = ev.m_type == BrainEvent::TypeE::NOTE_ON;
-                               hash = ( hash ^ static_cast<std::uint64_t>( std::llround( t * 48000.0 ) ) ) * 1099511628211ull;
+                               hash = ( hash ^ static_cast<std::uint64_t>( std::llround( t * DefaultSampleRate ) ) ) * 1099511628211ull;
                                hash = ( hash ^ static_cast<std::uint64_t>( which * 256 + ev.m_note * 2 + start ) ) *
                                       1099511628211ull;
                                if ( which == 3 ) return;
@@ -1820,7 +1821,7 @@ void testFigureNotes()
         e->setParam( ParamIdE::FIGURE_RELEASE, release );
         e->seedConductors( 1231 );
         e->requestFill();
-        const double                    dt = 128.0 / 48000.0;
+        const double                    dt = 128.0 / DefaultSampleRate;
         std::multimap<int, double>      held;   // note -> when it began
         std::vector<std::pair<double, double>> ringing;   // (until, Hz)
         e->auditConductor( 1800.0, dt,
@@ -1970,7 +1971,7 @@ void testPitchRest()
         e->requestFill();
         std::map<std::pair<int, int>, double>            on;    // (conductor, note) -> when it began
         std::vector<std::tuple<int, double, double>>     gone;  // (conductor, when let go, Hz)
-        e->auditConductor( 1800.0, 128.0 / 48000.0,
+        e->auditConductor( 1800.0, 128.0 / DefaultSampleRate,
                            [&]( double t, int which, const BrainEvent &ev )
                            {
                                if ( which != 1 && which != 2 ) return;
@@ -2445,7 +2446,7 @@ void testTuning()
     e->setParam( ParamIdE::REF_PITCH, 432.0f );
     run( *e, 0.1, L, R );
     check( std::fabs( e->frequencyOf( 60 ) / c4 - 432.0 / 440.0 ) < 1e-6, "A4 432 moves every pitch" );
-    e->setParam( ParamIdE::REF_PITCH, 440.0f );
+    e->setParam( ParamIdE::REF_PITCH, static_cast<float>( ConcertA ) );
     e->setParam( ParamIdE::PURITY, 0.0f );
     run( *e, 0.1, L, R );
     check( std::fabs( e->frequencyOf( 64 ) / e->frequencyOf( 60 ) - std::exp2( 4.0 / 12.0 ) ) < 1e-6,

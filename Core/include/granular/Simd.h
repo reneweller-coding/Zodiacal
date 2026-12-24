@@ -35,12 +35,12 @@
  * place, and returns the sample. The vector part handles as many whole groups of eight (AVX) or
  * four (NEON) lanes as fit; a scalar tail finishes the rest, so `n` may be anything.
  *
- * @note Copied from Noctuary `Core/include/ambient/Simd.h` at d263f54 (12.10.2026); namespace granular, macros GRANULAR_.
+ * @note Shared by the family; its home is Noctuary's Simd.h: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  *
  * @par Compile Flags:
- *   @arg @c GRANULAR_AVX - the eight-lane AVX2 paths with MSVC on x64 without /arch:AVX (the build may set it)
- *   @arg @c GRANULAR_NEON_SHIM - the NEON paths on x86 through a test shim, so the four-lane code can be tested on the
+ *   @arg @c GRANULAR_AVX - the eight-lane AVX2 paths with MSVC on x64 (Core/CMakeLists.txt sets it)
+ *   @arg @c GRANULAR_NEON_SHIM - the NEON paths on x86 through Tests/neonshim, so the four-lane code is tested on the
  *                               desktop
  */
 #pragma once

@@ -23,7 +23,9 @@
  * **The cut** is a shelf and three bells on the side alone (ToneEq), the mid untouched: the centre -- kick, bass, a
  * lead's fundamental -- stays where it was; only how far the rest reaches out changes. Feed-forward from the input,
  * so nothing in the loop can swing. Amount 0 with every trim back at 0 dB is a true bypass.
- * @note Copied from Noctuary `Core/include/ambient/Image.h` (12.11.2026, canonical copy); namespace granular.
+ * @note Copied from Totality `Core/include/tot/fx/Image.h` (20.10.2026); namespace granular.
+ *
+ * @note Shared by the family; its home is Noctuary's Image.h: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  */
 #pragma once
@@ -88,7 +90,7 @@ private:
         float m_g[4] = {};     ///< the four stages' g
         /** @name The stages' factors, worked out by prepare() (11.11.2026, as Balance.h's BandMeter)
          *  run() divided for each of them in every stage of every sample: 40 divisions a sample through the five
-         *  bands of mid and side. The same numbers, once. (Not yet in Totality's copy, which this one was taken from.)
+         *  bands of mid and side. The same numbers, once.
          *  @{ */
         float m_a1[4] = {};    ///< 1 / (1 + g (g + k))
         float m_a2[4] = {};    ///< g a1

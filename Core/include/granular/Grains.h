@@ -29,6 +29,7 @@
 #pragma once
 
 #include "granular/Corpus.h"
+#include "granular/Constants.h"
 
 #include <cstdint>
 #include <memory>
@@ -48,7 +49,7 @@ constexpr int GrainGroupShift = 8;     ///< where the layer stands in m_bus (its
 /** @brief How the GPU half is laid out; fixed while it is open. */
 struct GrainConfig
 {
-    double sampleRate = 48000.0;      ///< the engine's rate
+    double sampleRate = DefaultSampleRate;      ///< the engine's rate
     int    blockSize = 128;           ///< samples per block, a power of two, 32 .. 256
     int    maxGrains = 262144;        ///< slots
     int    maxRequests = 2048;        ///< births per block at most

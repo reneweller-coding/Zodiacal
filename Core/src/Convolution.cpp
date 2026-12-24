@@ -18,7 +18,8 @@
  * advance() spends phase by phase -- the input transform, the push into the delay line, the sum over
  * the partitions, the inverse, the delivery -- through the resumable StepFft, so no step ever pays
  * for a 16384-sample partition at once.
- * @note Copied from Noctuary `Core/src/Convolution.cpp` (13.11.2026); namespace granular.
+ *
+ * @note Shared by the family; its home is Noctuary's Convolution.cpp: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  *
  * @par Compile Flags:
@@ -41,7 +42,6 @@ namespace granular
 namespace
 {
 
-constexpr double PiD = 3.14159265358979323846;   ///< pi in double: the twiddles, the windows, the sinc
 /**
  * @brief All that the band limits and the trimmed end may leave out of an impulse, together: -100 dB of
  *        its energy.
@@ -98,7 +98,7 @@ inline int roundUp8( int v )
  * anyway -- one instruction each, rounded like the fmadd of the AVX path. The plain multiply-add is
  * for GCC or clang on a 32-bit ARM without VFPv4; the x86 test variant GRANULAR_NEON_SHIM_NOFMA runs it.
  * @{ */
-  #if ( defined( __ARM_FEATURE_FMA ) || defined( _M_ARM64 ) || defined( GRANULAR_NEON_SHIM ) ) &&                      \
+  #if ( defined( __ARM_FEATURE_FMA ) || defined( _M_ARM64 ) || defined( GRANULAR_NEON_SHIM ) ) &&                       \
       !defined( GRANULAR_NEON_SHIM_NOFMA )
 /**
  * @brief a + b c in one fused instruction.
@@ -1084,13 +1084,13 @@ void Convolver::makeDefaultImpulse( double sampleRate, uint64_t seed, float seco
             const double u1 = std::max( 1.0e-12, static_cast<double>( rng.uniform() ) );
             const double u2 = rng.uniform();
             noise[c][static_cast<size_t>( i )] =
-                static_cast<float>( std::sqrt( -2.0 * std::log( u1 ) ) * std::cos( 2.0 * PiD * u2 ) );
+                static_cast<float>( std::sqrt( -2.0 * std::log( u1 ) ) * std::cos( TwoPiD * u2 ) );
         }
         out[c].assign( static_cast<size_t>( total ), 0.0f );
     }
     std::vector<float> win( static_cast<size_t>( N ) );
     for ( int i = 0; i < N; ++i )
-        win[static_cast<size_t>( i )] = static_cast<float>( 0.5 - 0.5 * std::cos( 2.0 * PiD * i / N ) );
+        win[static_cast<size_t>( i )] = static_cast<float>( 0.5 - 0.5 * std::cos( TwoPiD * i / N ) );
     StepFft fft;
     fft.init( N );
     std::vector<float> re0( static_cast<size_t>( N ) ), im0( static_cast<size_t>( N ) ),

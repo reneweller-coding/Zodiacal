@@ -27,11 +27,12 @@
  * impulse is read at all. Impulses are double-buffered like textures: the message thread writes
  * the copy the audio thread is not reading, then swaps. Without a file a generated hall is loaded
  * at prepare(), so the Room works out of the box (see makeDefaultImpulse).
- * @note Copied from Noctuary `Core/include/ambient/Convolution.h` (13.11.2026); namespace granular.
+ *
+ * @note Shared by the family; its home is Noctuary's Convolution.h: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  */
 #pragma once
-#include "Rate.h"
+#include "Constants.h"
 #include <atomic>
 #include <cstdint>
 #include <vector>

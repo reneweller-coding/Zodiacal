@@ -1,6 +1,8 @@
 /**
  * @file Frame.cpp
  * @brief The frame the generators share (Frame.h).
+ *
+ * @note Shared by the family; its home is Noctuary's Frame.cpp: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  */
 #include "Frame.h"
@@ -998,8 +1000,9 @@ void Settings::setJamRole( JamRoleE r )
 
 bool Settings::jamHear() const
 {
-    // FAMILY_JAM_HEAR=1|0 sets it for one process (a test aid, as FAMILY_JAM is the role's): 1 on, anything else off.
-    // On by default (Noctuary and Empyrean since 20.11.2026); a settings file that stores jamHear keeps what it stores.
+    // FAMILY_JAM_HEAR=1|0 sets it for one process (a test aid, as FAMILY_JAM is the role's; anything but 1 is off).
+    // On by default since 20.11.2026 (Rene, after the listening comparison of plan E3); a file that stores the key
+    // keeps what it stores.
     if ( const char *e = std::getenv( "FAMILY_JAM_HEAR" ) ) return std::strcmp( e, "1" ) == 0;
     return m_file->getBoolValue( "jamHear", true );
 }
@@ -1072,6 +1075,9 @@ void SettingsMenu::show( juce::Component &target ) const
                    [&s] { s.setJamRole( RT::LEAD ); } );
         j.addItem( "Follow: take up the leader's key, energy, breaks and drops", true, role == RT::FOLLOW,
                    [&s] { s.setJamRole( RT::FOLLOW ); } );
+        if ( m_jamHear )   // plan E3: on by default (20.11.2026); it changes what a follower plays
+            j.addItem( "Hear leader: when following, weigh the notes the leader sounds too", true, s.jamHear(),
+                       [&s] { s.setJamHear( !s.jamHear() ); } );
         j.addSeparator();
         j.addItem( m_jamStatus(), false, false, nullptr );
         m.addSubMenu( "Family jam", j );
@@ -3083,15 +3089,18 @@ public:
             g.fillPath( star );
         else
             g.strokePath( star, juce::PathStrokeType( 1.2f ) );
-        // "never again" (21.11.2026): a ring with a stroke across, red when set; the row dimmed
-        const bool  nev = m_owner.never( e.m_name );
-        const float cy = static_cast<float>( getHeight() ) * 0.5f;
-        g.setColour( nev ? skin.m_bad : skin.m_faint );
-        g.drawEllipse( 56.0f, cy - 6.0f, 12.0f, 12.0f, nev ? 1.6f : 1.2f );
-        g.drawLine( 57.8f, cy + 4.2f, 66.2f, cy - 4.2f, nev ? 1.6f : 1.2f );
+        const bool nev = m_owner.never( e.m_name );
+        if ( m_owner.m_bank.m_never )
+        {   // "never again" (21.11.2026): a ring with a stroke across, red when set; the row dimmed
+            const float cy = static_cast<float>( getHeight() ) * 0.5f;
+            g.setColour( nev ? skin.m_bad : skin.m_faint );
+            g.drawEllipse( 56.0f, cy - 6.0f, 12.0f, 12.0f, nev ? 1.6f : 1.2f );
+            g.drawLine( 57.8f, cy + 4.2f, 66.2f, cy - 4.2f, nev ? 1.6f : 1.2f );
+        }
+        const int x = nameX();
         g.setColour( ( e.m_yours ? skin.family( FamilyE::ENVELOPE ) : skin.m_ink ).withMultipliedAlpha( nev ? 0.45f : 1.0f ) );
         g.setFont( font( 14.0f ) );
-        g.drawText( e.m_name, 76, 0, getWidth() / 2 - 76, getHeight(), juce::Justification::centredLeft );
+        g.drawText( e.m_name, x, 0, getWidth() / 2 - x, getHeight(), juce::Justification::centredLeft );
         g.setColour( skin.m_dim.withMultipliedAlpha( nev ? 0.6f : 1.0f ) );
         g.setFont( font( 12.0f ) );
         juce::String note = e.m_note;
@@ -3120,8 +3129,8 @@ public:
             repaint();
             if ( m_owner.m_categories[static_cast<size_t>( m_owner.m_category )].m_kind == 1 ) m_owner.filter();
         }
-        else if ( e.x < 72 )
-        {
+        else if ( e.x < nameX() - 4 )
+        {   // the ring, where the bank has one
             m_owner.setNever( en.m_name, !m_owner.never( en.m_name ) );
             repaint();
             if ( m_owner.m_categories[static_cast<size_t>( m_owner.m_category )].m_kind == 6 ) m_owner.filter();
@@ -3136,7 +3145,7 @@ public:
         const int x = getMouseXYRelative().x;
         if ( x < 30 && m_owner.m_bank.m_preview ) return "Hold to listen";
         if ( x < 52 ) return "Favourite";
-        if ( x < 72 ) return "Never again: the arrows and the journeys pass it by (click again to take it back)";
+        if ( x < nameX() - 4 ) return "Never again: the arrows and the journeys pass it by (click again to take it back)";
         return {};
     }
     /** @brief Back to the sound before the listening. */
@@ -3153,10 +3162,16 @@ public:
      */
     void mouseDoubleClick( const juce::MouseEvent &e ) override
     {
-        if ( e.x >= 72 ) m_owner.choose( m_row );
+        if ( e.x >= nameX() - 4 ) m_owner.choose( m_row );
     }
 
 private:
+    /**
+     * @brief Where the name begins: after the star, and after the ring where the bank offers "never again".
+     * @return its left edge, pixels
+     */
+    int nameX() const { return m_owner.m_bank.m_never ? 76 : 56; }
+
     PresetBrowser &m_owner;               ///< whose
     int            m_row = -1;            ///< the list's row
     int            m_entry = -1;          ///< the entry shown
@@ -3306,12 +3321,12 @@ void PresetBrowser::open( Bank bank )
     m_bank = std::move( bank );
     m_favourites = juce::StringArray::fromLines( Settings::of( m_app ).value( "favourites." + m_bank.m_key ) );
     m_favourites.removeEmptyStrings();
-    m_never = neverAgain( m_app, m_bank.m_key );
+    m_never = m_bank.m_never ? neverAgain( m_app, m_bank.m_key ) : juce::StringArray();
     m_title.setText( m_bank.m_title, juce::dontSendNotification );
     m_categories.clear();
     m_categories.push_back( { "All", 0, {} } );
     m_categories.push_back( { "Favourites", 1, {} } );
-    m_categories.push_back( { "Never again", 6, {} } );
+    if ( m_bank.m_never ) m_categories.push_back( { "Never again", 6, {} } );
     m_categories.push_back( { "Recently played", 2, {} } );
     bool yours = false;
     for ( const Entry &e : m_bank.m_entries ) yours = yours || e.m_yours;
@@ -3366,9 +3381,9 @@ void PresetBrowser::filter()
     {
         const Entry &e = m_bank.m_entries[i];
         if ( c.m_kind == 1 && !favourite( e.m_name ) ) continue;
-        if ( c.m_kind == 6 && !never( e.m_name ) ) continue;
         if ( c.m_kind == 2 && !recent.contains( e.m_name ) ) continue;
         if ( c.m_kind == 3 && !e.m_yours ) continue;
+        if ( c.m_kind == 6 && !never( e.m_name ) ) continue;
         if ( c.m_kind == 4 && ( e.m_yours || e.m_section != c.m_which ) ) continue;
         if ( c.m_kind == 5 &&
              ( e.m_yours || e.m_group != c.m_which || ( c.m_section.isNotEmpty() && e.m_section != c.m_section ) ) )

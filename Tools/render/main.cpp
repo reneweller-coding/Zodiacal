@@ -116,7 +116,7 @@ void fft( std::vector<std::complex<double>> &x )
     }
     for ( size_t len = 2; len <= n; len <<= 1 )
     {
-        const double               a = -2.0 * 3.14159265358979323846 / static_cast<double>( len );
+        const double               a = -TwoPiD / static_cast<double>( len );
         const std::complex<double> w( std::cos( a ), std::sin( a ) );
         for ( size_t i = 0; i < n; i += len )
         {
@@ -158,7 +158,7 @@ Descriptors describe( const std::vector<float> &L, const std::vector<float> &R, 
     {
         for ( int i = 0; i < N; ++i )
         {
-            const double w = 0.5 - 0.5 * std::cos( 2.0 * 3.14159265358979323846 * i / N );
+            const double w = 0.5 - 0.5 * std::cos( TwoPiD * i / N );
             buf[static_cast<size_t>( i )] = { w * L[at + i], 0.0 };
             bufR[static_cast<size_t>( i )] = { w * R[at + i], 0.0 };
         }

@@ -213,7 +213,7 @@ void walk( float &x, float rate, float dt, Rng &rng )
     const float a = std::exp( -rate * dt );
     // a Gaussian from two uniforms (Box-Muller, one half)
     const float u1 = std::max( rng.uniform(), 1e-7f ), u2 = rng.uniform();
-    const float g = std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( 6.2831853f * u2 );
+    const float g = std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( TwoPi * u2 );
     x = a * x + std::sqrt( std::max( 0.0f, 1.0f - a * a ) ) * g;
 }
 
@@ -452,6 +452,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         // The sub as the references measure it, from 22.1 Hz (29.11.2026, as Noctuary and the generators): their third
         // octaves begin there, and what lies under it is no sub anyone hears.
         m_balance.setLowEdge( 22.1f );
+        m_balance.setAirLimits( 12.0f, -70.0f );   // from dark sources the air stands far under its references
         // The floor's aims: FloorMatch's meters read a tonal floor at about half its power, so the floor ends over
         // its aims. Phase 7.1 (18.11.2026), by the audit set (sound_audit.py): the bass at Rich's calm upper quartile
         // (-6.2, the user's choice), the sub under his median (-21.2) -- what it held at 25-40 Hz no ear counts as bass.
@@ -868,7 +869,7 @@ void Engine::startVoice( int note, float vel, int source, int channel )
             v.m_farAdd += 0.08f * vary * m_varyRng.bipolar();
             v.m_swellDb = 2.0f * vary * ( 0.5f + 0.5f * m_varyRng.uniform() );
             v.m_swellRate = 1.0f / ( 20.0f + 40.0f * m_varyRng.uniform() );
-            v.m_swellPhase = 6.2831853f * m_varyRng.uniform();
+            v.m_swellPhase = TwoPi * m_varyRng.uniform();
         }
     }
     // Vel to Attack (plan I, Noctuary's Voice.cpp): a hard note arrives sooner, a soft one later, x4 at the ends
@@ -1431,7 +1432,7 @@ void Engine::composeFigure( int i, const int *chord, int n )
         prev = note;
         f.m_note[s] = prev;
         // an arch: the middle of a figure is its strongest
-        f.m_vel[s] = ( 0.55f + 0.35f * std::sin( 3.14159265f * ( static_cast<float>( k ) + 0.5f ) /
+        f.m_vel[s] = ( 0.55f + 0.35f * std::sin( Pi * ( static_cast<float>( k ) + 0.5f ) /
                                                  static_cast<float>( f.m_count ) ) ) *
                      ( 0.88f + 0.12f * m_figRng.uniform() );
         f.m_at[s] = at;
@@ -1979,7 +1980,7 @@ void Engine::refreshTuning()
 float Engine::centsOf( int note ) const
 {
     const double f = frequencyOf( note );   // the tuning in force (plan I phase 4)
-    const double et = 440.0 * std::pow( 2.0, ( note - 69 ) / 12.0 );
+    const double et = ConcertA * std::pow( 2.0, ( note - 69 ) / 12.0 );
     return f > 0.0 ? static_cast<float>( 1200.0 * std::log2( f / et ) ) : 0.0f;
 }
 
@@ -2770,7 +2771,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     const float swarm = p[ParamIdE::SWARM], rate = p[ParamIdE::SWARM_RATE];
     for ( float &w : v.m_walk ) walk( w, rate, fdt, rng );
     float sw[4];
-    for ( int k = 0; k < 4; ++k ) sw[k] = 0.7071f * ( v.m_walk[k] + m_globalWalk[k] );
+    for ( int k = 0; k < 4; ++k ) sw[k] = SqrtHalf * ( v.m_walk[k] + m_globalWalk[k] );
     const float panOff = swarm * 0.8f * sw[0];
     const float brightOff = swarm * 0.25f * sw[1] + 0.5f * p[ParamIdE::PRESS_BRIGHT] * exPress;
     // the pitch walk (Phase 7.2): SwarmCents, mostly the walk every voice shares -- each voice's own walk of 40 cents
@@ -2809,10 +2810,10 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     float swell = 1.0f;
     if ( v.m_swellDb != 0.0f && !ground && !bed && !figure )
     {
-        v.m_swellPhase = std::fmod( v.m_swellPhase + 6.2831853f * v.m_swellRate * fdt, 6.2831853f );
+        v.m_swellPhase = std::fmod( v.m_swellPhase + TwoPi * v.m_swellRate * fdt, TwoPi );
         swell = dbToGain( v.m_swellDb * std::sin( v.m_swellPhase ) );
     }
-    const float level = ( ground   ? GroundLevel * ( side != 0 ? 0.70710678f : 1.0f )
+    const float level = ( ground   ? GroundLevel * ( side != 0 ? SqrtHalf : 1.0f )
                           : bed    ? BedLevel
                           : figure ? VoiceLevel * velGain * FigureLift * p[ParamIdE::FIGURE_LEVEL] * m_figMatch
                                    : VoiceLevel * velGain * planeGain * guestGain * swell ) *
@@ -2851,7 +2852,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     // phase -- an oscillator at its pitch as heard (the note, the tuning, the swarm, a slide), as Empyrean's partials;
     // the grain's own detune and the octave it drew stay its own (the kernel finds the octave it holds)
     const double pitchHz =
-        440.0 * std::exp2( ( static_cast<double>( v.m_note ) - 69.0 + 0.01 * ( tune + centsOff + ( figure ? v.m_bend : 0.0f ) ) ) /
+        ConcertA * std::exp2( ( static_cast<double>( v.m_note ) - 69.0 + 0.01 * ( tune + centsOff + ( figure ? v.m_bend : 0.0f ) ) ) /
                            12.0 );
     auto cloud = [&]( GrainRequest &q )
     {
@@ -2935,7 +2936,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                     st.m_reverse = rng.uniform() < p[ParamIdE::REVERSE];
                     const float u1 = std::max( rng.uniform(), 1e-7f ), u2 = rng.uniform();
                     st.m_cents = std::max( StrandDetune * p[ParamIdE::DETUNE] * v.m_detuneMul, StrandCentsLeast ) *
-                                 std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( 6.2831853f * u2 );
+                                 std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( TwoPi * u2 );
                     st.m_pan = p[ParamIdE::WIDTH] * ( 1.0f - 0.6f * swarm ) * panSpread * rng.bipolar();
                     st.m_far = std::clamp( farAt + farSpread * rng.bipolar(), 0.0f, 1.0f );
                     st.m_bus = nearVoice && rng.uniform() < planes ? 2 : 0;
@@ -2959,9 +2960,9 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                 const float theta = ( pan + 1.0f ) * 0.78539816f;
                 // its sine over its life, at the grain's middle
                 const float life = static_cast<float>( std::clamp( ( age + hop ) / st.m_life, 0.0, 1.0 ) );
-                const float gain = strandLevel * std::sin( 3.14159265f * life );
-                r.m_gainL = std::cos( theta ) * 1.41421356f * gain;
-                r.m_gainR = std::sin( theta ) * 1.41421356f * gain;
+                const float gain = strandLevel * std::sin( Pi * life );
+                r.m_gainL = std::cos( theta ) * Sqrt2 * gain;
+                r.m_gainR = std::sin( theta ) * Sqrt2 * gain;
                 r.m_far = st.m_far;
                 r.m_bus = st.m_bus;
                 r.m_shape = 0.0f;   // a Hann window: in phase, the grains every hop sum to one
@@ -3031,7 +3032,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         r.m_temperature = 0.005f + 0.25f * variety * variety;
         // a Gaussian detune from two uniforms
         const float u1 = std::max( rng.uniform(), 1e-7f ), u2 = rng.uniform();
-        const float g = std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( 6.2831853f * u2 );
+        const float g = std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( TwoPi * u2 );
         r.m_cents = tune + centsOff + p[ParamIdE::DETUNE] * v.m_detuneMul * g;
         const float len = length * std::exp( p[ParamIdE::LENGTH_JITTER] * 0.7f * rng.bipolar() );
         r.m_length = std::max( 16.0f, len * fs );
@@ -3040,8 +3041,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                         -1.0f, 1.0f );
         const float theta = ( pan + 1.0f ) * 0.78539816f;
         const float gain = level;
-        r.m_gainL = std::cos( theta ) * 1.41421356f * gain;
-        r.m_gainR = std::sin( theta ) * 1.41421356f * gain;
+        r.m_gainL = std::cos( theta ) * Sqrt2 * gain;
+        r.m_gainR = std::sin( theta ) * Sqrt2 * gain;
         r.m_far = std::clamp( farAt + farSpread * rng.bipolar(), 0.0f, 1.0f );
         // a near voice's grain past the blur and the ensemble with Depth's chance (all of them took a noise preset's
         // presence up 5-6 dB and its ticks by a hundred a minute: rain stood dry in front)
@@ -3082,8 +3083,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             const float gp = std::clamp(
                 GroundSide * static_cast<float>( side ) + 0.1f * rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
             const float gt = ( gp + 1.0f ) * 0.78539816f;
-            r.m_gainL = std::cos( gt ) * 1.41421356f * gain;
-            r.m_gainR = std::sin( gt ) * 1.41421356f * gain;
+            r.m_gainL = std::cos( gt ) * Sqrt2 * gain;
+            r.m_gainR = std::sin( gt ) * Sqrt2 * gain;
             r.m_far = 0.0f;
             r.m_shape = 0.0f;
             r.m_flat = 0.4f;
@@ -3111,8 +3112,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             r.m_length = std::max( 16.0f, length * std::exp( 0.2f * rng.bipolar() ) * fs );
             const float bp = std::clamp( v.m_pan + 0.5f * rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
             const float bt = ( bp + 1.0f ) * 0.78539816f;
-            r.m_gainL = std::cos( bt ) * 1.41421356f * gain;
-            r.m_gainR = std::sin( bt ) * 1.41421356f * gain;
+            r.m_gainL = std::cos( bt ) * Sqrt2 * gain;
+            r.m_gainR = std::sin( bt ) * Sqrt2 * gain;
             r.m_far =
                 std::clamp( std::max( 0.65f, p[ParamIdE::DISTANCE] + planes * PlaneSpan ) + farSpread * rng.bipolar(),
                             0.0f, 1.0f );   // far, and with Depth behind the far voices
@@ -3151,8 +3152,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             const float fp =
                 std::clamp( v.m_pan + 0.15f * ( 1.0f - pure ) * rng.bipolar() + 0.3f * panOff, -1.0f, 1.0f );
             const float ft = ( fp + 1.0f ) * 0.78539816f;
-            r.m_gainL = std::cos( ft ) * 1.41421356f * gain;
-            r.m_gainR = std::sin( ft ) * 1.41421356f * gain;
+            r.m_gainL = std::cos( ft ) * Sqrt2 * gain;
+            r.m_gainR = std::sin( ft ) * Sqrt2 * gain;
             const float depth = nearEvent ? v.m_dist : p[ParamIdE::FIGURE_DEPTH];   // a near event's moves
             r.m_far = std::clamp( depth + 0.04f * rng.bipolar(), 0.0f, 1.0f );
             r.m_bus = rng.uniform() < 1.0f - depth ? 2 : 0;   // near: past the blur, as a near voice
@@ -3262,8 +3263,8 @@ void Engine::scheduleDrops( int n )
     const float pan = 0.85f * m_rng.bipolar();
     const float theta = ( pan + 1.0f ) * 0.78539816f;
     const float gain = DropGain * p[ParamIdE::DROP_LEVEL];
-    r.m_gainL = std::cos( theta ) * 1.41421356f * gain;
-    r.m_gainR = std::sin( theta ) * 1.41421356f * gain;
+    r.m_gainL = std::cos( theta ) * Sqrt2 * gain;
+    r.m_gainR = std::sin( theta ) * Sqrt2 * gain;
     r.m_far = std::clamp( 0.35f + 0.5f * p[ParamIdE::DISTANCE], 0.0f, 1.0f );
     r.m_shape = -0.85f;
     r.m_flat = 0.05f;
@@ -3725,7 +3726,7 @@ void Engine::renderSub( int n )
     // in mono (it was one sine in the middle)
     auto shape = [tone]( double ph )
     {
-        const float s = static_cast<float>( std::sin( 6.283185307179586 * ph ) );
+        const float s = static_cast<float>( std::sin( TwoPiD * ph ) );
         const float t = 4.0f * std::fabs( static_cast<float>( ph ) - 0.5f ) - 1.0f;
         return ( 1.0f - tone ) * s + tone * t;
     };
@@ -3768,7 +3769,7 @@ bool Engine::stepSpread( int n )
         m_spreadAmp[1] = m_spreadAmp[2] = 0.0f;
         return false;
     }
-    const double fs = m_cfg.m_sampleRate, dt = static_cast<double>( n ) / fs, turn = 6.283185307179586;
+    const double fs = m_cfg.m_sampleRate, dt = static_cast<double>( n ) / fs, turn = TwoPiD;
     m_spreadTime += dt;
     const double t = m_spreadTime;
     const float  w5 =
@@ -3840,7 +3841,7 @@ void Engine::maskPartials( int n )
     auto add = [this, shared, &count]( int note )
     {
         const float cents = 100.0f * static_cast<float>( note - 69 ) + centsOf( note ) + shared;
-        const float f0 = 440.0f * std::exp2( cents / 1200.0f );
+        const float f0 = static_cast<float>( ConcertA ) * std::exp2( cents / 1200.0f );
         for ( int h = 1; h <= MaskHarmonics && count < ChordMask::MaxPartials; ++h )
         {
             const float f = f0 * static_cast<float>( h );
@@ -4087,7 +4088,7 @@ void Engine::mixDown( int n )
     const float fc = cur( ParamIdE::FAR_LOWCUT );
     if ( fc > 21.0f )
     {
-        m_farLp[0].setQ( fc, 0.7071f, fs );
+        m_farLp[0].setQ( fc, SqrtHalf, fs );
         m_farLp[1].copyCoefficients( m_farLp[0] );
         for ( int i = 0; i < n; ++i )
         {
@@ -4263,7 +4264,7 @@ void Engine::mixDown( int n )
     const float midLow = cur( ParamIdE::FAR_MID_LOWCUT );
     if ( midLow > 21.0f )
     {
-        m_farMidHp[0].setQ( std::clamp( midLow, 20.0f, 1000.0f ), 0.7071f, fs );
+        m_farMidHp[0].setQ( std::clamp( midLow, 20.0f, 1000.0f ), SqrtHalf, fs );
         for ( int i = 0; i < n; ++i )
         {
             const float mid = 0.5f * ( hallL[i] + hallR[i] ), side = 0.5f * ( hallL[i] - hallR[i] );
@@ -4346,9 +4347,9 @@ void Engine::mixDown( int n )
         const float tame = cur( ParamIdE::TAME );
         // both ears' power: the air of a wide mix stands largely in its side (Cloud Bowl's quiet stretch: -27 dB of the
         // whole on both channels, -34 in their middle), and a measure of the middle alone let it through
-        m_tameSplit[0].setQ( 1425.0f, 0.7071f, fs );
+        m_tameSplit[0].setQ( 1425.0f, SqrtHalf, fs );
         m_tameSplit[1].copyCoefficients( m_tameSplit[0] );
-        m_tameSplit[2].setQ( 5700.0f, 0.7071f, fs );
+        m_tameSplit[2].setQ( 5700.0f, SqrtHalf, fs );
         m_tameSplit[3].copyCoefficients( m_tameSplit[2] );
         double all = 0.0, over1 = 0.0, over2 = 0.0;
         for ( int i = 0; i < n; ++i )
@@ -4509,10 +4510,10 @@ void Engine::mixDown( int n )
                 // leveler made of it: the meter reads GroundBassRead of a pure tone's amplitude.
                 // (ramped across the block from where the last one left it, 27.11.2026: set once a block, every
                 // change of the ground's level was a step in two sines -- a tick at every block's edge)
-                const float  peak = 1.41421356f * std::sqrt( std::max( m_groundPow, 0.0f ) ) / GroundBassRead;
+                const float  peak = Sqrt2 * std::sqrt( std::max( m_groundPow, 0.0f ) ) / GroundBassRead;
                 const float  peak0 = m_spreadPeak;
                 m_spreadPeak = peak;
-                const double inc5 = m_spreadHz[0] / fs, inc8 = m_spreadHz[1] / fs, turn = 6.283185307179586;
+                const double inc5 = m_spreadHz[0] / fs, inc8 = m_spreadHz[1] / fs, turn = TwoPiD;
                 const float  nf = static_cast<float>( n );
                 for ( int i = 0; i < n; ++i )
                 {
@@ -4599,7 +4600,7 @@ void Engine::mixDown( int n )
     // its own clipper, only while it is on.
     m_patina.set( cur( ParamIdE::PATINA ), cur( ParamIdE::PATINA_WOW ), cur( ParamIdE::PATINA_HISS ),
                   cur( ParamIdE::PATINA_AGE ) );
-    const float dcPole = 1.0f - 6.2831853f * 5.0f / fs;
+    const float dcPole = 1.0f - TwoPi * 5.0f / fs;
     if ( m_patina.active() )
     {
         for ( int i = 0; i < n; ++i )
@@ -4700,7 +4701,7 @@ void Engine::resonate( float *const *bus, int n )
             }
             if ( r.m_q != q )
             {
-                const float w0 = 6.2831853f * r.m_hz / fs;
+                const float w0 = TwoPi * r.m_hz / fs;
                 const float alpha = std::sin( w0 ) / ( 2.0f * q );
                 const float a0 = 1.0f + alpha;
                 r.m_b0 = alpha / a0;
@@ -4757,7 +4758,7 @@ void Engine::resonate( float *const *bus, int n )
     {
         mix += dm;
         gr += dgain;
-        const float dry = std::cos( 1.5707963f * mix ), wet = std::sin( 1.5707963f * mix ) * gr;
+        const float dry = std::cos( 0.5f * Pi * mix ), wet = std::sin( 0.5f * Pi * mix ) * gr;
         for ( int c = 0; c < ResBuses; ++c ) bus[c][i] = dry * bus[c][i] + wet * m_resOut[c][i];
     }
     m_resMix = want;
@@ -5341,7 +5342,7 @@ void Engine::renderBlock()
         // the Master as set (Phase 7.4, 21.11.2026): the Master is the bank's level and the player's volume -- heard
         // after it, a preset levelled 7 dB down heard itself 7 dB quieter, and the Loudness routes and the reservoir
         // (fed by Loudness, clamped at -70 dB) played another piece than the one the bank measured at 0 dB
-        const float a = 1.0f - std::exp( -6.2831853f * 2000.0f / static_cast<float>( fs ) );
+        const float a = 1.0f - std::exp( -TwoPi * 2000.0f / static_cast<float>( fs ) );
         double      all = 0.0, high = 0.0;
         for ( int i = 0; i < n; ++i )
         {
@@ -5363,7 +5364,7 @@ void Engine::renderBlock()
             m_specPos = 0;
             for ( int k = 0; k < N; ++k )
                 m_specRe[static_cast<size_t>( k )] =
-                    m_specRing[static_cast<size_t>( k )] * ( 0.5f - 0.5f * std::cos( 6.2831853f * k / N ) );
+                    m_specRing[static_cast<size_t>( k )] * ( 0.5f - 0.5f * std::cos( TwoPi * k / N ) );
             m_specFft.forward( m_specRe.data(), m_specRe.data(), m_specIm.data() );
             double pw = 0.0, pf = 0.0, moved = 0.0, sum = 0.0;
             for ( int k = 1; k <= N / 2; ++k )

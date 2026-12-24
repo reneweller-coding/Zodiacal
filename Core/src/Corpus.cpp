@@ -60,7 +60,7 @@ struct FftTables
     FftTables() : m_twiddle( Half ), m_rev( UnitWindow ), m_hann( UnitWindow )
     {
         for ( int k = 0; k < Half; ++k )
-            m_twiddle[k] = std::polar( 1.0f, static_cast<float>( -2.0 * 3.14159265358979 * k / UnitWindow ) );
+            m_twiddle[k] = std::polar( 1.0f, static_cast<float>( -TwoPiD * k / UnitWindow ) );
         int bits = 0;
         while ( ( 1 << bits ) < UnitWindow ) ++bits;
         for ( int i = 0; i < UnitWindow; ++i )
@@ -71,7 +71,7 @@ struct FftTables
             m_rev[i] = r;
         }
         for ( int i = 0; i < UnitWindow; ++i )
-            m_hann[i] = static_cast<float>( 0.5 - 0.5 * std::cos( 2.0 * 3.14159265358979 * i / UnitWindow ) );
+            m_hann[i] = static_cast<float>( 0.5 - 0.5 * std::cos( TwoPiD * i / UnitWindow ) );
     }
 };
 
@@ -234,7 +234,7 @@ bool normalise( const float *L, const float *R, std::int64_t frames, double rate
     ml /= static_cast<double>( frames );
     mr /= static_cast<double>( frames );
     std::vector<float> l( static_cast<size_t>( frames ) ), r( static_cast<size_t>( frames ) );
-    const float        pole = static_cast<float>( 1.0 - 2.0 * 3.14159265358979 * 20.0 / rate );
+    const float        pole = static_cast<float>( 1.0 - TwoPiD * 20.0 / rate );
     float              xl = 0.0f, xr = 0.0f, yl = 0.0f, yr = 0.0f;
     float              peak = 0.0f;
     for ( std::int64_t i = 0; i < frames; ++i )
@@ -444,7 +444,7 @@ struct PitchRead
  */
 int pitchClassOf( double hz )
 {
-    return ( ( static_cast<int>( std::lround( 69.0 + 12.0 * std::log2( hz / 440.0 ) ) ) % 12 ) + 12 ) % 12;
+    return ( ( static_cast<int>( std::lround( 69.0 + 12.0 * std::log2( hz / ConcertA ) ) ) % 12 ) + 12 ) % 12;
 }
 
 /**
@@ -551,18 +551,18 @@ PitchRead readPitch( const std::vector<float> &pw, double binHz, int prior )
     for ( const Peak &q : peaks )
     {
         if ( q.m_series < 0 ) continue;
-        const double cents = 1200.0 * std::log2( q.m_hz / q.m_n / 440.0 );
-        re += q.m_pow * std::cos( 2.0 * 3.14159265358979 * cents / 100.0 );
-        im += q.m_pow * std::sin( 2.0 * 3.14159265358979 * cents / 100.0 );
+        const double cents = 1200.0 * std::log2( q.m_hz / q.m_n / ConcertA );
+        re += q.m_pow * std::cos( TwoPiD * cents / 100.0 );
+        im += q.m_pow * std::sin( TwoPiD * cents / 100.0 );
     }
     if ( notes > 0 && ( re != 0.0 || im != 0.0 ) )
-        out.m_tune = std::atan2( im, re ) / ( 2.0 * 3.14159265358979 ) * 100.0;
+        out.m_tune = std::atan2( im, re ) / ( TwoPiD ) * 100.0;
     for ( int i = 0; i < notes; ++i )
     {
         int pc = pitchClassOf( f0s[i] );
         if ( i == 0 && prior >= 0 )
         {   // the clip's note decides between the two neighbours a unit far off stands between
-            double rel = std::fmod( 1200.0 * std::log2( f0s[0] / 440.0 ) - 100.0 * ( prior - 69 ), 1200.0 );
+            double rel = std::fmod( 1200.0 * std::log2( f0s[0] / ConcertA ) - 100.0 * ( prior - 69 ), 1200.0 );
             if ( rel > 600.0 ) rel -= 1200.0;
             if ( rel <= -600.0 ) rel += 1200.0;
             if ( std::fabs( rel ) < 100.0 )
@@ -593,7 +593,7 @@ const std::vector<float> &pitchHann()
         std::vector<float> h( PitchWindow );
         for ( int i = 0; i < PitchWindow; ++i )
             h[static_cast<size_t>( i )] =
-                static_cast<float>( 0.5 - 0.5 * std::cos( 2.0 * 3.14159265358979 * i / PitchWindow ) );
+                static_cast<float>( 0.5 - 0.5 * std::cos( TwoPiD * i / PitchWindow ) );
         return h;
     }();
     return w;

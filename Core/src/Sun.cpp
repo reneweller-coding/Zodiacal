@@ -2,10 +2,12 @@
  * @file Sun.cpp
  * @brief Where the sun stands (Sun.h): the Astronomical Almanac's approximate solar position, the twilights as a night
  *        of 0 .. 1, and a starting place from the time zone.
- * @note Copied from Empyrean `Core/src/Sun.cpp` (13.11.2026); namespace granular.
+ *
+ * @note Shared by the family; its home is Empyrean's Sun.cpp: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  */
 #include "granular/Sun.h"
+#include "granular/Constants.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,7 +25,7 @@ namespace granular
 namespace
 {
 
-constexpr double Rad = 3.14159265358979323846 / 180.0;   ///< radians a degree
+constexpr double Rad = PiD / 180.0;   ///< radians a degree
 
 /** @brief A time zone's main city. */
 struct ZoneCity

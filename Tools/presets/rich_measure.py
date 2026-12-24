@@ -30,6 +30,8 @@ import subprocess
 import sys
 
 import numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "family"))
+from family_constants import CONCERT_A  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 OUT = os.path.join(ROOT, "work", "refs", "rich_conductor")
@@ -93,7 +95,7 @@ def semitone_frames(x):
     f = np.fft.rfftfreq(win, 1.0 / SR)
     midi = np.full(len(f), -1)
     ok = f > 30
-    midi[ok] = np.round(69 + 12 * np.log2(f[ok] / 440.0)).astype(int)
+    midi[ok] = np.round(69 + 12 * np.log2(f[ok] / CONCERT_A)).astype(int)
     keep = (midi >= LOW) & (midi <= HIGH + 36)
     bins = midi[keep] - LOW
     nsemi = HIGH + 36 - LOW + 1

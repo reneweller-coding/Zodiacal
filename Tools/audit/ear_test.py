@@ -28,11 +28,14 @@ import subprocess
 
 import numpy as np
 from scipy import signal
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "family"))
+from family_constants import PLAYED_LUFS, SAMPLE_RATE  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..', '..'))
-SR = 48000
-TARGET_LUFS = -16.8
+SR = SAMPLE_RATE
+TARGET_LUFS = PLAYED_LUFS
 PRESETS = ['Choir Psalm', 'Haze Drone', 'Scan Bow', 'Cloud Bowl']
 NAS = os.environ.get('RICH_ALBUMS', '')   # the folder of Robert Rich's albums, one folder per album
 ANCHORS = [('Nest', '01 - Memories Of Wandering, Part 1'), ('Inner Landscapes', '04 - Part 4'),

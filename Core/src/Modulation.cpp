@@ -185,7 +185,7 @@ float shapeAt( const EnvShape &s, double tau )
 float gauss( Rng &rng )
 {
     const float u1 = std::max( rng.uniform(), 1e-7f ), u2 = rng.uniform();
-    return std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( 6.2831853f * u2 );
+    return std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( TwoPi * u2 );
 }
 
 /**
@@ -198,7 +198,7 @@ float gauss( Rng &rng )
  */
 void drift( float &walk, float &smooth, float rate, float dt, Rng &rng )
 {
-    const float a = std::exp( -6.2831853f * rate * dt );
+    const float a = std::exp( -TwoPi * rate * dt );
     walk = a * walk + std::sqrt( std::max( 0.0f, 1.0f - a * a ) ) * gauss( rng );
     smooth += ( 1.0f - a ) * ( walk - smooth );
 }
@@ -318,7 +318,7 @@ void Modulators::reset( std::uint64_t seed )
     m_lorenz[2] = 20.0;
     m_rossler[0] = 1.0 + m_rng.uniform();
     m_rossler[1] = m_rossler[2] = 0.0;
-    for ( int i = 0; i < 4; ++i ) m_kura[i] = 6.2831853 * m_rng.uniform();
+    for ( int i = 0; i < 4; ++i ) m_kura[i] = TwoPiD * m_rng.uniform();
     m_chord = m_drop = 0.0f;
     m_heardDb = -70.0f;
     m_heardBright = 0.0f;
@@ -512,10 +512,10 @@ void Modulators::stepRisset( float dt, const ModInputs &in )
     for ( int k = 0; k < K; ++k )
     {
         const float  pos = static_cast<float>( k ) + 1.0f - m_rissetU;
-        const float  s = std::sin( 3.1415927f * pos / static_cast<float>( K ) );
+        const float  s = std::sin( Pi * pos / static_cast<float>( K ) );
         const float  w = s * s;
         const double ph = std::fmod( std::ldexp( m_rissetPhase, k ), 1.0 );
-        const float  bump = 0.5f - 0.5f * static_cast<float>( std::cos( 6.283185307179586 * ph ) );
+        const float  bump = 0.5f - 0.5f * static_cast<float>( std::cos( TwoPiD * ph ) );
         const float  b2 = bump * bump;
         sum += w * b2 * b2;
         weight += w;
@@ -528,7 +528,7 @@ float Modulators::lfo( int i, int shapeIndex, double phase ) const
     const double p = phase;
     switch ( shapeIndex )
     {
-    case 0: return static_cast<float>( std::sin( 6.283185307179586 * p ) );
+    case 0: return static_cast<float>( std::sin( TwoPiD * p ) );
     case 1: return static_cast<float>( 1.0 - 4.0 * std::fabs( p - 0.5 ) );
     case 2: return p < 1.0 - Edge ? static_cast<float>( -1.0 + 2.0 * p / ( 1.0 - Edge ) )
                                   : static_cast<float>( 1.0 - 2.0 * ( p - ( 1.0 - Edge ) ) / Edge );
@@ -539,14 +539,14 @@ float Modulators::lfo( int i, int shapeIndex, double phase ) const
         if ( p >= 0.5 + Edge / 2 && p < 1.0 - Edge / 2 ) return -1.0f;
         const double q = p < Edge / 2 ? p + 1.0 : p;   // the rising edge round 1.0
         const double x = q >= 1.0 - Edge / 2 ? ( q - ( 1.0 - Edge / 2 ) ) / Edge : ( q - ( 0.5 - Edge / 2 ) ) / Edge;
-        const float  c = static_cast<float>( 0.5 - 0.5 * std::cos( 3.141592653589793 * x ) );
+        const float  c = static_cast<float>( 0.5 - 0.5 * std::cos( PiD * x ) );
         return q >= 1.0 - Edge / 2 ? -1.0f + 2.0f * c : 1.0f - 2.0f * c;
     }
     case 5: return std::clamp( m_walkSmooth[i] * 1.6f, -1.0f, 1.0f );
     case 6:
     {   // a new step every cycle, glided over the first 7 % of it
         const float x = static_cast<float>( std::min( 1.0, p / Edge ) );
-        const float c = 0.5f - 0.5f * std::cos( 3.1415927f * x );
+        const float c = 0.5f - 0.5f * std::cos( Pi * x );
         return m_stepFrom[i] + ( m_stepTo[i] - m_stepFrom[i] ) * c;
     }
     default: return 0.0f;
@@ -626,7 +626,7 @@ void Modulators::advance( float dt, const ModInputs &in )
         }
     }
     {
-        const double total = dt * 6.2831853 / period * 6.0;
+        const double total = dt * TwoPiD / period * 6.0;
         const int    steps = std::max( 1, static_cast<int>( std::ceil( total / 0.01 ) ) );
         const double h = total / steps;
         for ( int s = 0; s < steps; ++s )
@@ -649,7 +649,7 @@ void Modulators::advance( float dt, const ModInputs &in )
     {
         static const double Periods[4] = { 23.0, 31.0, 41.0, 53.0 };
         double              w[4], next[4];
-        for ( int i = 0; i < 4; ++i ) w[i] = 6.283185307179586 / ( Periods[i] * period / 120.0 );
+        for ( int i = 0; i < 4; ++i ) w[i] = TwoPiD / ( Periods[i] * period / 120.0 );
         const double k = std::clamp( in.m_coupling, 0.0f, 1.0f ) * 1.5 * w[0];
         for ( int i = 0; i < 4; ++i )
         {
@@ -659,7 +659,7 @@ void Modulators::advance( float dt, const ModInputs &in )
         }
         for ( int i = 0; i < 4; ++i )
         {
-            m_kura[i] = std::fmod( next[i], 6.283185307179586 );
+            m_kura[i] = std::fmod( next[i], TwoPiD );
             m_values[static_cast<int>( ModSourceE::KURA1 ) + i] = static_cast<float>( std::sin( m_kura[i] ) );
         }
     }
@@ -697,8 +697,8 @@ void Modulators::advance( float dt, const ModInputs &in )
     m_beatHz += ( 1.0f - std::exp( -dt / 2.0f ) ) * ( std::clamp( in.m_beatHz, 0.0f, 30.0f ) - m_beatHz );
     if ( m_beatHz > 0.02f )
     {
-        m_beatPhase += 6.2831853f * m_beatHz * dt;
-        while ( m_beatPhase > 6.2831853f ) m_beatPhase -= 6.2831853f;
+        m_beatPhase += TwoPi * m_beatHz * dt;
+        while ( m_beatPhase > TwoPi ) m_beatPhase -= TwoPi;
     }
     m_values[static_cast<int>( ModSourceE::BEAT )] = std::sin( m_beatPhase );
     stepRisset( dt, in );

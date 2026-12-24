@@ -34,6 +34,7 @@
 #pragma once
 
 #include "granular/Balance.h"
+#include "granular/Floor.h"
 #include "granular/Blur.h"
 #include "granular/Cast.h"
 #include "granular/ClusterBrain.h"
@@ -51,7 +52,7 @@
 #include "granular/Near.h"
 #include "granular/Oversample.h"
 #include "granular/Params.h"
-#include "granular/Rate.h"
+#include "granular/Constants.h"
 #include "granular/Tuning.h"
 
 #include <array>
@@ -969,7 +970,7 @@ private:
     float                     m_clockBpm = 90.0f;     ///< its tempo this block
     bool                      m_noteStarted = false;  ///< a voice began since the last modulate (Retrigger)
     // the tuning (plan I phase 4)
-    double m_refA4 = 440.0;           ///< A4
+    double m_refA4 = ConcertA;           ///< A4
     bool   m_snapKeys = true;         ///< the keys snap to the scale's degrees
     float  m_purity = 1.0f;           ///< 0 twelve equal steps .. 1 the scale's ratios
     double m_pitchMul = 1.0;          ///< the transposition and the tide, a factor on every pitch

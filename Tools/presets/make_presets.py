@@ -23,6 +23,9 @@ import json
 import math
 import os
 import random
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "family"))
+from family_constants import PLAYED_LUFS  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -722,7 +725,7 @@ def build(first=0):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--levels", help="JSON of name -> loudest 3 s LUFS, or [LUFS, ...] (zodi_render --measure-bank)")
-    ap.add_argument("--target", type=float, default=-16.8)
+    ap.add_argument("--target", type=float, default=PLAYED_LUFS)
     ap.add_argument("--space", action="store_true",
                     help="write only the groups of space (02.12.2026) into the bank as it is: their rows replaced or "
                          "added, every other row left as it stands (the bank was patched in place by rich_pace.py and "

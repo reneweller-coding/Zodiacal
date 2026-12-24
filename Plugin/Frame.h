@@ -31,6 +31,8 @@
  *
  * @note Identical in Ephemeris, Totality, Parhelion and Phosphene (Plugin/Frame.h and Frame.cpp), and Noctuary uses its
  *       settings, keys and headset parts: a change is made in all of them.
+ *
+ * @note Shared by the family; its home is Noctuary's Frame.h: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  */
 #pragma once
@@ -587,9 +589,9 @@ public:
      */
     void setJamRole( JamRoleE r );
     /**
-     * @brief Whether a follower hears the leader's notes ("Hear leader", plan E3): its conductors weigh their choices
-     *        against the notes the leader sounds too. On by default (a settings file that stores it keeps its value;
-     *        FAMILY_JAM_HEAR=1 or 0 overrides it for one process); no preset sets it.
+     * @brief Whether a follower hears the leader's notes ("Hear leader", plan E3, 20.11.2026): its conductors weigh
+     *        their choices against the notes the leader sounds too. On by default since 20.11.2026 (a settings file
+     *        that stores it keeps its value; FAMILY_JAM_HEAR=1 or 0 overrides it for one process); no preset sets it. Without a leader's notes nothing changes.
      * @return true when the leader's notes are heard
      */
     bool jamHear() const;
@@ -646,6 +648,7 @@ struct SettingsMenu
     std::function<juce::String()> m_cueStatus;   ///< the score cues' switch, with a line on them (empty: no item)
     std::function<juce::String()>
         m_jamStatus;                         ///< the family jam's roles, with a line on what is heard (empty: no item)
+    bool m_jamHear = false;   ///< the family jam's submenu offers "Hear leader" (an instrument whose conductors can)
     std::function<juce::String()> m_about;   ///< more lines for "About"
     std::function<void()>         m_showAbout;   ///< the instrument's own About (replaces the frame's)
     /**
@@ -1978,6 +1981,7 @@ public:
         std::function<void( const Entry & )> m_preview;      ///< while a row's play mark is held (empty: no mark)
         std::function<void()>                m_endPreview;   ///< the mark let go: back to the sound before
         std::function<void( const Entry & )> m_choose;       ///< takes a preset
+        bool m_never = false;   ///< its rows offer "never again" (an instrument whose arrows and journeys keep to it)
     };
     /**
      * @brief A browser drawn with @p skin, keeping its lists in @p app's settings.
@@ -2115,7 +2119,7 @@ private:
     juce::String          m_app;            ///< whose settings
     Bank                  m_bank;           ///< the bank open
     juce::StringArray     m_favourites;     ///< its favourites (kept in the settings)
-    juce::StringArray     m_never;          ///< its "never again" (kept in the settings)
+    juce::StringArray     m_never;          ///< its "never again" (kept in the settings; empty where the bank has none)
     std::vector<int>      m_shown;          ///< the entries that pass
     std::vector<Category> m_categories;     ///< the categories
     int                   m_category = 0;   ///< the one chosen

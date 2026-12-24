@@ -1,6 +1,8 @@
 /**
  * @file Limiter.cpp
  * @brief The output's true-peak limiter (after Totality's tot/fx/Dynamics.cpp).
+ *
+ * @note Shared by the family; its home is Empyrean's Limiter.cpp: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  */
 #include "granular/Limiter.h"
@@ -15,7 +17,6 @@ namespace granular
 
 namespace
 {
-constexpr double PiD = 3.141592653589793;   ///< pi
 
 /**
  * @brief Modified Bessel function of the first kind, order zero (power series).

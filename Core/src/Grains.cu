@@ -237,7 +237,7 @@ __device__ double alignStart( const GrainRequest &r, const DevClip &clip, const 
         const int   M = min( AlignMaxFrames, max( 16, static_cast<int>( 4.0f * P ) ) );
         const int   i0 = static_cast<int>( floor( mid ) ) - M / 2;
         const float off = static_cast<float>( static_cast<double>( i0 ) - start );   // the first frame from the start
-        const float w0 = 6.2831853f / P;
+        const float w0 = TwoPi / P;
         for ( int j = tid; j < M; j += nt )
         {
             int idx = i0 + j;
@@ -251,7 +251,7 @@ __device__ double alignStart( const GrainRequest &r, const DevClip &clip, const 
             const short2 s = audio[clip.m_offset + idx];
             const float  x = static_cast<float>( s.x ) + static_cast<float>( s.y );
             const float  w =
-                0.5f - 0.5f * __cosf( 6.2831853f * ( static_cast<float>( j ) + 0.5f ) / static_cast<float>( M ) );
+                0.5f - 0.5f * __cosf( TwoPi * ( static_cast<float>( j ) + 0.5f ) / static_cast<float>( M ) );
             float sn, cs;
             __sincosf( w0 * ( off + static_cast<float>( j ) ), &sn, &cs );
             re[o] += x * w * cs;
@@ -298,7 +298,7 @@ __device__ double alignStart( const GrainRequest &r, const DevClip &clip, const 
     const float tau = fminf( 1.0f, 2.0f * bestAmp * bestAmp / fmaxf( power / ( 0.5f * static_cast<float>( M ) ), 1e-12f ) );
     const float N = fmaxf( r.m_alignOverlap, 1.0f );
     cohere = rsqrtf( 1.0f + AlignCoherence * tau * fmaxf( 2.0f * N / 3.0f - 1.0f, 0.0f ) );
-    const double have = static_cast<double>( atan2f( sim, sre ) ) * ( 1.0 / 6.283185307179586 );   // cycles at start
+    const double have = static_cast<double>( atan2f( sim, sre ) ) * ( 1.0 / TwoPiD );   // cycles at start
     // the voice's running phase at the onset, in the octave found (m_alignPhase is kept modulo eight cycles: three
     // octaves down still know where they are)
     double want = static_cast<double>( r.m_alignPhase ) * exp2( static_cast<double>( best + AlignLowest ) );

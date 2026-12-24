@@ -449,7 +449,7 @@ constexpr ParamDesc Table[NumParams] = {
     C( P::ENV6_SYNC, "env6_sync", "Sync 6", "Envelopes", SyncDivNames, NumSyncDivs, 0 ),
     C( P::CLOCK_SOURCE, "clock_source", "Source", "Clock", ClockSourceNames, NumClockSources, 0 ),
     F( P::TEMPO, "tempo", "Tempo", "Clock", 20.f, 300.f, 90.f, 0.6f, "bpm" ),
-    F( P::REF_PITCH, "ref_pitch", "A4", "Tuning", 415.f, 466.f, 440.f, 1.f, "Hz" ),
+    F( P::REF_PITCH, "ref_pitch", "A4", "Tuning", 415.f, 466.f, static_cast<float>( ConcertA ), 1.f, "Hz" ),
     C( P::KEY_MAP, "keymap", "Keys", "Tuning", KeyMapNames, NumKeyMaps, 0 ),
     F( P::PURITY, "purity", "Purity", "Tuning", 0.f, 1.f, 1.f, 1.f, "" ),
     F( P::TIDE, "tide", "Tide", "Pitch", 0.f, 30.f, 0.f, 0.6f, "ct" ),

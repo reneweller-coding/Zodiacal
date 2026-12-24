@@ -15,7 +15,7 @@ namespace granular
 namespace
 {
 
-constexpr double SkyPi = 3.14159265358979;   ///< pi
+constexpr double SkyPi = PiD;   ///< pi
 // Each set so that at the bank's knobs (0.25 .. 0.45) it sits some 8 .. 12 dB under the whole preset: measured alone
 // (the conductor, ground, floor, sub and drops off, the preset's rooms kept) against the whole in twelve presets of
 // the four groups, 6 .. 18 dB under with the median 10.5, then Saturn and the plasma 2 dB up, the star 1. At a knob's 1

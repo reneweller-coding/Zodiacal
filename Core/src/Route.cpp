@@ -13,7 +13,8 @@
  * along a smoothstep from where it started to the next waypoint over that waypoint's travel time,
  * then holds it there for the hold time, then goes on to the next point, looping or stopping at
  * the end. Nothing here allocates; parse() works in a fixed buffer of Route::MaxPoints waypoints.
- * @note Copied from Empyrean `Core/src/Route.cpp` (12.11.2026); namespace granular.
+ *
+ * @note Shared by the family; its home is Empyrean's Route.cpp: change it there, then Tools/family/sync_shared.py.
  * @author Rene Weller
  */
 #include "granular/Route.h"

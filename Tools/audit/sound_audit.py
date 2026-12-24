@@ -53,6 +53,8 @@ import sys
 
 import numpy as np
 from scipy import signal
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "family"))
+from family_constants import CONCERT_A, SAMPLE_RATE  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..', '..'))
@@ -61,7 +63,7 @@ NAS = os.environ.get('RICH_ALBUMS', '')   # the folder of Robert Rich's albums, 
 CONDUCTOR_ROWS = os.path.join(REPO, 'work', 'refs', 'rich_conductor')
 ROWS = os.path.join(REPO, 'work', 'audit', 'rich_calm_rows')
 REFS = os.path.join(HERE, 'refs', 'rich_calm.json')
-SR = 48000
+SR = SAMPLE_RATE
 STRETCH = 180.0          # seconds of a stretch
 RENDER_SECONDS = 300.0   # a render's first five minutes
 MAX_RHYTHM = 0.15
@@ -189,7 +191,7 @@ def measure_stretch(x):
     for k in range(mono.size // n10):
         ff, pp = signal.welch(mono[k * n10:(k + 1) * n10], SR, nperseg=65536, noverlap=32768)
         sel = (ff >= 220.0) & (ff < 3520.0)
-        idx = np.round(120.0 * np.log2(ff[sel] / 440.0)).astype(int) % 120
+        idx = np.round(120.0 * np.log2(ff[sel] / CONCERT_A)).astype(int) % 120
         prof = np.bincount(idx, weights=pp[sel] * ff[sel], minlength=120)
         if prof.sum() <= 0:
             continue

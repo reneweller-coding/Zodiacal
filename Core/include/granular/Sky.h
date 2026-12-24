@@ -94,7 +94,7 @@ private:
         float  m_pan = 0.0f;    ///< -1 .. 1
     };
 
-    double                m_fs = 48000.0;        ///< the rate
+    double                m_fs = DefaultSampleRate;        ///< the rate
     Rng                   m_rng;                 ///< the sounds' own dice
     const std::function<double( int )> *m_freqOf = nullptr;   ///< the tuning, during render()
     const int            *m_chord = nullptr;     ///< the chord, during render()
