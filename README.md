@@ -18,9 +18,9 @@ made of grains.
 
 ## Download
 
-**[Zodiacal-1.0.0-Setup.exe](https://github.com/reneweller-coding/Zodiacal/releases/download/v1.0.0/Zodiacal-1.0.0-Setup.exe)**
+**[Zodiacal-1.0.1-Setup.exe](https://github.com/reneweller-coding/Zodiacal/releases/download/v1.0.1/Zodiacal-1.0.1-Setup.exe)**
 installs the standalone, the VST3 and the renderer; there is a
-**[portable zip](https://github.com/reneweller-coding/Zodiacal/releases/download/v1.0.0/Zodiacal-1.0.0-portable.zip)**
+**[portable zip](https://github.com/reneweller-coding/Zodiacal/releases/download/v1.0.1/Zodiacal-1.0.1-portable.zip)**
 as well. The MSVC and the CUDA runtime are linked in; the card needs NVIDIA's driver.
 
 **It needs Noctuary's sample library**, about 100 GB, free: every grain is cut from it, and without it Zodiacal stays

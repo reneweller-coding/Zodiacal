@@ -1,14 +1,17 @@
 # Zodiacal: release notes
 
-## 1.0.1 (not released yet)
+## 1.0.1 (24.12.2026): a steadier bass, near figures clear of the chord
 
-**The near figures keep clear of the chord** (24.12.2026, Noctuary's rule of 27.11.2026). Of 2,427 near notes in 32 presets
-15 % began a close second -- half a tone to two and a half -- beside a note the conductors held; now none does. A note
-still dying away over -12 dB counts as well.
+**The near figures keep clear of the chord.** They no longer begin a close second -- half a tone to two and a half --
+beside a note the conductors hold, or one still dying away. Of 2,427 near notes in 32 presets 15 % did so before, now none
+does. The wide frictions that belong to the chord stay.
 
-**A steadier bass** (24.12.2026). The floor's meters read a low tone at 37 to 57 % of its power, by where it lies in the band, and
-the floor was raised by as much: C and B had a different bass, and the whole stood 1 dB over the level it was tuned to.
-The reading is corrected by the pitch the floor plays now.
+**A steadier bass.** The floor under the music read its own low tones too quiet, by how much depended on the pitch, and
+raised them accordingly: some keys had more bass than others. It now corrects its reading by the pitch it plays.
+Within a piece the bass swings by about 5 dB instead of 7 (the middle of 24 presets), and it stands half a decibel lower.
+
+Presets, journeys and settings stay as they are; many presets play a little quieter, about 1 dB on average. The sample
+library is the same: nothing to download but this version.
 
 ## 1.0.0 (24.12.2026): the first release
 
