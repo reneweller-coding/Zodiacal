@@ -17,6 +17,7 @@
  * @author Rene Weller
  */
 #pragma once
+#include "granular/Clock.h"
 
 #include "granular/Dsp.h"
 #include "granular/Params.h"
@@ -110,9 +111,6 @@ extern const char *const EnvShapeNames[NumEnvShapes];   ///< the family's phrase
 constexpr int            NumRissetWays = 2;             ///< entries of RissetWayNames
 extern const char *const RissetWayNames[NumRissetWays];   ///< "Slower", "Quicker"
 constexpr int            ModRows = 32;                    ///< rows of the matrix
-constexpr int            NumSyncDivs = 19;                ///< entries of SyncDivNames and SyncBeats (Noctuary's)
-extern const char *const SyncDivNames[NumSyncDivs];       ///< "Free", "64 bars", ... "1/32"
-extern const double      SyncBeats[NumSyncDivs];          ///< beats a cycle of each takes, 0 for Free
 constexpr int            NumLfoModes = 2;                 ///< entries of LfoModeNames
 extern const char *const LfoModeNames[NumLfoModes];       ///< "Global", "Retrigger"
 constexpr int            NumClockSources = 2;             ///< entries of ClockSourceNames

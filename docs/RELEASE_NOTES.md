@@ -1,5 +1,15 @@
 # Zodiacal: release notes
 
+## 1.0.1 (not released yet)
+
+**The near figures keep clear of the chord** (24.12.2026, Noctuary's rule of 27.11.2026). Of 2,427 near notes in 32 presets
+15 % began a close second -- half a tone to two and a half -- beside a note the conductors held; now none does. A note
+still dying away over -12 dB counts as well.
+
+**A steadier bass** (24.12.2026). The floor's meters read a low tone at 37 to 57 % of its power, by where it lies in the band, and
+the floor was raised by as much: C and B had a different bass, and the whole stood 1 dB over the level it was tuned to.
+The reading is corrected by the pitch the floor plays now.
+
 ## 1.0.0 (24.12.2026): the first release
 
 **A granular synthesizer on the graphics card, playing Noctuary's sample library.** Every grain -- up to 262,144 at once --

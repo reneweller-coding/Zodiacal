@@ -21,6 +21,22 @@ constexpr float FloorStartDb = -12.0f;  ///< where both levels begin, before any
 constexpr float FloorMinDb = -60.0f;    ///< the lowest level (silent there)
 constexpr float FloorMaxDb = 6.0f;      ///< the highest
 constexpr float FloorGlideDb = 0.25f;   ///< the levels' step per block (2.5 dB a second)
+constexpr double FloorReadLeast = 0.25;  ///< the smallest reading corrected for (a tone outside both bands is not theirs)
+
+/**
+ * @brief What the sub's and the bass's meter together read of a pure tone's power: a pair of second-order Butterworth
+ *        slopes at every edge, which cross at a quarter of the power and leave a tone in the middle of its band at half.
+ * @param[in] hz  the tone
+ * @return the share read, 0 .. 1 (0.50 at 65 Hz, 0.57 at 92, 0.37 at 123)
+ */
+double readOfTone( double hz )
+{
+    auto low = []( double f, double edge ) { const double x = std::pow( f / edge, 4.0 ); return 1.0 / ( ( 1.0 + x ) * ( 1.0 + x ) ); };
+    auto high = []( double f, double edge ) { const double x = std::pow( edge / f, 4.0 ); return 1.0 / ( ( 1.0 + x ) * ( 1.0 + x ) ); };
+    const double sub = high( hz, static_cast<double>( FloorSubLowHz ) ) * low( hz, static_cast<double>( FloorSubHz ) );
+    const double bass = high( hz, static_cast<double>( FloorSubHz ) ) * low( hz, static_cast<double>( FloorBassHz ) );
+    return sub + bass;
+}
 }   // namespace
 
 void FloorMatch::prepare( double sampleRate )
@@ -72,6 +88,17 @@ void FloorMatch::setAims( float bassDb, float subDb )
     m_subAim = std::pow( 10.0, subDb / 10.0 );
 }
 
+void FloorMatch::setTones( double firstHz, double secondHz )
+{
+    const double hz[Voices] = { firstHz, secondHz };
+    for ( int v = 0; v < Voices; ++v )
+        if ( hz[v] > 0.0 && hz[v] != m_toneHz[v] )
+        {
+            m_toneHz[v] = hz[v];
+            m_toneRead[v] = std::max( readOfTone( hz[v] ), FloorReadLeast );
+        }
+}
+
 void FloorMatch::solve( double &x, double &y ) const
 {
     x = y = -1.0;
@@ -101,6 +128,16 @@ void FloorMatch::block()
     m_loudest = std::max( m_loudest * std::pow( 10.0, -0.1 / 60.0 ), total );
     if ( total > 1e-12 && total >= m_loudest * std::pow( 10.0, -MixGateDb / 10.0 ) )
     {
+        // A voice's readings brought to what its tone holds (24.12.2026, after Noctuary's of 27.11.2026, see setTones):
+        // never over the voice's whole power, which the ground's harmonics over the bass band are part of.
+        for ( int v = 0; v < Voices; ++v )
+        {
+            double      *V = m_blockVoice[v];
+            const double in = V[0] + V[1];
+            const double k = in > 1e-30 ? std::min( 1.0 / m_toneRead[v], std::max( V[2] / in, 1.0 ) ) : 1.0;
+            V[0] *= k;
+            V[1] *= k;
+        }
         for ( int k = 0; k < 3; ++k )
         {
             const size_t i = static_cast<size_t>( k );

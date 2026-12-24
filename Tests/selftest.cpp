@@ -965,10 +965,8 @@ void testFloor()
             beside = powerAt( L, 73.416, DefaultSampleRate );   // D2: not in the chord
         }
     }
-    // FloorMatch's meters (two Butterworth stages at each edge) see a pure tone in the bass at about half its power, so
-    // a floor of pure tones over a rest without any stands higher than its aims (Robert Rich's, 13.11.2026: -10.6 and
-    // -16 dB of the whole; Ultimae's -5.2 and -11.2 before)
-    check( shares[0] < 0.02 && shares[1] > 0.2 && shares[1] < 0.85,
+    // The aims ask for a quarter of the whole under 141 Hz (-6.2 and -21.5 dB); a rest with bass of its own holds more
+    check( shares[0] < 0.02 && shares[1] > 0.15 && shares[1] < 0.5,
            "the floor puts a bass under a high chord (under 141 Hz: " + std::to_string( shares[0] ) + " -> " +
                std::to_string( shares[1] ) + " of the power)" );
     check( ground > 0.005 && ground > 4.0 * beside,

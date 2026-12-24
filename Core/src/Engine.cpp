@@ -97,6 +97,7 @@ constexpr float  FigureDecay = 1.5f;       ///< over these seconds
 /// the set's nine presets with figures (Choir Psalm none, work/audit/probe75f)
 constexpr float FigureLift = 2.0f;
 // the near events (26.11.2026, Noctuary's Near.h on the figure voices)
+constexpr float NearTailHeard = 0.25f;    ///< a conductor's voice letting go is heard by the near line down to here (-12 dB)
 constexpr int   NearSource = 6;           ///< a figure voice's m_source when a near event plays it (5: a figure's)
 constexpr int   NearClips = 8;            ///< clips of the near colour the corpus loads besides the palette's
 constexpr float NearPhraseGrain = 0.5f;   ///< a Phrase's grains: long, read on in the clip -- a held, singing tone
@@ -117,8 +118,8 @@ constexpr float  SwarmCents = 8.0f;        ///< the swarm's pitch walk at Swarm 
 constexpr float  SwarmOwnCents = 0.3f;     ///< the share of it a voice walks alone (the rest every voice together)
 constexpr float  GroundLevelerFall = 6.0f;   ///< seconds the ground's levelers take to follow a falling power
 constexpr float LoopDrive = 0.2f;         ///< the long loop's saturation
-constexpr float  FloorBassAim = -7.8f;     ///< the floor's bass aim, dB of the whole (Phase 7.1, by the audit set)
-constexpr float  FloorSubAim = -24.0f;     ///< its sub aim
+constexpr float  FloorBassAim = -7.2f;     ///< the floor's bass aim, dB of the whole (Phase 7.1, by the audit set)
+constexpr float  FloorSubAim = -22.5f;     ///< its sub aim
 constexpr float  BrightPerOctave = 0.08f;   ///< the brightness asked for falls this much an octave over C4
 constexpr float  DarkPerOctave = 0.07f;     ///< and this much an octave under C4 (25.11.2026: low notes too bright)
 constexpr int    OctaveUpBelow = 72;        ///< a voice's grains may be moved an octave up only under C5
@@ -453,9 +454,10 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         // octaves begin there, and what lies under it is no sub anyone hears.
         m_balance.setLowEdge( 22.1f );
         m_balance.setAirLimits( 12.0f, -70.0f );   // from dark sources the air stands far under its references
-        // The floor's aims: FloorMatch's meters read a tonal floor at about half its power, so the floor ends over
-        // its aims. Phase 7.1 (18.11.2026), by the audit set (sound_audit.py): the bass at Rich's calm upper quartile
-        // (-6.2, the user's choice), the sub under his median (-21.2) -- what it held at 25-40 Hz no ear counts as bass.
+        // The floor's aims, Phase 7.1 (18.11.2026), by the audit set (sound_audit.py): the bass at Rich's calm upper
+        // quartile (-6.2, the user's choice), the sub under his median (-21.2) -- what it held at 25-40 Hz no ear counts
+        // as bass. Set again 24.12.2026 with FloorMatch::setTones(): the set's median stands 1 dB over the bass aim (the
+        // music's own low tones, read low as the floor's were, are in the whole too), so the aim is that much under it.
         m_floorMatch.prepare( config.m_sampleRate );
         m_floorMatch.setAims( FloorBassAim, FloorSubAim );
     }
@@ -1777,7 +1779,8 @@ void Engine::readNearParams()
 }
 
 /**
- * @brief Steps the near events with what they need to know of the piece (Noctuary's stepNear), and passes on what
+ * @brief Steps the near events (Near.h, Noctuary's, shared by the family) with what they need to know of the piece
+ *        (Noctuary's stepNear; a Sequence's step is always free here, m_stepSync stays 0), and passes on what
  *        they ask of the conductors: no new onset while a Phrase speaks (and for a moment after), the root held under
  *        a Sequence.
  * @param[in] dt    seconds in the block
@@ -1799,7 +1802,10 @@ void Engine::stepNear( double dt, const std::function<void( const NearNote & )> 
         if ( v.m_note >= 0 && v.m_releasing && ( v.m_source == 1 || v.m_source == 4 ) )
         {
             in.m_releasing = true;
-            break;
+            // what still rings of the chord that left (24.12.2026): the near line keeps clear of it as of the one that
+            // sounds. Noctuary hears a crossfade's leaving engine there; here one engine plays through a journey, and
+            // the leaving chord is its own voices letting go.
+            if ( v.m_env >= NearTailHeard && in.m_fadeCount < 24 ) in.m_fadeHz[in.m_fadeCount++] = frequencyOf( v.m_note );
         }
     auto freqOf = [this]( int note ) { return frequencyOf( note ); };
     m_near.update( dt, m_np, in, freqOf, [this]( double fa, double fb ) { return m_bp.consonanceOf( fa, fb ); }, emit );
@@ -4545,6 +4551,7 @@ void Engine::mixDown( int n )
         // while the mixer holds anything but the floor down, the match holds the floor's levels: it sets them by what
         // the rest holds, and would take the floor away with it (18.12.2026)
         m_floorMatch.setHold( !layersAtOne( 0, LAYER_FLOOR ) || !layersAtOne( LAYER_SKY, LAYER_SKY + 1 ) );
+        m_floorMatch.setTones( m_groundNote >= 0 ? frequencyOf( m_groundNote ) : 0.0, m_subHz );
         if ( floor > 0.0f )
             m_floorMatch.process( nl, nr, gL, gR, sL, sR, oL, oR, n );
         else

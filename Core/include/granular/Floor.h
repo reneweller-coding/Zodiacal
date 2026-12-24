@@ -57,6 +57,20 @@ public:
     void setAims( float bassDb, float subDb );
 
     /**
+     * @brief The pitches the two voices play, for reading them right (24.12.2026).
+     *
+     * The band meters are crossovers: they share a broad signal out between the bands, but a single tone in a band an
+     * octave wide they read low, and by how much hangs on the note -- 0.50 of its power at 65 Hz, 0.57 at 92, 0.37 at
+     * 123. So the floor stood 2.4 to 4.3 dB over what it was meant to add, C and B a different bass, and the aims were
+     * set lower to make up for the mean. Noctuary scales its voices' readings to their whole power (27.11.2026); here
+     * the ground keeps harmonics up to 500 Hz that are not bass, so the readings are divided by what the meters read of
+     * the tone itself.
+     * @param[in] firstHz   the first voice's fundamental, Hz (0: none now, the last stands)
+     * @param[in] secondHz  the second's
+     */
+    void setTones( double firstHz, double secondHz );
+
+    /**
      * @brief Measures the rest and writes the floor: both voices at their levels.
      * @param[in]  restL  the rest of the music, left
      * @param[in]  restR  and right
@@ -97,6 +111,8 @@ private:
     double                       m_rate = DefaultSampleRate;   ///< the sample rate
     double                       m_bassAim = 0.35;       ///< the bass band's share aimed at (power ratio)
     double                       m_subAim = 0.002;       ///< the sub's
+    double                       m_toneHz[Voices] = {};  ///< the voices' pitches (setTones())
+    double                       m_toneRead[Voices] = { 1.0, 1.0 };   ///< what the meters read of such a tone, 0 .. 1
     BandMeter                    m_restMeter[2][2];      ///< the rest's meters: [sub, bass][left, right]
     BandMeter                    m_voiceMeter[Voices][2][2];   ///< each voice's: [voice][sub, bass][left, right]
     std::array<double, 3>        m_blockRest{};          ///< this block's rest: sub, bass, all

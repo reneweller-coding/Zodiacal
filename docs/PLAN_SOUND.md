@@ -1106,6 +1106,16 @@ Rene: "Ja, bitte umbenennen" -- they are "Deepest Chime" now, 40 old and 8 new. 
     alle 4 um"** -- the family conductor plays pieces of the albums' lengths (the root moves only where one ends; still,
     field, pendulum or loop), voices the chord's third first (the Thirds knob picks the kinds), keeps the bass on the
     root or the fifth, weighs Mixolydian most and Lydian least, and lets a dark piece carry the spread minor ninth.
+18. 24.12.2026: **"Bitte die Zodiacal-Korrekturen noch durchführen"** -- two corrections of 27.11.2026 Noctuary had and
+    Zodiacal had missed. *The near layer*: no close second under C6 against a held note or one still over -12 dB (Near.h, now
+    one of the shared files): 365 of 2,427 near notes before, none of 2,349 after (41 presets, half an hour each, the
+    figures off); what stays, 9.7 %, are the chord's own spread tritones and sevenths. *The floor*: Noctuary scales its floor
+    voices' readings to their whole power; the ground here keeps harmonics up to 500 Hz that are not bass, so the
+    readings are divided by what the meters read of the tone itself (FloorMatch::setTones(): 0.50 at 65 Hz, 0.57 at 92, 0.37
+    at 123). The audit set (24 presets, five minutes, work/audit/n_before and n_final): the bass band's median -5.2 -> -5.7
+    dB (its row passes again), its swing within a piece (p90 - p10) 6.9 -> 5.0 dB in the median and 6.4 -> 5.8 in the mean, the
+    loudest three seconds -13.2 -> -15.0 LUFS (the bank is levelled to -16.8 by them), as a whole 1 dB quieter. Aims now
+    -7.2 and -22.5, by the measurement.
 
 Still open, each asked where it comes up: C's width (not answered with D, nor with hoerprobe6: the width rows stay at
 his median for 7.3); the bank measure's go was given (answer 12); hoerprobe12 (7.4, the bank at its own levels); one

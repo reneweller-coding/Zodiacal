@@ -15,6 +15,7 @@
  "Core/src/Effects.cpp": "d99798b24d5f0aec78692b90e8dff8c6650dacdc6d3c962b6cbf36808856fd37",
  "Core/include/@/Convolution.h": "a941ef41c5eb14986f983931678909a2101e78c992d01255051a36e2c5ce9797",
  "Core/src/Convolution.cpp": "cdb01b264d872fa007b5131d11ac394002ee6579202046e01310793391141dab",
+ "Core/include/@/Near.h": "3b5850cf24e96e6ad22f56e281a2285e239fcd1f74fdc4f4157091fe936ccc65",
  "Core/include/@/Limiter.h": "5309dd0a9fd75f6845170f8adb46e79efa7d95eaf75bf94070dcf1e07aa53943",
  "Core/src/Limiter.cpp": "99bf17d47ed210c4f85890171f83d69fb376fc0cff79dd224bc6213306d42ad9",
  "Core/include/@/Route.h": "6cdfd909c84567c8e635eab31f07111ea592e16a82373f1dd99883ebf14e0dc3",
@@ -27,7 +28,7 @@
  "Plugin/Jam.h": "0b4339beccfb4ab2b23db8d3dc512dd3856bcf4bb58fc294c6721b4f2851675d",
  "Plugin/Jam.cpp": "697869ad04eaf28a941bab121ccf422039ff2c62623dc5e3da44375c828705ba",
  "Tests/TestRate.h": "e8cedd862914a27ef037b5dca96364be3ed7c1f9248be20bb21ad106d341d224",
- "Tools/family/sync_shared.py": "c8955cc04bf844e460c493326dc0709808d8a6b2767ac33c3e958c1a1e2bb35d",
- "Tools/family/check_constants.py": "1357708c900c20aed3323ea576a14d8a6f1a1de7c414f61fd42822facd4a6366",
+ "Tools/family/sync_shared.py": "eaffa2fee8099f4978e0383faf6c1d89d439cfb877bb4c7be887d7966f910cfa",
+ "Tools/family/check_constants.py": "22e80206aae675c22a2c34efa10b046a6382bfa5992f23d547c8ff6ffd415878",
  "Tools/family/family_constants.py": "689a605bbccaedd25bd779857b7e740397fc95c8be936cc95d6d05a491251e50"
 }
