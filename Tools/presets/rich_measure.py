@@ -16,7 +16,7 @@ ranges, and with the weight on the arhythmic ones. Per recording (mono, 11025 Hz
               among the notes sounding together, the share of interval classes 3/4 (thirds), 10 (minor seventh),
               7 (fifth) of all their pairs
 
-    python Tools/presets/rich_measure.py --corpus "//192.168.178.75/SambaFestplatte/Musik/Alben/Robert Rich" [--jobs 3]
+    python Tools/presets/rich_measure.py --corpus "<the albums' folder>" [--jobs 3]
     python Tools/presets/rich_measure.py --files work/renders/conductor/*.wav --out work/refs/zodiacal_conductor.json
     python Tools/presets/rich_measure.py --summary [--max-rhythm 0.25]
 

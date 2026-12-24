@@ -57,7 +57,7 @@ from scipy import signal
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..', '..'))
 TOOLS = os.path.normpath(os.path.join(REPO, '..', 'Family', 'tools'))   # the family's mix_audit.py
-NAS = '//192.168.178.75/SambaFestplatte/Musik/Alben/Robert Rich'
+NAS = os.environ.get('RICH_ALBUMS', '')   # the folder of Robert Rich's albums, one folder per album
 CONDUCTOR_ROWS = os.path.join(REPO, 'work', 'refs', 'rich_conductor')
 ROWS = os.path.join(REPO, 'work', 'audit', 'rich_calm_rows')
 REFS = os.path.join(HERE, 'refs', 'rich_calm.json')

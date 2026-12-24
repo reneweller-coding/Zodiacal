@@ -1,9 +1,38 @@
+<img src="Deploy/zodiacal.png" width="96" align="left" alt="Zodiacal" />
+
 # Zodiacal
 
 A granular synthesizer on the GPU, from the family of Noctuary and Empyrean. Its grains come from Noctuary's sample
 library -- 8,328 tonal clips and field recordings -- and every single grain is chosen by a search over the whole
 corpus: the place in a recording whose pitch classes fit the chord sounding, at the brightness and noisiness asked
-for, transposed as little as possible. Up to 262,144 grains sound at once.
+for, transposed as little as possible. Up to 262,144 grains sound at once. It plays by itself, after Noctuary's
+conductor, or from the keyboard.
+
+**VST3 plugin and standalone application** for Windows (x64) with an **NVIDIA GeForce RTX** card (20 series or newer),
+and a command-line renderer. Licence: AGPL-3.0. The zodiacal light is sunlight on the dust between the planets: a glow
+made of grains.
+
+<br clear="left" />
+
+![The panel](docs/screenshots/Panel.png)
+
+## Download
+
+**[Zodiacal-1.0.0-Setup.exe](https://github.com/reneweller-coding/Zodiacal/releases/download/v1.0.0/Zodiacal-1.0.0-Setup.exe)**
+installs the standalone, the VST3 and the renderer; there is a
+**[portable zip](https://github.com/reneweller-coding/Zodiacal/releases/download/v1.0.0/Zodiacal-1.0.0-portable.zip)**
+as well. The MSVC and the CUDA runtime are linked in; the card needs NVIDIA's driver.
+
+**It needs Noctuary's sample library**, about 100 GB, free: every grain is cut from it, and without it Zodiacal stays
+silent. Either let the setup of [Noctuary](https://github.com/reneweller-coding/Noctuary/releases/latest) fetch it (tick
+the sample library), or download the archives of its
+[library release](https://github.com/reneweller-coding/Noctuary/releases/tag/library-v5) and unpack them into
+`C:\ProgramData\Noctuary`. Whoever has Noctuary with its library needs nothing more.
+
+The installer is not code-signed: Windows' SmartScreen may warn once ("More info", "Run anyway"). Developed and tested
+on an RTX 5090 only; on a smaller card lower Density.
+
+## What it does
 
 - **Palettes**: 24 corners of the library (Bowls & Bells, Choir & Chant, Water, Deep Space, ...), drawn by a seed.
 - **Selection**: Coherence between a mosaic (every grain from anywhere) and a scan (grains follow on in one
@@ -27,7 +56,7 @@ for, transposed as little as possible. Up to 262,144 grains sound at once.
 - **Conductor**: Noctuary's ClusterBrain plays by itself, its clock measured from Robert Rich's arhythmic recordings
   (Tools/presets/rich_measure.py); or play it from the keyboard. Under thin passages a bed of long, calm grains on the
   chord; a leveler rides the recordings' swings; the highs are tamed to Rich's.
-- **10,240 presets**: 40 corners of the library x 32 ways a cloud behaves x 8 moods (Deep, Far, Slow, Bright,
+- **12,288 presets**: 48 corners of the library x 32 ways a cloud behaves x 8 moods (Deep, Far, Slow, Bright,
   Looping, Night, Wide), each levelled as played -- its loudest three seconds, with the conductor, at -16.8 LUFS.
   **Browse** in the header finds them by name, corner and mood; a star marks a favourite, the
   ring beside it "never again" -- the arrows and the journeys pass such a preset by, the map and the menu still reach
@@ -37,13 +66,15 @@ for, transposed as little as possible. Up to 262,144 grains sound at once.
   loads one from anywhere, or opens the folder. The folder's presets come first in the presets' menu ("Your presets")
   and in the browser ("Yours"); one playing shows as "Yours: <name>". The listener's own knobs (the cast, Vary, Form,
   Pace, Spread, the clock, MPE, the morph) stay as a factory preset leaves them.
+![The preset browser](docs/screenshots/Browser.png)
+
 - **Mix** (18.12.2026, as in Noctuary): **Mix** in the header opens the layers' mixer -- Conductor, Brain 2, Played,
   Figures, Drops, Bed, Floor (ground, sub, Spread) and Sky, each with its own levels as faders where it has any, and
   Mute and Solo (Mute wins). They fade in a tenth of a second and are not part of the sound: no preset, project,
   undo or dice sees them; they outlast the editor. While a layer is held down, the leveler and the floor's match
   hold their levels. With nothing muted or soloed every sample is as before.
 - **Map, routes, journeys** (after Empyrean): every preset a point from dark to bright and still to moving; a cursor
-  that plays the blend of the presets round it, walks over the map, and 86 journeys -- presets in a row, each held for
+  that plays the blend of the presets round it, walks over the map, and 235 journeys -- presets in a row, each held for
   minutes and glided into the next, the grains moving over into the next corpus one by one.
 - **Family jam** (after Noctuary and Empyrean): **Jam** in the header -- lead the other instruments of the family on
   the network, or follow one: a follower keeps its root on the leader's, and with "Hear leader" (on by default) its
@@ -62,10 +93,12 @@ for, transposed as little as possible. Up to 262,144 grains sound at once.
   narrows; a feedback loop with tape through all of it; bass mono, width, the image and the tonal balance toward
   Robert Rich's masters, the patina, a soft clip and a true-peak limiter.
 
+## Building
+
 Requires an NVIDIA GeForce RTX card and Noctuary's library (found under ProgramData/Noctuary,
 Documents/Noctuary, LocalAppData/Noctuary or `ZODIACAL_LIBRARY`).
 
 Build: `.\build.ps1 -Test` (Visual Studio 2026, CUDA 13.4). Offline: `bin\msvc\zodi_render --preset "Cloud Bowl"
---seconds 90 --out cloud.wav --measure`. See docs/PLAN.md.
+--seconds 90 --out cloud.wav --measure`. See docs/PLAN.md. The release: `Deploy\build_release.ps1`.
 
 License: AGPL-3.0 (as the family).

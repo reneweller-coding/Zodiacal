@@ -227,7 +227,7 @@ C++ changes.
    Done 18.11.2026: all arhythmic recordings found on the NAS (161, the spoken introduction left out) instead of the
    142 that mix_audit had rows for.
    - `--refs`: measure all 142 arhythmic recordings on the NAS
-     (`//192.168.178.75/SambaFestplatte/Musik/Alben/Robert Rich`, rows per recording, resumable, BelowNormal, about
+     (`<the albums' folder>`, rows per recording, resumable, BelowNormal, about
      an hour and a half) into `Tools/audit/refs/rich_calm.json` -- statistics only. Three stretches of three minutes
      per recording instead of one. Add: the share of the strongest pitch class against the next four (`pc_top1`),
      and mix_audit's image measures per octave (width, coherence, spread) for the same 142 rows.

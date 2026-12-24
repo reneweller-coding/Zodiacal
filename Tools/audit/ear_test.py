@@ -34,7 +34,7 @@ REPO = os.path.normpath(os.path.join(HERE, '..', '..'))
 SR = 48000
 TARGET_LUFS = -16.8
 PRESETS = ['Choir Psalm', 'Haze Drone', 'Scan Bow', 'Cloud Bowl']
-NAS = '//192.168.178.75/SambaFestplatte/Musik/Alben/Robert Rich'
+NAS = os.environ.get('RICH_ALBUMS', '')   # the folder of Robert Rich's albums, one folder per album
 ANCHORS = [('Nest', '01 - Memories Of Wandering, Part 1'), ('Inner Landscapes', '04 - Part 4'),
            ('Humidity - Three Concerts', '1.01 - Lost Caverns Of Caryatis'),
            ('Perpetual - A Somnium Continuum', '02 - Perpetual Part 2'),
