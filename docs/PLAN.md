@@ -522,6 +522,9 @@ with the fix below.
   levels (setHold). The cloud's split by who began a note cost nothing on this path, so the conductors and the keys
   are three strips. Checked: zodi_render "Cloud Bowl" 20 s, old and new exe the same file (sha256 b1b2204b67c8a0ab);
   selftest LayerMix (set and let go before a note: the same samples; the fade's line; Mute; Solo; Mute over Solo).
+- **The Master in the mixer** (24.12.2026, as in Noctuary, after a patch by Barry at Maximum Movement Theatre): the last
+  strip, the Master's fader and a stereo peak meter (ZodiacalProcessor::takePeaks). No Pan: a layer's grains each stand
+  in a place of their own. Its picture: ZODIACAL_SHOT=<file.png>;0;mixer.
 - **Your presets** (as in Empyrean): files `<name>.zodiacal` -- the state's XML (every parameter, "mod", "preset") --
   in Documents/Zodiacal/Presets; Save / Save as (file chooser) / Load a file / the folder under **Save** in the header;
   listed first in the menu ("Your presets") and the browser ("Yours"). Loading sets what a factory preset sets

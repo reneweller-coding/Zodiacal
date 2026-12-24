@@ -220,6 +220,12 @@ void ZodiacalProcessor::processBlock( juce::AudioBuffer<float> &buffer, juce::Mi
         m_engine.process( buffer.getWritePointer( 0 ), buffer.getWritePointer( 1 ), n );
     else
         buffer.clear();
+    for ( int ch = 0; ch < std::min( 2, buffer.getNumChannels() ); ++ch )
+    {   // the mixer's meter: the larger kept until the panel reads it
+        std::atomic<float> &kept = m_peak[static_cast<size_t>( ch )];
+        const float         peak = buffer.getMagnitude( ch, 0, n );
+        if ( peak > kept.load( std::memory_order_relaxed ) ) kept.store( peak, std::memory_order_relaxed );
+    }
     // the shot mode (ZODIACAL_SHOT, PluginEditor.cpp) renders and draws, but stays silent
     static const bool shot = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isNotEmpty();
     if ( shot ) buffer.clear();

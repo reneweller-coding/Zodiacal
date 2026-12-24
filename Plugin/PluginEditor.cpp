@@ -701,14 +701,15 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     }
     // From here on the size the player drags the window to is kept; the pictures' size is not a choice.
     m_rememberSize = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isEmpty();
-    // ZODIACAL_SHOT=<file.png>[;page[;browser]]: a picture of the panel once the corpus plays, then the program ends
-    // (silent); "browser" opens the preset browser over it (21.11.2026)
+    // ZODIACAL_SHOT=<file.png>[;page[;browser|mixer]]: a picture of the panel once the corpus plays, then the program
+    // ends (silent); "browser" opens the preset browser over it (21.11.2026), "mixer" pictures the mixer instead
     if ( const auto shot = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ); shot.isNotEmpty() )
     {
         const juce::StringArray parts = juce::StringArray::fromTokens( shot, ";", "" );
         m_shot = juce::File( parts[0] );
         showPage( parts[1].getIntValue() );
         if ( parts[2] == "browser" ) juce::MessageManager::callAsync( [this] { openBrowser(); } );
+        if ( parts[2] == "mixer" ) juce::MessageManager::callAsync( [this] { toggleMixer(); } );
     }
     startTimerHz( 4 );
 }
@@ -834,6 +835,79 @@ void ZodiacalEditor::openBrowser()
 namespace
 {
 /**
+ * @brief A vertical level meter (24.12.2026, as in Noctuary): a bar from -60 to 0 dB that rises at once and
+ *        falls away, and a line at the last peak that holds for a second and a half.
+ */
+class LevelMeter : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    static constexpr int Hz = 30;   ///< how often push() is to be called
+    /**
+     * @brief Takes a new reading, and draws only when the bar or the line moved by a pixel.
+     * @param[in] peak  the loudest sample since the last one, linear
+     */
+    void push( float peak )
+    {
+        m_level = std::max( peak, m_level * 0.80f );   // 58 dB a second
+        if ( peak >= m_hold )
+        {
+            m_hold = peak;
+            m_holdAge = 0;
+        }
+        else if ( ++m_holdAge > Hz * 3 / 2 )
+            m_hold *= 0.92f;
+        const int bar = juce::roundToInt( yOf( m_level ) ), line = juce::roundToInt( yOf( m_hold ) );
+        if ( bar == m_barAt && line == m_lineAt ) return;
+        m_barAt = bar;
+        m_lineAt = line;
+        repaint();
+    }
+    /**
+     * @brief The bar: green, amber above -12 dB, red above -3 dB.
+     * @param[in,out] g  the graphics
+     */
+    void paint( juce::Graphics &g ) override
+    {
+        const auto r = getLocalBounds().toFloat();
+        g.setColour( zodiacalui::colour::Edge );
+        g.fillRoundedRectangle( r, 2.0f );
+        const float top = yOf( m_level );
+        const float amber = yOf( juce::Decibels::decibelsToGain( -12.0f ) );
+        const float red = yOf( juce::Decibels::decibelsToGain( -3.0f ) );
+        auto        band = [&]( float lower, float upper, juce::Colour colour )
+        {
+            const float t = std::max( top, upper );
+            if ( t >= lower ) return;
+            g.setColour( colour );
+            g.fillRect( r.getX() + 1.0f, t, r.getWidth() - 2.0f, lower - t );
+        };
+        band( r.getBottom(), amber, juce::Colour( 0xff3fa66a ) );
+        band( amber, red, juce::Colour( 0xffe0b050 ) );
+        band( red, r.getY(), juce::Colour( 0xffe05a4a ) );
+        if ( m_hold <= 0.001f ) return;
+        g.setColour( juce::Colours::white.withAlpha( 0.8f ) );
+        g.fillRect( r.getX() + 1.0f, std::min( yOf( m_hold ), r.getBottom() - 1.5f ), r.getWidth() - 2.0f, 1.5f );
+    }
+
+private:
+    /**
+     * @brief Where a level stands in the meter.
+     * @param[in] level  linear
+     * @return the height, from the component's top; over 0 dB the top
+     */
+    float yOf( float level ) const
+    {
+        const float db = std::min( 0.0f, juce::Decibels::gainToDecibels( level, -60.0f ) );
+        return static_cast<float>( getHeight() ) * -db / 60.0f;
+    }
+    float m_level = 0.0f;   ///< the bar, linear
+    float m_hold = 0.0f;    ///< the peak line, linear
+    int   m_holdAge = 0;    ///< readings since the peak line was set
+    int   m_barAt = -1;     ///< the bar as it was drawn, pixels
+    int   m_lineAt = -1;    ///< the line as it was drawn, pixels
+};
+
+/**
  * @brief The layers' mixer (18.12.2026, as in Noctuary 1296098): a strip for each layer (granular::LayerE) -- its
  *        name, its levels as faders where it has any, Mute and Solo.
  *
@@ -841,7 +915,9 @@ namespace
  * so they are the panel's knobs moving, and automation and presets see them. The conductors' and the keys' grains
  * have no level of their own. Mute and Solo are not parameters: they are the processor's
  * (ZodiacalProcessor::setLayerMute), so they outlast the window and the editor and are never saved. The buttons read
- * the processor eight times a second, so they show what the engine is doing whoever set it.
+ * the processor eight times a second, so they show what the engine is doing whoever set it. Since 24.12.2026 (as in
+ * Noctuary, after a patch submitted there) the Master stands at the end: its fader and a stereo peak meter. A layer has
+ * no Pan: its grains each stand in a place of their own.
  */
 class MixerPanel final : public juce::Component, private juce::Timer
 {
@@ -920,8 +996,24 @@ public:
             addAndMakeVisible( s.m_mute );
             addAndMakeVisible( s.m_solo );
         }
+        m_masterName.setText( "Master", juce::dontSendNotification );
+        m_masterName.setJustificationType( juce::Justification::centred );
+        m_masterName.setFont( juce::FontOptions( 13.0f, juce::Font::bold ) );
+        addAndMakeVisible( m_masterName );
+        m_master.setSliderStyle( juce::Slider::LinearVertical );
+        m_master.setTextBoxStyle( juce::Slider::TextBoxBelow, false, 56, 18 );
+        m_master.setTooltip( "Master: the same knob as on its page" );
+        m_masterAttach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+            proc.state(), ZodiacalProcessor::paramId( P::MASTER ), m_master );
+        addAndMakeVisible( m_master );
+        for ( LevelMeter &meter : m_meters )
+        {
+            meter.setTooltip( "The output's peaks, left and right: amber from -12 dB, red from -3 dB; the line holds "
+                              "the last peak for a second and a half." );
+            addAndMakeVisible( meter );
+        }
         refresh();
-        startTimerHz( 8 );
+        startTimerHz( LevelMeter::Hz );
     }
     /** @brief Stops the clock and lets go of the look and feel. */
     ~MixerPanel() override
@@ -932,7 +1024,8 @@ public:
     /** @return the width the strips want: a unit per fader, one for a strip without */
     static int units()
     {
-        return 3 + 1 + 1 + 1 + 2 + 4;   // the conductors and the keys, figures, drops, bed, the floor's two, the sky's four
+        // the conductors and the keys, figures, drops, bed, the floor's two, the sky's four, and the Master
+        return 3 + 1 + 1 + 1 + 2 + 4 + 1;
     }
     /**
      * @brief The window's fill and the lines between the strips.
@@ -944,6 +1037,7 @@ public:
         g.setColour( zodiacalui::colour::Edge );
         for ( size_t k = 1; k < m_strips.size(); ++k )
             g.drawVerticalLine( m_strips[k].m_left - 2, 8.0f, static_cast<float>( getHeight() - 8 ) );
+        g.drawVerticalLine( m_masterName.getX() - 5, 8.0f, static_cast<float>( getHeight() - 8 ) );
     }
     /** @brief The strips side by side, each as wide as its faders; the faders take what the labels and buttons leave. */
     void resized() override
@@ -974,6 +1068,15 @@ public:
                 f->m_slider.setBounds( c.reduced( 2, 2 ) );
             }
         }
+        const int x0 = juce::roundToInt( x );
+        auto      r = juce::Rectangle<int>( x0, pad, getWidth() - pad - x0, getHeight() - 2 * pad ).reduced( 3, 0 );
+        m_masterName.setBounds( r.removeFromTop( 20 ) );
+        r.removeFromTop( 16 );
+        r.reduce( 0, 2 );
+        auto meters = r.removeFromRight( 17 ).withTrimmedBottom( 20 );   // beside the fader's track, over its number
+        m_meters[0].setBounds( meters.removeFromLeft( 8 ) );
+        m_meters[1].setBounds( meters.removeFromRight( 8 ) );
+        m_master.setBounds( r );
     }
 
 private:
@@ -1011,11 +1114,24 @@ private:
             for ( auto &f : s.m_faders ) f->m_slider.setAlpha( alpha );
         }
     }
-    /** @brief The clock that keeps refresh() going. */
-    void timerCallback() override { refresh(); }
+    /** @brief The clock: the meters at every tick, refresh() at every fourth. While the window is closed the peaks are
+     *         read and dropped, or the next opening would show the loudest of all that time. */
+    void timerCallback() override
+    {
+        float peaks[2] = { 0.0f, 0.0f };
+        m_proc.takePeaks( peaks[0], peaks[1] );
+        if ( !isShowing() ) return;
+        for ( size_t ch = 0; ch < 2; ++ch ) m_meters[ch].push( peaks[ch] );
+        if ( ++m_tick % 4 == 0 ) refresh();
+    }
 
     ZodiacalProcessor                         &m_proc;     ///< the parameters, and Mute and Solo
     std::array<Strip, granular::NumLayers>     m_strips;   ///< the strips
+    juce::Label                                m_masterName;   ///< "Master"
+    juce::Slider                               m_master;       ///< the Master's fader
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> m_masterAttach;   ///< its parameter's link
+    std::array<LevelMeter, 2>                  m_meters;     ///< the output's peaks, left and right
+    int                                        m_tick = 0;   ///< the clock's ticks
 };
 
 /** @brief The mixer's window: closing it hides it, so it keeps its place for the next time; the editor owns it. */
@@ -1033,7 +1149,7 @@ public:
         setUsingNativeTitleBar( true );
         setContentOwned( new MixerPanel( proc, laf ), false );
         setResizable( true, false );
-        setResizeLimits( 520, 260, 1600, 900 );
+        setResizeLimits( 570, 260, 1600, 900 );
         centreWithSize( 60 * MixerPanel::units() + 16, 380 );
     }
     /** @brief Hides the window; the editor keeps it. */
@@ -1184,7 +1300,9 @@ void ZodiacalEditor::timerCallback()
     m_error.setVisible( !error.empty() );
     if ( m_shot != juce::File() && ++m_shotTicks >= 60 )   // 15 s: the palette read and the cloud grown
     {
-        const juce::Image  img = createComponentSnapshot( getLocalBounds() );
+        juce::Component   *mix = m_mixer != nullptr ? m_mixer->getContentComponent() : nullptr;
+        juce::Component   &seen = mix != nullptr ? *mix : *this;
+        const juce::Image  img = seen.createComponentSnapshot( seen.getLocalBounds() );
         juce::PNGImageFormat png;
         m_shot.deleteFile();
         if ( auto out = m_shot.createOutputStream() ) png.writeImageToStream( img, *out );

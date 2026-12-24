@@ -261,6 +261,17 @@ public:
     juce::String jamStatus() const { return m_jam.status(); }
 
     /**
+     * @brief The output's peaks since the last look, per side (the mixer's meter); they reset as they are read.
+     * @param[out] left   receives the left side's
+     * @param[out] right  receives the right side's
+     */
+    void takePeaks( float &left, float &right )
+    {
+        left = m_peak[0].exchange( 0.0f, std::memory_order_relaxed );
+        right = m_peak[1].exchange( 0.0f, std::memory_order_relaxed );
+    }
+
+    /**
      * @name The layers' mixer (18.12.2026, as in Noctuary 1296098)
      * Mute and Solo for the parts of the sound (granular::LayerE: the conductor, Brain 2, the played keys, the figures,
      * the drops, the bed, the floor, the sky), a listening aid (granular::Engine::setLayerMix). They live here, in
@@ -391,6 +402,7 @@ private:
     /** @var std::atomic\<unsigned\> m_layerMute
      *  @brief The layers' mixer: the muted layers as bits (setLayerMute); m_layerSolo the soloed ones. */
     std::atomic<unsigned>   m_layerMute{ 0u }, m_layerSolo{ 0u };   ///< m_layerSolo: the soloed layers as bits
+    std::array<std::atomic<float>, 2> m_peak{};   ///< the output's peaks since the last look (takePeaks)
     std::vector<UserPreset> m_userPresets;   ///< the player's presets in the folder (refreshUserPresets)
     juce::String            m_userPreset;    ///< the player's preset playing, empty none
     juce::File              m_userFile;      ///< its file
