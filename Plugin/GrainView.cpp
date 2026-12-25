@@ -294,6 +294,8 @@ void GrainView::timerCallback()
             " born a second, GPU " + juce::String( st.m_gpuMs, 2 ) + " ms a block";
     if ( st.m_dropped > 0 ) line += ", " + juce::String( st.m_dropped ) + " dropped";
     m_line = line;
+    m_warn = cs.m_state == granular::CorpusStatus::StateE::LOADING ? juce::String()
+                                                                   : juce::String::fromUTF8( corpusNote( cs ).c_str() );
     // who plays (plan E1): the notes sounding, by who began them
     m_who = juce::String( st.m_voices + st.m_figures ) + " notes: " + juce::String( st.m_conductor ) + " conductor, " +
             juce::String( st.m_second ) + " brain 2, " + juce::String( st.m_figures ) + " figures, " +
@@ -381,6 +383,12 @@ void GrainView::paint( juce::Graphics &g )
     g.drawText( m_line, m_cloudArea.reduced( 8, 6 ).withHeight( 16 ), juce::Justification::topLeft );
     g.setColour( colour::Dim );
     g.drawText( m_who, m_cloudArea.reduced( 8, 6 ).withTrimmedTop( 16 ).withHeight( 16 ), juce::Justification::topLeft );
+    if ( m_warn.isNotEmpty() )
+    {
+        g.setColour( colour::Bad );
+        g.drawText( m_warn, m_cloudArea.reduced( 8, 6 ).withTrimmedTop( 32 ).withTrimmedRight( 90 ).withHeight( 16 ),
+                    juce::Justification::topLeft );
+    }
 
     // the legend (plan E1): who plays, in the colours the grains wear
     const std::pair<const char *, int> keys[] = { { "conductor", granular::GRAIN_CONDUCTOR },

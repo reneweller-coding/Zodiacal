@@ -1296,9 +1296,12 @@ void ZodiacalEditor::timerCallback()
         const juce::String t = r == RT::LEAD ? "Jam: lead" : r == RT::FOLLOW ? "Jam: follow" : "Jam: off";
         if ( m_jamButton.getButtonText() != t ) m_jamButton.setButtonText( t );
     }
-    const std::string error = m_proc.engineError();
-    m_error.setText( error.empty() ? juce::String() : "The GPU did not open: " + juce::String( error ), juce::dontSendNotification );
-    m_error.setVisible( !error.empty() );
+    const std::string gone = m_proc.engine().cardError(), error = m_proc.engineError();
+    m_error.setText( !gone.empty()   ? "The graphics card stopped (" + juce::String( gone ) + "): start Zodiacal again"
+                     : error.empty() ? juce::String()
+                                     : "The GPU did not open: " + juce::String( error ),
+                     juce::dontSendNotification );
+    m_error.setVisible( !gone.empty() || !error.empty() );
     if ( m_shot != juce::File() && ++m_shotTicks >= 60 )   // 15 s: the palette read and the cloud grown
     {
         juce::Component   *mix = m_mixer != nullptr ? m_mixer->getContentComponent() : nullptr;

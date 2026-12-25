@@ -69,6 +69,7 @@ private:
     double                               m_since = 0.0;   ///< the newest grain taken
     juce::String                         m_line;       ///< the corpus and the engine, in words
     juce::String                         m_who;        ///< the notes sounding, by who plays them (plan E1)
+    juce::String                         m_warn;       ///< what of the corpus is missing and what plays instead
     juce::Rectangle<int>                 m_mapArea;    ///< where the map is
     juce::Rectangle<int>                 m_cloudArea;  ///< where the cloud is
     static constexpr int                 RollCols = 240;   ///< the roll's columns: 16 s at 15 Hz
