@@ -36,14 +36,14 @@ void OwnSounds::timerCallback()
 {
     const juce::StringArray mine = m_proc.recordings();
     const auto              cs = m_proc.engine().corpusStatus();
-    juce::String            text = "My recordings ...";
+    juce::String            label = "My recordings ...";
     if ( mine.size() == 1 )
-        text = juce::File( mine[0] ).getFileName();
+        label = juce::File( mine[0] ).getFileName();
     else if ( mine.size() > 1 )
-        text = juce::String( mine.size() ) + " recordings";
+        label = juce::String( mine.size() ) + " recordings";
     if ( !mine.isEmpty() && cs.m_state == granular::CorpusStatus::StateE::LOADING )
-        text = "Reading " + juce::String( cs.m_done ) + " of " + juce::String( cs.m_total );
-    setButtonText( text );
+        label = "Reading " + juce::String( cs.m_done ) + " of " + juce::String( cs.m_total );
+    setButtonText( label );
     setToggleState( !mine.isEmpty(), juce::dontSendNotification );
 }
 

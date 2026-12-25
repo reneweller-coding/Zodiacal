@@ -226,9 +226,9 @@ std::vector<char> clipsThere( const std::string &library )
         for ( std::filesystem::directory_iterator it( std::filesystem::path( library ) / folder, ec ), end; !ec && it != end;
               it.increment( ec ) )
         {
-            std::string name = std::string( folder ) + "/";
-            for ( const auto c : it->path().filename().native() )
-                name += c < 128 ? static_cast<char>( c ) : '?';   // the names in the catalogue are ASCII
+            std::string        name = std::string( folder ) + "/";
+            const std::wstring file = it->path().filename().wstring();
+            for ( const wchar_t c : file ) name += c < 128 ? static_cast<char>( c ) : '?';   // the catalogue's are ASCII
             files.insert( small( name ) );
         }
     }

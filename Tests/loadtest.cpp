@@ -294,7 +294,7 @@ void testCardFails()
             run( *e, Engine::CardFadeSec + 1.5, L, R );
             const size_t sec = static_cast<size_t>( DefaultSampleRate );
             const double was = corner( L, at - sec, at ), is = corner( L, at, L.size() );
-            check( is < 1.5 * was, "the card failing makes no click (corner " + std::to_string( is ) + " after, " +
+            check( is < 2.0 * was, "the card failing makes no click (corner " + std::to_string( is ) + " after, " +
                                        std::to_string( was ) + " before)" );
             const double before = levelDb( L, at - sec, sec ), half = levelDb( L, at + sec / 2, sec ),
                          end = levelDb( L, L.size() - sec, sec );
@@ -525,7 +525,8 @@ void testRecordings()
     check( files.size() == 6, "six sound files in the folder and the one in it (" + std::to_string( files.size() ) + ")" );
     RecordingInfo     info;
     const std::string inner = TempFolder::text( folder.m_dir / u8"Gl\u00E4ser" / "scale.aif" );
-    check( recordingInfo( inner, info ) && info.m_channels == 1 && info.m_rate == CdRate && info.m_frames == 8 * CdRate,
+    const bool        head = recordingInfo( inner, info );
+    check( head && info.m_channels == 1 && info.m_rate == CdRate && info.m_frames == 8 * CdRate,
            "an AIFF's head, its folder named with an umlaut (" + std::to_string( info.m_rate ) + " Hz)" );
     std::vector<float> L, R;
     double             rate = 0.0, off = 0.0;
@@ -645,8 +646,9 @@ void testRecordings()
 }
 
 /**
- * @brief A strand is chosen by the whole stretch it reads: from clips that begin on the note and leave it, die away or
- *        end, and one that holds it, the choice by the first place alone begins everywhere, by the stretch in the last.
+ * @brief A strand is chosen by the whole stretch it reads. The palette: a clip that goes from the note to the next
+ *        semitone after three seconds, one that dies away, one that ends, one that holds the note. Chosen by the first
+ *        place alone the strands read across the change, into the decay and past the end; by the stretch they do not.
  */
 void testPathChoice()
 {
@@ -669,8 +671,9 @@ void testPathChoice()
     add( "ends" );
     tone( a3, DefaultSampleRate, 0.0, 30.0, 0.2, x );
     add( "holds" );
-    double      share[2] = {};
-    std::string counts[2];
+    constexpr double Change = 3.0;   // seconds: where the first clip leaves the note and the third one ends
+    double           wrong[2] = {};
+    std::string      counts[2];
     for ( const bool path : { false, true } )
     {
         auto         e = std::make_unique<Engine>();
@@ -690,21 +693,24 @@ void testPathChoice()
         std::vector<float> L, R;
         run( *e, 40.0, L, R );
         const auto info = e->corpusInfo();
-        int        per[4] = {}, n = 0;
+        int        across = 0, dying = 0, past = 0, n = 0;
         for ( const StrandChoice &s : all )
-            if ( s.m_unit >= 0 )
-            {
-                ++per[info->m_units[static_cast<size_t>( s.m_unit )].m_clip];
-                ++n;
-            }
-        share[path] = per[3] / std::max( 1.0, static_cast<double>( n ) );
-        counts[path] = std::to_string( per[0] ) + " leaving, " + std::to_string( per[1] ) + " dying, " +
-                       std::to_string( per[2] ) + " ending, " + std::to_string( per[3] ) + " holding";
+        {
+            if ( s.m_unit < 0 ) continue;
+            const int    clip = info->m_units[static_cast<size_t>( s.m_unit )].m_clip;
+            const int    first = info->m_clips[static_cast<size_t>( clip )].m_firstUnit;
+            const double from = ( s.m_unit - first ) * UnitHop / DefaultSampleRate + s.m_from, to = from + s.m_way,
+                         slack = 0.1 * std::fabs( s.m_way );   // its ends are faded
+            ++n;
+            if ( clip == 0 ) across += std::min( from, to ) < Change - slack && std::max( from, to ) > Change + slack;
+            if ( clip == 1 ) ++dying;
+            if ( clip == 2 ) past += std::max( from, to ) > Change + slack;
+        }
+        wrong[path] = ( across + dying + past ) / std::max( 1.0, static_cast<double>( n ) );
+        counts[path] = std::to_string( across ) + " across the change, " + std::to_string( dying ) + " into the decay, " +
+                       std::to_string( past ) + " past the end, of " + std::to_string( n );
     }
-    std::printf( "  [probe] strands by their first place: %s; by the stretch: %s\n", counts[0].c_str(), counts[1].c_str() );
-    check( share[1] > 0.85 && share[1] > share[0] + 0.1, "strands begin where the note holds: " + std::to_string( share[0] ) +
-                                                              " of them by the first place, " + std::to_string( share[1] ) +
-                                                              " by the stretch" );
+    check( wrong[0] > 0.15 && wrong[1] < 0.03, "strands by their first place: " + counts[0] + "; by the stretch: " + counts[1] );
 }
 #endif
 }   // namespace

@@ -317,8 +317,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_keepAt = 0;
     m_cardMisses = 0;
     m_failAsked.store( false );
-    const char *failAfter = std::getenv( "ZODIACAL_CARD_FAIL" );
-    m_failAt = failAfter != nullptr ? static_cast<std::int64_t>( std::atof( failAfter ) * config.m_sampleRate ) : -1;
+    m_failAt.store( INT64_MAX );
     m_lastOut[0] = m_lastOut[1] = 0.0f;
     m_dryGain = 1.0f;
     for ( auto &v : m_fx ) v.assign( static_cast<size_t>( n ), 0.0f );
@@ -613,20 +612,25 @@ void Engine::keepCard( int n )
 
 /**
  * @brief What the grains' buses hold once the card has failed: its last output read backwards from where it broke off,
- *        fading -- no step, and the hall rings on from it.
+ *        fading -- no step, and the hall rings on from it. The signal turns there, so its slope is led round within a
+ *        millisecond (a corner is a faint tick); the slope is taken over two samples, so that hiss does not swing it.
  * @param[in] now  the timeline sample the block starts at
  * @param[in] n    samples in the block
  */
 void Engine::endCard( std::int64_t now, int n )
 {
+    const auto kept = [this]( int c, std::int64_t back )   // the back-th sample from the last
+    { return m_keep[static_cast<size_t>( c * KeepFrames + ( ( m_keepAt - 1 - back ) & ( KeepFrames - 1 ) ) )]; };
+    const float turn = 0.0004f * static_cast<float>( m_cfg.m_sampleRate );
     for ( int i = 0; i < n; ++i )
     {
-        const std::int64_t k = now - m_cardEnd + i;   // samples since it failed
-        const float        w =
-            k < KeepFrames ? 0.5f + 0.5f * std::cos( Pi * static_cast<float>( k ) / static_cast<float>( KeepFrames ) ) : 0.0f;
-        const int at = static_cast<int>( ( m_keepAt - 1 - k ) & ( KeepFrames - 1 ) );
+        const std::int64_t k = now - m_cardEnd + i + 1;   // samples after the last one
+        const float        x = static_cast<float>( std::min<std::int64_t>( k, KeepFrames - 1 ) );
+        const float        w = 0.5f + 0.5f * std::cos( Pi * x / static_cast<float>( KeepFrames - 1 ) );
+        const float        led = x * std::exp( -x / turn );   // twice the slope, half the way over two samples
         for ( int c = 0; c < OutChannels; ++c )
-            m_gpuOut[static_cast<size_t>( c * n + i )] = w * m_keep[static_cast<size_t>( c * KeepFrames + at )];
+            m_gpuOut[static_cast<size_t>( c * n + i )] =
+                w * ( kept( c, static_cast<std::int64_t>( x ) ) + led * ( kept( c, 0 ) - kept( c, 2 ) ) );
     }
 }
 
@@ -2737,7 +2741,9 @@ std::string corpusNote( const CorpusStatus &s )
 {
     if ( !s.m_wanted.empty() )
         return s.m_wanted + ": " + s.m_why +
-               ( s.m_palette.empty() ? "; there is nothing to play" : "; " + s.m_palette + " plays instead" );
+               ( s.m_palette.empty()           ? "; there is nothing to play"
+                 : s.m_palette == s.m_wanted ? "; the ones before play on"
+                                               : "; " + s.m_palette + " plays instead" );
     if ( s.m_failed > 0 )
         return std::to_string( s.m_failed ) + " of " + std::to_string( s.m_clips + s.m_failed ) +
                " recordings could not be used";
@@ -5579,7 +5585,7 @@ void Engine::renderBlock()
 
     // 4. The GPU (the grains' layers by the mixer; the floor's and the sky's are scaled in mixDown).
     bool       rendered = false;
-    const bool failNow = m_failAsked.load( std::memory_order_relaxed ) || ( m_failAt >= 0 && now >= m_failAt );
+    const bool failNow = m_failAsked.load( std::memory_order_relaxed ) || now >= m_failAt.load( std::memory_order_relaxed );
     const bool toCard = !failNow && !m_cardFailed.load( std::memory_order_relaxed );
     if ( toCard && layersAtOne( 0, LAYER_FLOOR ) )
         rendered = m_gpu.render( m_requests.data(), static_cast<int>( m_requests.size() ), m_highWater, m_gpuOut.data() );

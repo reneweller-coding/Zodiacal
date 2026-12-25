@@ -313,8 +313,16 @@ public:
      * @return CUDA's words, empty while all is well
      */
     std::string cardError() const;
-    /** @brief The next block as if the card had failed (the tests; $ZODIACAL_CARD_FAIL=seconds does it to a program). */
+    /** @brief The next block as if the card had failed (the tests). */
     void failCard() { m_failAsked.store( true ); }
+    /**
+     * @brief The same after a while (the plugin's GRANULAR_FAIL_CARD).
+     * @param[in] seconds  how far the sound is to come from here
+     */
+    void failCardAfter( double seconds )
+    {
+        m_failAt.store( m_outPos.load() + static_cast<std::int64_t>( seconds * m_cfg.m_sampleRate ) );
+    }
     /** @brief How long the sound takes to end when the card fails, seconds. */
     static constexpr float CardFadeSec = 4.0f;
 
@@ -872,7 +880,7 @@ private:
     std::atomic<bool>         m_cardFailed{ false };  ///< it has: nothing goes to the card any more
     std::string               m_cardError;            ///< cardError() (under m_loadMutex)
     std::atomic<bool>         m_failAsked{ false };   ///< failCard()
-    std::int64_t              m_failAt = -1;          ///< $ZODIACAL_CARD_FAIL as a timeline sample, -1 none
+    std::atomic<std::int64_t> m_failAt{ INT64_MAX };  ///< failCardAfter() as a timeline sample
     int                       m_cardMisses = 0;       ///< blocks in a row the card did not render
     std::int64_t              m_cardEnd = 0;          ///< the timeline sample it failed at
     std::atomic<std::int64_t> m_silentFrom{ INT64_MAX };   ///< from this timeline sample on there is silence
