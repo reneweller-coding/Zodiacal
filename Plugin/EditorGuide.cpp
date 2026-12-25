@@ -79,6 +79,23 @@ juce::String fitting( const juce::String &text, int width )
     return text.substring( 0, end );
 }
 
+/** @brief The keys in words, for the help's topic and the settings' "Keys ...". @return a line each */
+juce::String keysInWords()
+{
+    return "Space\tAutoplay on and off (the standalone)\n"
+           "Ctrl+Z\tundo: a knob, a preset, a row of the matrix\n"
+           "Ctrl+Y, Ctrl+Shift+Z\tredo\n"
+           "Ctrl+K\tsearch: any knob, preset, journey or action\n"
+           "Ctrl+S\tsave your preset\n"
+           "Ctrl+O\tload a preset file\n"
+           "F1\tthe help\n" +
+           frame::NightDesk::keysText() +
+           "F11\tfull screen (the standalone)\n"
+           "Esc\tcloses the help, the inspector, the full screen\n"
+           "Shift+Esc\tpanic: everything silent at once\n\n"
+           "On every knob: double click for its default, right click for its modulation; hold Ctrl for a fine turn.";
+}
+
 /**
  * @brief The parameter pages in a component and everything in it.
  * @param[in]     c    where to look
@@ -269,18 +286,7 @@ void ZodiacalEditor::showHelp( bool on )
             findPages( m_pages[static_cast<size_t>( m_page )].get(), views );
             for ( const ParamPageView *v : views ) text << ( text.isEmpty() ? "" : "\n\n" ) << v->describe();
             if ( text.isNotEmpty() ) t.emplace_back( "This page: " + m_tabs[m_page]->getButtonText(), text );
-            t.emplace_back( "Keys", "Space\tAutoplay on and off (the standalone)\n"
-                                    "Ctrl+Z\tundo: a knob, a preset, a row of the matrix\n"
-                                    "Ctrl+Y, Ctrl+Shift+Z\tredo\n"
-                                    "Ctrl+K\tsearch: any knob, preset, journey or action\n"
-                                    "Ctrl+S\tsave your preset\n"
-                                    "Ctrl+O\tload a preset file\n"
-                                    "F1\tthis help\n"
-                                    "F11\tfull screen (the standalone)\n"
-                                    "Esc\tcloses the help, the inspector, the full screen\n"
-                                    "Shift+Esc\tpanic: everything silent at once\n\n"
-                                    "On every knob: double click for its default, right click for its modulation; hold "
-                                    "Ctrl for a fine turn." );
+            t.emplace_back( "Keys", keysInWords() );
             return t;
         };
         addChildComponent( *m_helpView );
@@ -315,9 +321,10 @@ void ZodiacalEditor::showSettings()
                      std::max( MinHeight, juce::roundToInt( static_cast<float>( StartHeight ) * k ) ) );
     };
     m.m_headset = false;   // no hands from a headset here
-    m.m_keys = frame::NightDesk::keysText() + frame::keysText();
+    m.m_keys = keysInWords();   // the family's list names keys that do nothing here (Ctrl+E, MIDI learn)
     m.m_moreItems = [this]( juce::PopupMenu &menu )
     {
+        menu.setLookAndFeel( &m_look );
         m_proc.desk().fillMenu( menu );   // the sleep timer, the night's curve, quiet listening, the tape, the list
         if ( standalone() )
         {   // a failed card is dead for this process: only a new one plays again (Relaunch.h)
@@ -338,6 +345,39 @@ void ZodiacalEditor::showSettings()
                ( error.empty() ? juce::String() : "The engine is not running: " + juce::String( error ) );
     };
     m.show( m_settings );
+}
+
+juce::Image ZodiacalEditor::settingsPicture()
+{
+    juce::Image img = createComponentSnapshot( getLocalBounds() );
+    // the window of the menu opened last, drawn into the picture; it goes with the program
+    auto draw = [&img]( juce::Point<int> topRight )
+    {
+        auto &desk = juce::Desktop::getInstance();
+        for ( int i = desk.getNumComponents() - 1; i >= 0; --i )
+        {
+            juce::Component *menu = desk.getComponent( i );
+            if ( menu->getName() != "menu" ) continue;   // JUCE's name for it; its four shadows are windows too
+            const juce::Point<int> at( topRight.x - menu->getWidth(), topRight.y );
+            juce::Graphics         g( img );
+            g.drawImageAt( menu->createComponentSnapshot( menu->getLocalBounds() ), at.x, at.y );
+            return at;
+        }
+        return topRight;
+    };
+    showSettings();
+    const juce::Point<int> at = draw( { m_settings.getRight(), m_settings.getBottom() + 4 } );
+    juce::PopupMenu        menu;
+    m_proc.desk().fillMenu( menu );
+    juce::PopupMenu::MenuItemIterator it( menu );
+    if ( it.next() && it.getItem().subMenu != nullptr )
+    {   // "Night and listening", open beside it
+        juce::PopupMenu night( *it.getItem().subMenu );
+        night.setLookAndFeel( &getLookAndFeel() );
+        night.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &m_settings ) );
+        draw( { at.x - 4, at.y } );
+    }
+    return img;
 }
 
 void ZodiacalEditor::startTour()
@@ -408,6 +448,14 @@ std::vector<frame::CommandPalette::Command> ZodiacalEditor::paletteCommands()
     action( "Save as ...", "your own preset under a new name", [this] { saveAs(); } );
     action( "Load a preset file ...", "one of yours (Ctrl+O)", [this] { loadFromFile(); } );
     action( "Stop the journey", "the sound stays where it is", [this] { m_proc.stopJourney(); } );
+    action( "My recordings ...", "a folder or files of your own instead of the palette", [this] { m_own.triggerClick(); } );
+    action( "Like this preset", "the browser's star (F6)", [this] { m_proc.desk().rateNow( 1 ); } );
+    action( "Never this preset again", "the arrows and the journeys pass it by (F7)",
+            [this] { m_proc.desk().rateNow( -1 ); } );
+    action( "Keep the last minutes", "what has just sounded, as a file (F8)", [this] { m_proc.desk().keepNow(); } );
+    action( "Sleep timer: silent in an hour", "more in the settings, Night and listening",
+            [this] { m_proc.desk().setSleep( 60 ); } );
+    action( "Sleep timer: off", "a faded sound comes back", [this] { m_proc.desk().setSleep( 0 ); } );
     using RT = frame::Settings::JamRoleE;
     action( "Jam: off", "the family jam", [this] { m_proc.setJamRole( RT::OFF ); } );
     action( "Jam: lead", "the others follow this root and hear its notes", [this] { m_proc.setJamRole( RT::LEAD ); } );

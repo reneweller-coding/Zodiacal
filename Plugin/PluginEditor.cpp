@@ -509,7 +509,7 @@ void ParamPageView::paint( juce::Graphics &g )
 }
 
 ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
-    : AudioProcessorEditor( proc ), m_proc( proc ), m_look( zodiacalui::skin() ), m_view( proc.engine() ), m_own( proc ),
+    : AudioProcessorEditor( proc ), m_proc( proc ), m_view( proc.engine() ), m_own( proc ),
       m_live( [&proc]( int id ) { return proc.engine().playedNorm( static_cast<granular::ParamIdE>( id ) ); } ),
       m_keyboard( proc.keys(), juce::MidiKeyboardComponent::horizontalKeyboard )
 {
@@ -670,7 +670,11 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         return id >= 0 && id < granular::NumParams ? juce::String( granular::paramDesc( static_cast<ParamIdE>( id ) ).m_name )
                                                    : juce::String();
     };
-    m_actions.m_more = [this]( juce::PopupMenu &m, int id ) { knobmod::addMenuItems( m_proc, m, id ); };
+    m_actions.m_more = [this]( juce::PopupMenu &m, int id )
+    {
+        m.setLookAndFeel( &m_look );   // a menu does not take the look of what it belongs to
+        knobmod::addMenuItems( m_proc, m, id );
+    };
     m_dock = std::make_unique<ModDock>( m_proc );
     m_inspector = std::make_unique<SourceInspector>( m_proc, m_actions, *m_dock );
     m_inspector->setOverlay( true );
@@ -705,15 +709,17 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     }
     // From here on the size the player drags the window to is kept; the pictures' size is not a choice.
     m_rememberSize = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isEmpty();
-    // ZODIACAL_SHOT=<file.png>[;page[;browser|mixer|help|search|tour[;folder]]]: a picture of the panel once the
-    // corpus plays, then the program ends (silent); "browser" opens the preset browser over it (21.11.2026), "mixer" pictures the
-    // mixer instead, "help", "search" and "tour" show those over it, a folder's recordings play in it; the page "all": every page in one run, each into
-    // <file><page's name>.png (25.12.2026, Tools/manual/make_shots.py)
+    // ZODIACAL_SHOT=<file.png>[;page[;browser|mixer|help|search|tour|settings|say[;folder]]]: a picture of the panel
+    // once the corpus plays, then the program ends (silent); "browser" opens the preset browser over it (21.11.2026),
+    // "mixer" pictures the mixer instead, "help", "search", "tour" and "settings" show those over it, "say" the line a
+    // key like F6 brings (nothing is rated), a folder's recordings play in it; the page "all": every page in one run,
+    // each into <file><page's name>.png (25.12.2026, Tools/manual/make_shots.py)
     if ( const auto shot = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ); shot.isNotEmpty() )
     {
         const juce::StringArray parts = juce::StringArray::fromTokens( shot, ";", "" );
         m_shot = juce::File( parts[0] );
         m_shotPages = parts[1] == "all";
+        m_shotWhat = parts[2];
         showPage( parts[1].getIntValue() );
         if ( parts[2] == "browser" ) juce::MessageManager::callAsync( [this] { openBrowser(); } );
         if ( parts[2] == "mixer" ) juce::MessageManager::callAsync( [this] { toggleMixer(); } );
@@ -1186,6 +1192,7 @@ void ZodiacalEditor::toggleMixer()
 void ZodiacalEditor::showSaveMenu()
 {
     juce::PopupMenu    m;
+    m.setLookAndFeel( &m_look );
     const juce::String own = m_proc.currentUserPreset();
     const juce::File   ownFile = m_proc.currentUserFile();
     m.addItem( own.isNotEmpty() ? "Save \"" + own + "\"" : juce::String( "Save" ), own.isNotEmpty(), false,
@@ -1265,6 +1272,7 @@ void ZodiacalEditor::showJamMenu()
     const frame::Settings &s = frame::Settings::of( ZodiacalProcessor::App );
     const RT               role = s.jamRole();
     juce::PopupMenu        m;
+    m.setLookAndFeel( &m_look );
     m.addSectionHeader( "Family jam: " + m_proc.jamStatus() );
     m.addItem( "Off", true, role == RT::OFF, [this] { m_proc.setJamRole( RT::OFF ); } );
     m.addItem( "Lead: the others follow this root and hear its notes", true, role == RT::LEAD,
@@ -1329,13 +1337,14 @@ void ZodiacalEditor::timerCallback()
     }
     if ( m_shot != juce::File() && ++m_shotTicks >= 60 )   // 15 s: the palette read and the cloud grown
     {
-        auto picture = []( juce::Component &seen, const juce::File &to )
+        auto write = []( const juce::Image &img, const juce::File &to )
         {
-            const juce::Image    img = seen.createComponentSnapshot( seen.getLocalBounds() );
             juce::PNGImageFormat png;
             to.deleteFile();
             if ( auto out = to.createOutputStream() ) png.writeImageToStream( img, *out );
         };
+        auto picture = [&write]( juce::Component &seen, const juce::File &to )
+        { write( seen.createComponentSnapshot( seen.getLocalBounds() ), to ); };
         if ( m_shotPages )
         {   // every page a second on screen, then its picture beside the file named, the tab's name at its end
             const int at = ( m_shotTicks - 60 ) / 4, tick = ( m_shotTicks - 60 ) % 4;
@@ -1348,8 +1357,12 @@ void ZodiacalEditor::timerCallback()
                 return;
             }
         }
+        else if ( m_shotWhat == "settings" )
+            write( settingsPicture(), m_shot );
         else
         {
+            if ( m_shotWhat == "say" && m_proc.desk().m_onSay )
+                m_proc.desk().m_onSay( m_proc.getProgramName( m_proc.getCurrentProgram() ) + ": liked" );
             juce::Component *mix = m_mixer != nullptr ? m_mixer->getContentComponent() : nullptr;
             picture( mix != nullptr ? *mix : *this, m_shot );
         }
@@ -1545,11 +1558,13 @@ void MorphPage::timerCallback()
 void MorphPage::choosePreset( int slot )
 {
     juce::Component::SafePointer<MorphPage> self( this );
-    bankMenu().showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &m_slots[slot & 1].m_fromPreset ),
-                              [self, slot]( int id )
-                              {
-                                  if ( self != nullptr && id > 0 ) self->m_proc.setSlotFromPreset( slot, id - 1 );
-                              } );
+    juce::PopupMenu                         m = bankMenu();
+    m.setLookAndFeel( &getLookAndFeel() );
+    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &m_slots[slot & 1].m_fromPreset ),
+                     [self, slot]( int id )
+                     {
+                         if ( self != nullptr && id > 0 ) self->m_proc.setSlotFromPreset( slot, id - 1 );
+                     } );
 }
 
 MatrixView::MatrixView( ZodiacalProcessor &proc ) : m_proc( proc )

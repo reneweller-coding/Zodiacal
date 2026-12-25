@@ -1,6 +1,7 @@
-"""The pictures of the manual and the README: every page of the panel, the browser, the mixer, the search and the help.
+"""The pictures of the manual and the README: every page of the panel, the browser, the mixer, the search, the help and the
+settings.
 
-    python Tools/manual/make_shots.py EXE [--only Panel,Pages,Browser,Mixer,Search,Help]
+    python Tools/manual/make_shots.py EXE [--only Panel,Pages,Browser,Mixer,Search,Help,Settings]
 
 EXE is the standalone (Zodiacal.exe). It is started with ZODIACAL_SHOT (Plugin/PluginEditor.cpp): silent, it plays its
 first preset for a quarter of a minute, draws itself into docs/screenshots and ends. All the pages come out of one start.
@@ -18,7 +19,8 @@ OUT = os.path.join(ROOT, "docs", "screenshots")
 HIDDEN = os.path.normpath(os.path.join(ROOT, "..", "hidden_run.py"))
 # name -> the file and what ZODIACAL_SHOT says after it
 SHOTS = {"Panel": ("Panel.png", ";0"), "Pages": ("page-.png", ";all"), "Browser": ("Browser.png", ";0;browser"),
-         "Mixer": ("Mixer.png", ";0;mixer"), "Search": ("Search.png", ";0;search"), "Help": ("Help.png", ";0;help")}
+         "Mixer": ("Mixer.png", ";0;mixer"), "Search": ("Search.png", ";0;search"), "Help": ("Help.png", ";0;help"),
+         "Settings": ("Settings.png", ";0;settings")}
 
 
 def main():

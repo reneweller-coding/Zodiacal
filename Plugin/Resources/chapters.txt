@@ -35,6 +35,8 @@ Along the bottom stand the sources of the modulation, the keyboard, and the info
 On every knob a double click brings its default back, a right click opens its menu with everything that modulates it, and holding Ctrl while dragging turns it finely.
 
 == Finding your way | | ==
+[Search]
+
 Ctrl+K, or the magnifier in the header, opens the search. Type a few letters -- they may be scattered -- and every knob, preset, journey and action that fits is listed. A knob's page opens and the knob lights up; a number after its name sets it: "cutoff 800". Enter takes the first, the arrows choose.
 
 F1 opens this help. Its first topic lists every control of the page in front with its range, its value and what it does.
@@ -44,7 +46,7 @@ Every knob turned, every preset chosen and every change to the matrix is a step 
 The first start shows a short tour; the settings (the cog) bring it back. There, too: the picture behind the panel, the overview over the pages (without it the pages have its height), the window's size and, in the standalone, the full screen.
 
 == The library and the card | | ==
-Zodiacal has no recordings of its own. It reads Noctuary's sample library, about 100 GB and free. The setup of Noctuary fetches it when the sample library is ticked; whoever has Noctuary with its library needs nothing more. It is looked for in this order: the folder named by the environment variable ZODIACAL_LIBRARY, then the one named by AMBIENT_LIBRARY, then Documents\Noctuary, C:\ProgramData\Noctuary and the folder Noctuary under LocalAppData. The folder must hold Textures or FieldRecordings.
+Zodiacal has no recordings of its own. It reads Noctuary's sample library, about 100 GB and free. The setup of Noctuary fetches it when the sample library is ticked; whoever has Noctuary with its library needs nothing more. A part of it plays too: a palette draws from the clips that are there. Your own recordings play with no library at all. It is looked for in this order: the folder named by the environment variable ZODIACAL_LIBRARY, then the one named by AMBIENT_LIBRARY, then Documents\Noctuary, C:\ProgramData\Noctuary and the folder Noctuary under LocalAppData. The folder must hold Textures or FieldRecordings.
 
 It needs an NVIDIA GeForce RTX card of the 20 series or newer with a current driver. Everything you hear is computed there. It was developed and tried on an RTX 5090; on a smaller card turn Density down first, then Clips.
 
@@ -52,6 +54,8 @@ A palette is read once and described: which notes each moment of a recording hol
 
 == Palettes and grains | Grains, Motion | Corpus, Grains, Voice, Motion, Drops ==
 The palette is the material: twenty-four families of the library, from Bowls & Bells and Choir & Chant to Water, Industrial and Deep Space. Clips says how many of its recordings are loaded, Draw which. The same palette with another Draw is another hand of the same cards, and often the shortest way to a sound of your own.
+
+Your own recordings can take the palette's place: press My recordings ... in the corner of the picture on the left, or drop a folder or files on the panel -- WAV, AIFF, FLAC, any rate. They are cut into excerpts of 24 seconds, listened to and chosen on the sounding chord like the library's. Clips then says how many excerpts, Draw which; every file gives one before any gives a second. Your folder is only read. The project and your presets remember it; a preset you choose brings its own palette again, unless "Keep them for every preset" is ticked in the same menu.
 
 A voice of the chord is woven from strands. A strand takes a place in a recording and reads on from there for some seconds, then fades over to another place. Density says how many strands a voice has, Length how long each lives. So a voice is never a loop: it is always several recordings, or several moments of one, passing over into one another.
 
@@ -65,6 +69,8 @@ Swarm lets a voice wander as one body -- its place, brightness, density and pitc
 This page is where Zodiacal differs from a sampler. It does not say what plays, but what is looked for.
 
 Coherence decides between a mosaic and a recording. Low, the strands change often and take their places from everywhere; high, each stays with its recording and lets it run on. Scan says how fast: 1 as recorded, 0 frozen on one moment, below 0 backwards. The pitch stays the same.
+
+A strand reads on for seconds, so the whole stretch it would read is looked at before it is chosen: a place whose recording soon changes its note, dies away or ends gives way to one that holds.
 
 Harmony, Chord, Shift and Register weigh the fit. High Harmony keeps the cloud in tune; low lets noise and foreign notes in for their colour. With Shift at 0 only what already lies right is played, untouched.
 
@@ -176,9 +182,11 @@ The renderer for the command line does the same for scripts:
     zodi_render --journey "My Night.journey" --seed 7 --out night.wav
 
 == Listening through the night | | ==
+[Settings]
+
 Settings (the cog), Night and listening: what belongs to the listener rather than to a preset. None of it is saved with a preset, none of it is in a recording, and at its zero none of it touches the sound.
 
-The sleep timer: silence in a quarter of an hour to eight hours, or with the end of the journey. The sound fades over the last half hour, or what you choose, evenly to the ear; then the journey stops and Autoplay goes off, until somebody presses it again. Off brings a faded sound back within a few seconds.
+The sleep timer: silence in a quarter of an hour to eight hours, or with the end of a journey that has one (the 235 built in go round and have none). The sound fades over the last half hour, or what you choose, evenly to the ear; then the journey stops and Autoplay goes off, until somebody presses it again. Off brings a faded sound back within a few seconds.
 
 The night curve: how far a journey of three hours or more stands under its beginning once you are asleep. At Robert Rich's sleep concerts the first part is about six decibels louder than the hours after it, measured on three of them. The first hour and a quarter stays as it is; then the level sinks, never by more than a decibel in five minutes, and in the last three quarters of an hour it comes back, where the journey has an end. It starts even; a depth once chosen is remembered.
 
@@ -201,9 +209,9 @@ Mute and Solo are for listening. They are no part of the sound: no preset, proje
 Noctuary, Empyrean and Zodiacal can play together over the network of the house. One leads, the others follow: they keep their root on the leader's, and with "Hear leader" their conductors also weigh the notes the leader sounds, so that nothing rubs. Press Jam in the header and choose; it is off until you do.
 
 == When there is no sound | | ==
-The red line under the header names the reason when the engine could not start: no NVIDIA card, a driver too old, or another fault of the card.
+The red line under the header names the reason when the engine could not start -- no NVIDIA card, a driver too old, or another fault of the card -- and when the card has stopped while playing.
 
-The line of text over the grains tells what the recordings do. "Noctuary's library was not found": Zodiacal starts and stays silent; the chapter on the library names the places it is looked for. "Reading the palette": the recordings are on their way, longest on the first visit; so nothing new is heard for a while after a change of palette. Otherwise it counts the clips and the grains that sound.
+The line of text over the grains tells what the recordings do. "Noctuary's library was not found": Zodiacal starts and stays silent; the chapter on the library names the places it is looked for. "Reading", with a count: the recordings are on their way, longest on the first visit; so nothing new is heard for a while after a change of palette. Otherwise it counts the clips and the grains that sound. A red line under it names a palette or a folder that has no recordings here, and what plays instead.
 
 Mute or Solo is set in the mixer: they stay set when its window is closed. Or Autoplay is off and no key is held. After a panic the conductor begins again one note at a time; Fill brings its whole chord at once.
 

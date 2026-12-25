@@ -304,6 +304,8 @@ private:
     void showHelp( bool on );
     /** @brief The settings' menu under its sign. */
     void showSettings();
+    /** @brief The panel with the settings' menu open and "Night and listening" beside it (the shot mode). @return it */
+    juce::Image settingsPicture();
     /** @brief The first steps. */
     void startTour();
     /** @brief The search over everything (Ctrl+K). */
@@ -371,7 +373,7 @@ private:
     void setInspector( bool open );
 
     ZodiacalProcessor                       &m_proc;          ///< the processor
-    frame::LookAndFeel                       m_look;          ///< the family's look in Zodiacal's colours
+    zodiacalui::Look                         m_look;          ///< the family's look in Zodiacal's colours
     frame::Backdrop                          m_backdrop;      ///< the picture behind
     juce::Rectangle<float>                   m_logoArea;      ///< where the logo is drawn
     juce::Label                              m_title;         ///< the name
@@ -428,6 +430,7 @@ private:
     juce::File                               m_shot;          ///< ZODIACAL_SHOT: the picture to write, then quit
     int                                      m_shotTicks = 0; ///< timer ticks since the shot mode began
     bool                                     m_shotPages = false;   ///< ... of every page
+    juce::String                             m_shotWhat;            ///< ... with what over the panel
     bool m_rememberSize = false;   ///< resized() keeps the window's size for the next opening (not in the shot mode)
     frame::PresetBrowser m_browser{ zodiacalui::skin(), "Zodiacal" };   ///< the bank by name, group, star, never again
     using IconE = frame::IconButton::IconE;                              ///< the signs of the header's buttons

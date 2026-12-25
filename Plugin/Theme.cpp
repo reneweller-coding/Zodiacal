@@ -72,4 +72,16 @@ const frame::Skin &skin()
     return s;
 }
 
+Look::Look() : frame::LookAndFeel( zodiacalui::skin() )
+{
+    setColour( juce::PopupMenu::backgroundColourId, colour::GroupColour.withAlpha( 1.0f ) );
+}
+
+void Look::drawPopupMenuBackground( juce::Graphics &g, int width, int height )
+{
+    g.fillAll( findColour( juce::PopupMenu::backgroundColourId ) );
+    g.setColour( colour::Edge );
+    g.drawRect( 0, 0, width, height, 1 );
+}
+
 }   // namespace zodiacalui
