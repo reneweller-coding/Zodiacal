@@ -1,7 +1,7 @@
 /**
  * @file journeytest.cpp
  * @brief granular_journeytest: a journey's step in the instrument and in the renderers -- the same presets, the same
- *        key, the same guests, the same notes.
+ *        key, the same guests, the same notes, the same level.
  *
  * The instrument's path is the plug-in's processor as a host runs it offline: its journey ticked with the time each
  * block lasts, the steps set through the host's parameters. The program's path is granular::JourneyRender, which
@@ -59,7 +59,21 @@ struct Log
     std::vector<std::vector<Voice>> m_blocks;        ///< the notes sounding after each block, sorted
     std::vector<int>                m_presets;       ///< the presets of the steps, in order
     std::vector<int>                m_roots;         ///< the key each was played in
-    double                          m_power = 0.0;   ///< the mean power of it all
+    std::vector<float>              m_sound;         ///< the samples, left and right in turn
+
+    /**
+     * @brief The mean power of a stretch.
+     * @param[in] from  its first sample pair
+     * @param[in] to    the pair after its last
+     * @return the power
+     */
+    double power( size_t from, size_t to ) const
+    {
+        double sum = 0.0;
+        for ( size_t i = 2 * from; i < 2 * to && i < m_sound.size(); ++i )
+            sum += static_cast<double>( m_sound[i] ) * m_sound[i];
+        return sum / static_cast<double>( std::max<size_t>( 2 * ( to - from ), 1 ) );
+    }
 
     /** @return how often the notes sounding changed */
     int changes() const
@@ -108,7 +122,8 @@ Journey testJourney()
         JourneyStep s;
         s.m_preset = factoryPreset( i ).m_name;
         s.m_dwellLo = s.m_dwellHi = StepSeconds;
-        s.m_fadeLo = s.m_fadeHi = GlideSeconds;
+        // the first step stands at once in a file; in an instrument just opened its matrix would fade in with the glide
+        s.m_fadeLo = s.m_fadeHi = j.m_steps.empty() ? 0.0 : GlideSeconds;
         j.m_steps.push_back( s );
     }
     return j;
@@ -137,7 +152,6 @@ bool program( const Journey &j, std::uint64_t seed, Log &log )
     const int          blocks = static_cast<int>( r.seconds() * DefaultSampleRate / Block );
     log.m_presets.push_back( r.move().m_preset );
     log.m_roots.push_back( static_cast<int>( std::lround( r.engine().param( ParamIdE::ROOT ) ) ) );
-    double sum = 0.0;
     for ( int b = 0; b < blocks; ++b )
     {
         if ( r.render( l.data(), rr.data(), Block ) )
@@ -146,11 +160,8 @@ bool program( const Journey &j, std::uint64_t seed, Log &log )
             log.m_roots.push_back( static_cast<int>( std::lround( r.engine().param( ParamIdE::ROOT ) ) ) );
         }
         log.m_blocks.push_back( sounding( r.engine() ) );
-        for ( int i = 0; i < Block; ++i )
-            sum += 0.5 * ( l[static_cast<size_t>( i )] * l[static_cast<size_t>( i )] +
-                           rr[static_cast<size_t>( i )] * rr[static_cast<size_t>( i )] );
+        for ( size_t i = 0; i < Block; ++i ) log.m_sound.insert( log.m_sound.end(), { l[i], rr[i] } );
     }
-    log.m_power = sum / ( static_cast<double>( blocks ) * Block );
     return true;
 }
 
@@ -173,8 +184,6 @@ bool instrument( const Journey &j, std::uint64_t seed, int blocks, Log &log )
     proc->playJourney( j, seed );
     proc->prepareToPlay( DefaultSampleRate, Block );
     proc->tick( 0.0, 0.0 );   // the first step begins
-    // a rendered file has nothing to glide from, so its first step stands at once; so does this one: the glide from the
-    // preset into itself moves nothing
     if ( !proc->engine().waitCorpus( LoadSeconds ) )
     {
         std::printf( "no instrument: %s\n", proc->engineError().c_str() );
@@ -191,7 +200,6 @@ bool instrument( const Journey &j, std::uint64_t seed, int blocks, Log &log )
             proc->state().getRawParameterValue( ZodiacalProcessor::paramId( ParamIdE::ROOT ) )->load() ) ) );
     };
     note();
-    double sum = 0.0;
     for ( int b = 0; b < blocks; ++b )
     {
         proc->tick( 1000.0 * ( b + 1 ) * dt, dt );
@@ -203,13 +211,9 @@ bool instrument( const Journey &j, std::uint64_t seed, int blocks, Log &log )
         buffer.clear();
         proc->processBlock( buffer, midi );
         log.m_blocks.push_back( sounding( proc->engine() ) );
-        for ( int c = 0; c < 2; ++c )
-        {
-            const float rms = buffer.getRMSLevel( c, 0, Block );
-            sum += 0.5 * static_cast<double>( rms ) * rms;
-        }
+        for ( int i = 0; i < Block; ++i )
+            log.m_sound.insert( log.m_sound.end(), { buffer.getSample( 0, i ), buffer.getSample( 1, i ) } );
     }
-    log.m_power = sum / blocks;
     proc->releaseResources();
     return true;
 }
@@ -318,8 +322,29 @@ int main()
            "both sound the same notes, voice for voice, in " + std::to_string( 100.0 * share ) + " % of " +
                std::to_string( prog.m_blocks.size() ) + " blocks, " + std::to_string( prog.changes() ) +
                " changes, the first difference at block " + std::to_string( first ) );
-    const double db = 10.0 * std::log10( ( prog.m_power + 1e-20 ) / ( inst.m_power + 1e-20 ) );
-    check( std::fabs( db ) < 0.1, "at the same level (" + std::to_string( db ) + " dB apart)" );
+    // Second by second: each path draws its own places from the recordings (the least difference in a value parts them),
+    // so the seconds differ either way; a wrong gain would lean one way.
+    const size_t second = static_cast<size_t>( DefaultSampleRate ), pairs = prog.m_sound.size() / 2;
+    size_t       parted = 0;
+    while ( parted < pairs && std::fabs( prog.m_sound[2 * parted] - inst.m_sound[2 * parted] ) < 1e-6f ) ++parted;
+    std::printf( "  the samples part after %.2f s of %.2f; dB apart, second by second:",
+                 static_cast<double>( parted ) / DefaultSampleRate, static_cast<double>( pairs ) / DefaultSampleRate );
+    double sum = 0.0, squares = 0.0;
+    int    n = 0;
+    for ( size_t at = 0; at + second <= pairs; at += second, ++n )
+    {
+        const double db = 10.0 * std::log10( ( prog.power( at, at + second ) + 1e-20 ) /
+                                             ( inst.power( at, at + second ) + 1e-20 ) );
+        std::printf( " %.2f", db );
+        sum += db;
+        squares += db * db;
+    }
+    std::printf( "\n" );
+    const double mean = sum / std::max( n, 1 );
+    const double error = std::sqrt( std::max( squares / std::max( n, 1 ) - mean * mean, 0.0 ) / std::max( n, 1 ) );
+    check( std::fabs( mean ) < 3.0 * error + 0.01 && error < 0.5,
+           "at the same level (" + std::to_string( mean ) + " dB apart in the mean, its error " + std::to_string( error ) +
+               ")" );
     if ( program( j, Instrument.m_seed + 1, other ) )
         check( same( prog, other, first ) < 0.9, "other dice play other notes (the comparison can tell)" );
     std::printf( g_failed ? "\n%d checks failed\n" : "\nall checks passed\n", g_failed );
