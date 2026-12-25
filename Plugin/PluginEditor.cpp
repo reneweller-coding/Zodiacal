@@ -702,8 +702,9 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     }
     // From here on the size the player drags the window to is kept; the pictures' size is not a choice.
     m_rememberSize = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isEmpty();
-    // ZODIACAL_SHOT=<file.png>[;page[;browser|mixer]]: a picture of the panel once the corpus plays, then the program
-    // ends (silent); "browser" opens the preset browser over it (21.11.2026), "mixer" pictures the mixer instead
+    // ZODIACAL_SHOT=<file.png>[;page[;browser|mixer[;folder]]]: a picture of the panel once the corpus plays, then the program
+    // ends (silent); "browser" opens the preset browser over it (21.11.2026), "mixer" pictures the mixer instead; a
+    // folder's recordings play in it (25.12.2026)
     if ( const auto shot = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ); shot.isNotEmpty() )
     {
         const juce::StringArray parts = juce::StringArray::fromTokens( shot, ";", "" );
@@ -711,6 +712,7 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         showPage( parts[1].getIntValue() );
         if ( parts[2] == "browser" ) juce::MessageManager::callAsync( [this] { openBrowser(); } );
         if ( parts[2] == "mixer" ) juce::MessageManager::callAsync( [this] { toggleMixer(); } );
+        if ( parts[3].isNotEmpty() ) m_own.drop( { parts[3] } );
     }
     startTimerHz( 4 );
 }

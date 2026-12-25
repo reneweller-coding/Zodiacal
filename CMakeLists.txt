@@ -8,7 +8,7 @@
 #   Tools/render   zodi_render: the instrument offline, a preset or a chord into a WAV, and its loudness
 #   Tools/corpus   make_catalog.py: Noctuary's catalogue as Core/src/Catalog.inc
 #   Tools/presets  make_presets.py: the factory bank as Core/src/Presets.inc
-#   Tests/         granular_selftest
+#   Tests/         granular_selftest, granular_loadtest (the loader, a failing card, your own recordings)
 #   Plugin/        JUCE VST3 + Standalone
 #
 # Built with CUDA 13.4 for the RTX 5090 (Blackwell, sm_120), as Empyrean. Windows only for now.
@@ -103,6 +103,15 @@ if(GRANULAR_BUILD_TOOLS)
     target_link_libraries(granular_selftest PRIVATE GranularCore)
     target_link_options(granular_selftest PRIVATE /STACK:8388608)
     add_test(NAME selftest COMMAND granular_selftest)
+
+    # granular_loadtest: the loader's thread and the card, a failing card, missing recordings, the player's own
+    # recordings, a strand's choice (25.12.2026). On the card, about two minutes.
+    add_executable(granular_loadtest Tests/loadtest.cpp)
+    target_compile_options(granular_loadtest PRIVATE /W4 /permissive-)
+    target_compile_definitions(granular_loadtest PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(granular_loadtest PRIVATE GranularCore)
+    target_link_options(granular_loadtest PRIVATE /STACK:8388608)
+    add_test(NAME loadtest COMMAND granular_loadtest)
 
     # The conductor is the family's (20.11.2026, plan A1): Core/include/granular/ClusterBrain.h is generated from
     # Tools/family/ClusterBrain.h.in (home of record: Noctuary's repository) and never edited by hand.

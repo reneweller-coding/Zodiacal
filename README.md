@@ -27,7 +27,9 @@ as well. The MSVC and the CUDA runtime are linked in; the card needs NVIDIA's dr
 silent. Either let the setup of [Noctuary](https://github.com/reneweller-coding/Noctuary/releases/latest) fetch it (tick
 the sample library), or download the archives of its
 [library release](https://github.com/reneweller-coding/Noctuary/releases/tag/library-v5) and unpack them into
-`C:\ProgramData\Noctuary`. Whoever has Noctuary with its library needs nothing more.
+`C:\ProgramData\Noctuary`. Whoever has Noctuary with its library needs nothing more. A part of the library plays too:
+a palette draws from the clips that are there, and the panel names one that has none. Your own recordings play with no
+library at all.
 
 The installer is not code-signed: Windows' SmartScreen may warn once ("More info", "Run anyway"). Developed and tested
 on an RTX 5090 only; on a smaller card lower Density.
@@ -35,9 +37,17 @@ on an RTX 5090 only; on a smaller card lower Density.
 ## What it does
 
 - **Palettes**: 24 corners of the library (Bowls & Bells, Choir & Chant, Water, Deep Space, ...), drawn by a seed.
+- **Your own recordings** (**My recordings ...** in the corner of the map, or dropped on the panel): a folder or files --
+  WAV, AIFF, FLAC, any rate, mono or stereo -- in the palette's place. They are cut into excerpts of 24 s, listened to
+  and chosen grain by grain on the sounding chord as the library's clips are, for every voice, the near events with
+  Near Colour on "Palette" among them. Clips says how many excerpts, Draw which: every file gives one before any gives
+  a second. The project and your presets remember the folder; another preset brings its own palette again, unless
+  "Keep them for every preset" is ticked. When the folder is gone the panel says so and the palette plays. Your folder
+  is only read.
 - **Selection**: Coherence between a mosaic (every grain from anywhere) and a scan (grains follow on in one
   recording, frozen or stretched); Harmony, Chord, Shift and Register for the fit; Brightness, Noise, Focus, Variety;
-  Calm keeps the grains off the attacks in the recordings.
+  Calm keeps the grains off the attacks in the recordings. A strand, which reads on for seconds, is chosen by the whole
+  stretch it will read: a place whose recording soon changes its note, dies away or ends gives way to one that holds.
 - **Motion**: a swarm that moves a voice's grains together, bursts (a Hawkes process), an even pulse.
 - **Drops**: single grains heard as events, chosen for their attacks, on the chord.
 - **Resonance**: the grains through band passes on the chord sounding -- noise sings the harmony and moves with it.
@@ -99,6 +109,7 @@ Requires an NVIDIA GeForce RTX card and Noctuary's library (found under ProgramD
 Documents/Noctuary, LocalAppData/Noctuary or `ZODIACAL_LIBRARY`).
 
 Build: `.\build.ps1 -Test` (Visual Studio 2026, CUDA 13.4). Offline: `bin\msvc\zodi_render --preset "Cloud Bowl"
---seconds 90 --out cloud.wav --measure`. See docs/PLAN.md. The release: `Deploy\build_release.ps1`.
+--seconds 90 --out cloud.wav --measure`; `--recordings "D:/Field"` plays your own files, `--strands` prints what the
+strands held over their lives. See docs/PLAN.md. The release: `Deploy\build_release.ps1`.
 
 License: AGPL-3.0 (as the family).

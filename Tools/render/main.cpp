@@ -18,6 +18,10 @@
  *     zodi_render --preset 0 --cast auto     the cast (27.11.2026): guests by the preset map's rule (its 3rd, 8th and
  *         16th nearest); --cast "Name;Name;Name" by hand; --cast off (the default) none; --cast-only 2 every
  *         conductor's note on guest 2 (0 home), for the level check; --trace then shows each voice's sound
+ *     zodi_render --preset 0 --strands       what the strands held over their lives (25.12.2026): power on foreign
+ *         notes, the level's fall, strikes, the clip's end; --strand-log file.csv writes one line a strand.
+ *         ZODIACAL_PATH=0 in the environment chooses them as until 1.0.1
+ *     zodi_render --preset 0 --recordings "D:/Field"   your own recordings in place of the palette (repeatable)
  *     zodi_render --list | --library
  * @author Rene Weller
  */
@@ -251,6 +255,9 @@ struct Options
     std::string                                      m_cast = "off";   ///< --cast: auto, off or names by ";"
     int                                              m_castOnly = -1;  ///< --cast-only: every conductor's note on it
     int                                              m_home = -1;      ///< the preset's index (for --cast auto)
+    bool                                             m_strands = false;   ///< --strands: what the strands held
+    std::string                                      m_strandLog;         ///< --strand-log: one line a strand
+    std::vector<std::string>                         m_recordings;        ///< --recordings: files or folders
 };
 
 /**
@@ -278,6 +285,118 @@ std::vector<CastGuest> castFor( const Options &o )
     return castGuests( o.m_home, idx, n );
 }
 
+/** @brief What a strand held over its life (strandHeld). */
+struct StrandHeld
+{
+    double m_foreign = 0.0;   ///< the share of its power on notes the template does not have
+    double m_rub = 0.0;       ///< ... a semitone from one it has
+    double m_fall = 0.0;      ///< its power against a strand that held its first level, dB
+    double m_end = 0.0;       ///< the share of its window past its clip's end
+    double m_strike = 0.0;    ///< the hardest strike on its way, 0 .. 1
+    double m_level = 0.0;     ///< its power, dB
+};
+
+/**
+ * @brief Follows a strand along the clip it read, 64 places weighed by its window and its level.
+ * @param[in] c     the corpus
+ * @param[in] s     the strand
+ * @param[out] out  receives what it held
+ * @return false for one that chose nothing
+ */
+bool strandHeld( const CorpusData &c, const StrandChoice &s, StrandHeld &out )
+{
+    constexpr int Places = 64;
+    if ( s.m_unit < 0 || s.m_unit >= static_cast<int>( c.m_units.size() ) ) return false;
+    const CorpusUnit &first = c.m_units[static_cast<size_t>( s.m_unit )];
+    const CorpusClip &clip = c.m_clips[static_cast<size_t>( first.m_clip )];
+    const int         turn = ( static_cast<int>( std::lround( s.m_semis ) ) % 12 + 12 ) % 12;
+    const double      perUnit = clip.m_rate / UnitHop;
+    double            power = 0.0, foreign = 0.0, rub = 0.0, window = 0.0, past = 0.0, held = 0.0;
+    const auto        level = [&]( size_t i )
+    { return c.m_unitDb[i] + 20.0 * std::log10( std::min( c.m_units[i].m_gain, first.m_gain ) + 1e-9 ); };
+    const double level0 = level( static_cast<size_t>( s.m_unit ) );
+    for ( int k = 0; k < Places; ++k )
+    {
+        const double x = ( k + 0.5 ) / Places, w = std::pow( std::sin( PiD * ( s.m_begin + ( 1.0 - s.m_begin ) * x ) ), 2.0 );
+        const double at = s.m_unit - clip.m_firstUnit + ( s.m_from + s.m_way * x ) * perUnit;
+        int          i = static_cast<int>( std::floor( at + 0.5 ) );
+        if ( clip.m_loop )
+            i = ( i % clip.m_units + clip.m_units ) % clip.m_units;
+        else
+        {
+            if ( at < 0.0 || at > clip.m_units - 1 ) past += w;
+            i = std::clamp( i, 0, clip.m_units - 1 );
+        }
+        const size_t      u = static_cast<size_t>( clip.m_firstUnit + i );
+        const CorpusUnit &unit = c.m_units[u];
+        const double      db = ( unit.m_flags & UNIT_SILENT ) ? -90.0 : level( u );
+        const double      p = w * std::pow( 10.0, 0.1 * db );
+        window += w;
+        held += w * std::pow( 10.0, 0.1 * ( db - level0 ) );
+        power += p;
+        out.m_strike = std::max( out.m_strike, w * unit.m_onset );
+        for ( int j = 0; j < 12; ++j )
+        {
+            const int    note = ( j + turn ) % 12;
+            const double share = p * unit.m_chroma[j] * unit.m_chroma[j];
+            if ( s.m_template[note] >= 0.05f ) continue;
+            foreign += share;
+            if ( s.m_template[( note + 1 ) % 12] >= 0.05f || s.m_template[( note + 11 ) % 12] >= 0.05f ) rub += share;
+        }
+    }
+    out.m_foreign = foreign / std::max( power, 1e-30 );
+    out.m_rub = rub / std::max( power, 1e-30 );
+    out.m_fall = 10.0 * std::log10( held / window + 1e-12 );
+    out.m_end = past / window;
+    out.m_level = 10.0 * std::log10( power / Places + 1e-12 );
+    return true;
+}
+
+/**
+ * @brief Prints what the strands of a render held, and writes them down one by one.
+ * @param[in] c     the corpus they read
+ * @param[in] all   the strands
+ * @param[in] path  the CSV, empty: none
+ */
+void reportStrands( const CorpusData &c, const std::vector<StrandChoice> &all, const std::string &path )
+{
+    std::ofstream out;
+    if ( !path.empty() )
+    {
+        out.open( path );
+        out << "at,voice,note,clip,unit,semis,begin,way,life,noise,foreign,rub,fall,end,strike,level\n";
+    }
+    std::vector<double> foreign, fall;
+    int                 n = 0, wrong = 0, rubbed = 0, fell = 0, fell3 = 0, ended = 0, struck = 0;
+    double              sum = 0.0, power = 0.0;
+    for ( const StrandChoice &s : all )
+    {
+        StrandHeld h;
+        if ( !strandHeld( c, s, h ) ) continue;
+        ++n;
+        sum += h.m_foreign;
+        power += std::pow( 10.0, 0.1 * h.m_level );
+        wrong += h.m_foreign > 0.25;
+        rubbed += h.m_rub > 0.1;
+        fell += h.m_fall < -6.0;
+        fell3 += h.m_fall < -3.0;
+        ended += h.m_end > 0.1;
+        struck += h.m_strike > 0.5;
+        if ( out )
+            out << s.m_at << ',' << s.m_voice << ',' << s.m_note << ",\""
+                << c.m_clips[static_cast<size_t>( c.m_units[static_cast<size_t>( s.m_unit )].m_clip )].m_name << "\","
+                << s.m_unit << ',' << s.m_semis << ',' << s.m_begin << ',' << s.m_way << ',' << s.m_life << ','
+                << s.m_noise << ',' << h.m_foreign << ',' << h.m_rub << ',' << h.m_fall << ',' << h.m_end << ','
+                << h.m_strike << ',' << h.m_level << '\n';
+    }
+    const double d = std::max( n, 1 );
+    std::printf( "strands %d: foreign power %.3f in the mean, over a quarter in %.1f %%, rubbing over a tenth %.1f %%, "
+                 "falling over 6 dB %.1f %%, over 3 dB %.1f %%, a tenth past the clip's end %.1f %%, struck %.1f %%, "
+                 "level %.2f dB\n",
+                 n, sum / d, 100.0 * wrong / d, 100.0 * rubbed / d, 100.0 * fell / d, 100.0 * fell3 / d,
+                 100.0 * ended / d, 100.0 * struck / d, 10.0 * std::log10( power / d + 1e-12 ) );
+}
+
 /**
  * @brief Renders one setting.
  * @param[in]  o        the options
@@ -301,6 +420,9 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
     engine->setParams( values );
     engine->setModText( mod );
     if ( o.m_arrive >= 0 ) engine->setArriveMask( o.m_arrive );
+    std::vector<StrandChoice> strands;
+    if ( o.m_strands ) engine->logStrands( &strands );
+    if ( !o.m_recordings.empty() ) engine->setRecordings( o.m_recordings );
     const std::vector<CastGuest> guests = castFor( o );
     if ( !guests.empty() )
     {
@@ -318,6 +440,7 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
     engine->setRealtime( false );
     if ( !engine->waitCorpus( 300.0 ) ) std::fprintf( stderr, "the corpus did not load\n" );
     status = engine->corpusStatus();
+    if ( const std::string note = corpusNote( status ); !note.empty() ) std::printf( "%s\n", note.c_str() );
     for ( int note : o.m_notes ) engine->noteOn( note, 0.8f, 0 );
     if ( o.m_notes.empty() ) engine->requestFill();
     const int          block = 1024;
@@ -367,6 +490,10 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
         }
     }
     stats = engine->stats();
+    if ( const std::string error = engine->cardError(); !error.empty() )
+        std::fprintf( stderr, "the card stopped: %s\n", error.c_str() );
+    if ( const std::shared_ptr<const CorpusData> c = engine->corpusInfo(); c && o.m_strands )
+        reportStrands( *c, strands, o.m_strandLog );
     if ( !guests.empty() )
         std::printf( "cast: %d new casts, A %d B %d at the end\n", stats.m_castChanges, stats.m_castA, stats.m_castB );
     if ( !guests.empty() )
@@ -445,6 +572,15 @@ int main( int argc, char **argv )
             o.m_cast = next();
         else if ( a == "--cast-only" )
             o.m_castOnly = std::atoi( next().c_str() );
+        else if ( a == "--strands" )
+            o.m_strands = true;
+        else if ( a == "--strand-log" )
+        {
+            o.m_strands = true;
+            o.m_strandLog = next();
+        }
+        else if ( a == "--recordings" )
+            o.m_recordings.push_back( next() );
         else if ( a == "--no-ceiling" )
             o.m_ceiling = false;
         else if ( a == "--measure-bank" ) o.m_bank = next();
@@ -579,7 +715,7 @@ int main( int argc, char **argv )
     if ( !render( o, values, mod, L, R, st, cs ) ) return 1;
     const double secs = std::chrono::duration<double>( std::chrono::steady_clock::now() - t0 ).count();
     std::printf( "corpus: %s -- %d clips, %.0f s, %d units%s\n", cs.m_key.c_str(), cs.m_clips, cs.m_seconds, cs.m_units,
-                 cs.m_failed ? " (some unreadable)" : "" );
+                 cs.m_failed ? " (some could not be used)" : "" );
     std::printf( "rendered %.1f s in %.1f s (%.1fx), live grains %d, births %.0f/s, GPU %.3f ms/block, dropped %d\n",
                  o.m_seconds + o.m_warmup, secs, ( o.m_seconds + o.m_warmup ) / std::max( secs, 1e-3 ), st.m_live,
                  st.m_birthsPerSecond, st.m_gpuMs, st.m_dropped );

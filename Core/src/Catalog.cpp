@@ -9,10 +9,12 @@
 #include "granular/Params.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <unordered_set>
 
 namespace granular
 {
@@ -123,6 +125,17 @@ bool tonalClip( int i )
 }
 
 /**
+ * @brief Whether a clip is on the disk.
+ * @param[in] there  the list (clipsThere), null when every clip is
+ * @param[in] i      its index in the catalogue
+ * @return true when it is
+ */
+bool isThere( const std::vector<char> *there, int i )
+{
+    return there == nullptr || ( static_cast<size_t>( i ) < there->size() && ( *there )[static_cast<size_t>( i )] != 0 );
+}
+
+/**
  * @brief Whether a folder holds the library's audio.
  * @param[in] dir  the folder
  * @return true when it has Textures or FieldRecordings in it
@@ -199,7 +212,33 @@ std::vector<int> paletteCategories( int palette )
     return cats;
 }
 
-std::vector<int> nearColourClips( int colour, int count, std::uint32_t seed )
+std::vector<char> clipsThere( const std::string &library )
+{
+    const auto small = []( std::string s )
+    {
+        for ( char &c : s ) c = static_cast<char>( std::tolower( static_cast<unsigned char>( c ) ) );
+        return s;
+    };
+    std::unordered_set<std::string> files;
+    for ( const char *folder : { "Textures", "FieldRecordings" } )
+    {
+        std::error_code ec;
+        for ( std::filesystem::directory_iterator it( std::filesystem::path( library ) / folder, ec ), end; !ec && it != end;
+              it.increment( ec ) )
+        {
+            std::string name = std::string( folder ) + "/";
+            for ( const auto c : it->path().filename().native() )
+                name += c < 128 ? static_cast<char>( c ) : '?';   // the names in the catalogue are ASCII
+            files.insert( small( name ) );
+        }
+    }
+    std::vector<char> there( static_cast<size_t>( NumCatalogClips ) );
+    for ( int i = 0; i < NumCatalogClips; ++i )
+        there[static_cast<size_t>( i )] = files.count( small( CatalogClips[i].m_rel ) ) != 0;
+    return there;
+}
+
+std::vector<int> nearColourClips( int colour, int count, std::uint32_t seed, const std::vector<char> *there )
 {
     std::vector<int> out;
     if ( colour <= 0 || colour >= NumNearColours || count <= 0 ) return out;
@@ -207,7 +246,7 @@ std::vector<int> nearColourClips( int colour, int count, std::uint32_t seed )
     for ( int i = 0; i < NumCatalogClips; ++i )
         for ( const char *name : NearColours[colour - 1] )
             if ( name != nullptr && CatalogClips[i].m_category == categoryByName( name ) &&
-                 ( anyClip || tonalClip( i ) ) )
+                 ( anyClip || tonalClip( i ) ) && isThere( there, i ) )
                 out.push_back( i );
     Rng rng;
     rng.seed( 0x4E3A2C01ull ^ ( static_cast<std::uint64_t>( seed ) * 0x9E3779B97F4A7C15ull ) ^
@@ -217,13 +256,13 @@ std::vector<int> nearColourClips( int colour, int count, std::uint32_t seed )
     return out;
 }
 
-std::vector<int> paletteClips( int palette, int count, std::uint32_t seed )
+std::vector<int> paletteClips( int palette, int count, std::uint32_t seed, const std::vector<char> *there )
 {
     const std::vector<int>        cats = paletteCategories( palette );
     std::vector<std::vector<int>> byCat( cats.size() );
     for ( int i = 0; i < NumCatalogClips; ++i )
         for ( size_t k = 0; k < cats.size(); ++k )
-            if ( CatalogClips[i].m_category == cats[k] ) byCat[k].push_back( i );
+            if ( CatalogClips[i].m_category == cats[k] && isThere( there, i ) ) byCat[k].push_back( i );
     Rng rng;
     rng.seed( 0x2D1AC00Bull ^ ( static_cast<std::uint64_t>( seed ) * 0x9E3779B97F4A7C15ull ) ^
               static_cast<std::uint64_t>( palette ) << 32 );

@@ -76,17 +76,27 @@ extern const char *const PaletteNames[NumPalettes];   ///< their names, as the p
  * @param[in] palette  0 .. NumPalettes - 1
  * @param[in] count    how many clips at most
  * @param[in] seed     which of them
- * @return indices into the catalogue, in the order drawn
+ * @param[in] there    per clip of the catalogue whether it is on the disk (clipsThere; null: all are). Drawn is from
+ *                     those that are; with the whole library the draw is the same as without the list
+ * @return indices into the catalogue, in the order drawn; fewer than asked when there are no more
  */
-std::vector<int> paletteClips( int palette, int count, std::uint32_t seed );
+std::vector<int> paletteClips( int palette, int count, std::uint32_t seed, const std::vector<char> *there = nullptr );
 /**
  * @brief The clips of a near events' colour (26.11.2026): its categories' tonal clips (Radio's all), drawn by seed.
  * @param[in] colour  1 .. NumNearColours - 1 (NearColourNames); 0 has none: the palette's own
  * @param[in] count   how many at most
  * @param[in] seed    the draw
+ * @param[in] there   per clip of the catalogue whether it is on the disk, as paletteClips()
  * @return indices into the catalogue
  */
-std::vector<int> nearColourClips( int colour, int count, std::uint32_t seed );
+std::vector<int> nearColourClips( int colour, int count, std::uint32_t seed, const std::vector<char> *there = nullptr );
+/**
+ * @brief Which clips of the catalogue a library holds (25.12.2026: a smaller edition has a few hundred of the 8,328, and
+ *        a draw from all of them was nearly empty): its Textures and FieldRecordings listed once each, no file touched.
+ * @param[in] library  the library's folder
+ * @return per clip of the catalogue 1 when its file is there, 0 when not
+ */
+std::vector<char> clipsThere( const std::string &library );
 
 /**
  * @brief The categories a palette draws from.

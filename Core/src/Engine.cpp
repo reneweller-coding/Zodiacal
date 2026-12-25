@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <immintrin.h>
 
 namespace granular
@@ -543,6 +544,8 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         m_readyGen.store( -1 );
         m_prevGen = -1;
         m_genFade = 1.0f;
+        m_failName.clear();
+        m_failWhy.clear();
         m_external = false;   // a corpus made in memory went with the old device
         m_cardOff.store( false );
         m_deviceOpen = true;
@@ -2272,6 +2275,23 @@ bool readWavPair( const std::string &path, std::vector<float> &L, std::vector<fl
 }   // namespace
 
 /**
+ * @brief A library's stamp: its folder, and when its two folders of recordings last changed.
+ * @param[in] library  the library's folder
+ * @return the stamp; another one means its clips are listed anew
+ */
+static std::string libraryStamp( const std::string &library )
+{
+    std::string s = library;
+    for ( const char *folder : { "Textures", "FieldRecordings" } )
+    {
+        std::error_code ec;
+        const auto      t = std::filesystem::last_write_time( std::filesystem::path( library ) / folder, ec );
+        s += "|" + ( ec ? std::string( "none" ) : std::to_string( t.time_since_epoch().count() ) );
+    }
+    return s;
+}
+
+/**
  * @brief Reads one of the rooms (Noctuary's impulses, Impulses/ in the library) into the convolver; without the
  *        library or the file the generated hall stays.
  * @param[in] index    the room, RoomNames
@@ -2375,8 +2395,9 @@ void Engine::loaderLoop()
             mine = loadRecordings( files, std::clamp( clips, 1, std::max( 1, most - NearClips ) ),
                                    static_cast<std::uint32_t>( seed ), key, &m_progress, threads );
             if ( mine.m_units.empty() )
-                mineWhy = files.empty() ? "no sound file is there any more (" + own.front() + ")"
-                                        : "none of the " + std::to_string( files.size() ) + " files could be read";
+                mineWhy = files.empty()       ? recordingsMissing( own )
+                          : files.size() == 1 ? std::string( "the file could not be used" )
+                                              : "none of the " + std::to_string( files.size() ) + " files could be used";
         }
         const bool haveMine = !mine.m_units.empty();
         if ( library.empty() && !haveMine && !m_progress.m_cancel.load() )
@@ -2385,12 +2406,21 @@ void Engine::loaderLoop()
                         own.empty() ? "the sample library was not found" : mineWhy + ", and no sample library" );
             continue;
         }
+        // which of the catalogue's clips this library holds (25.12.2026: a smaller edition has a few hundred): listed when
+        // it is another one, or one of its two folders has changed
+        if ( const std::string stamp = library.empty() ? std::string() : libraryStamp( library ); stamp != m_thereStamp )
+        {
+            m_there = clipsThere( library );
+            m_thereStamp = stamp;
+            m_parts.clear();
+        }
         std::vector<int> picked;
-        if ( !haveMine ) picked = paletteClips( palette, clips, static_cast<std::uint32_t>( seed ) );
+        if ( !haveMine ) picked = paletteClips( palette, clips, static_cast<std::uint32_t>( seed ), &m_there );
         // the near colour's clips after the palette's (26.11.2026), none that the palette has already: only the near
         // events choose from them, and no other voice does
-        std::vector<int> nearClips;
-        for ( int c : nearColourClips( colour, NearClips, static_cast<std::uint32_t>( seed ) ) )
+        std::vector<int>       nearClips;
+        const std::vector<int> nearDrawn = nearColourClips( colour, NearClips, static_cast<std::uint32_t>( seed ), &m_there );
+        for ( int c : nearDrawn )
             if ( std::find( picked.begin(), picked.end(), c ) == picked.end() ) nearClips.push_back( c );
         picked.insert( picked.end(), nearClips.begin(), nearClips.end() );
         // The parts kept from the loads before (27.11.2026, PLAN_MOTION M16). Every change of one place in the cast
@@ -2463,7 +2493,8 @@ void Engine::loaderLoop()
             guestLo[k] = guestHi[k] = static_cast<int>( corpus.m_units.size() );
             const GuestPlace &g = guests[static_cast<size_t>( k )];
             if ( g.m_hash == 0u || library.empty() || m_progress.m_cancel.load() ) continue;
-            append( *part( g.m_key, paletteClips( g.m_palette, g.m_clips, static_cast<std::uint32_t>( g.m_seed ) ),
+            append( *part( g.m_key, paletteClips( g.m_palette, g.m_clips, static_cast<std::uint32_t>( g.m_seed ),
+                                                &m_there ),
                            g.m_seed ) );
             guestHi[k] = static_cast<int>( corpus.m_units.size() );
         }
@@ -2508,7 +2539,7 @@ void Engine::loaderLoop()
             guestHi[k] = std::min( guestHi[k], static_cast<int>( corpus.m_units.size() ) );
             anyGuest = anyGuest || guestHi[k] > guestLo[k];
         }
-        if ( corpus.m_units.empty() )
+        if ( corpus.m_units.empty() || paletteHi <= 0 )   // (a near colour or a guest alone is no palette)
         {
             loadFailed( device, key, own.empty() ? name : MyRecordings,
                         own.empty() ? "its recordings are missing" : mineWhy + ", and " + name + "'s are missing" );
@@ -2565,6 +2596,11 @@ void Engine::loaderLoop()
             m_playName = name;
             m_failName = mineWhy.empty() ? "" : MyRecordings;   // the palette plays in their place
             m_failWhy = mineWhy;
+            if ( mineWhy.empty() && colour > 0 && nearDrawn.empty() )
+            {   // so do the near events
+                m_failName = std::string( "Near Colour " ) + NearColourNames[colour];
+                m_failWhy = "its recordings are missing";
+            }
             m_readyGen.store( target );
         }
         m_loadCv.notify_all();
@@ -2702,7 +2738,7 @@ std::string corpusNote( const CorpusStatus &s )
                ( s.m_palette.empty() ? "; there is nothing to play" : "; " + s.m_palette + " plays instead" );
     if ( s.m_failed > 0 )
         return std::to_string( s.m_failed ) + " of " + std::to_string( s.m_clips + s.m_failed ) +
-               " recordings could not be read";
+               " recordings could not be used";
     return {};
 }
 
@@ -5545,7 +5581,7 @@ void Engine::renderBlock()
     const bool toCard = !failNow && !m_cardFailed.load( std::memory_order_relaxed );
     if ( toCard && layersAtOne( 0, LAYER_FLOOR ) )
         rendered = m_gpu.render( m_requests.data(), static_cast<int>( m_requests.size() ), m_highWater, m_gpuOut.data() );
-    else
+    else if ( toCard )
     {
         float from[GrainGroups], to[GrainGroups];
         for ( int k = 0; k < GrainGroups; ++k )
@@ -5580,7 +5616,7 @@ void Engine::renderBlock()
 
     if ( m_strandLog != nullptr && rendered )
         for ( auto &[at, c] : m_strandsBorn )
-            if ( at < m_requests.size() )
+            if ( at < m_requests.size() && ( m_requests[at].m_flags & ( REQ_STRAND | REQ_FOLLOW ) ) == REQ_STRAND )
             {
                 c.m_unit = m_gpu.choices()[at].m_unit;
                 c.m_semis = m_gpu.choices()[at].m_semis;

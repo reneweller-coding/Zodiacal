@@ -681,6 +681,7 @@ __global__ void __launch_bounds__( SelectThreads )
     __shared__ float bestScore[SelectThreads];
     __shared__ int   bestUnit[SelectThreads];
     __shared__ float bestSemis[SelectThreads];
+    __shared__ float rubs[12];   // pathCost's
     if ( tid < 12 ) tmpl[tid] = r.m_template[tid];
     __syncthreads();
     float tsum = 0.0f;
@@ -781,7 +782,6 @@ __global__ void __launch_bounds__( SelectThreads )
     if ( r.m_flags & REQ_PATH )
     {   // a strand (25.12.2026): the threads' winners -- 256 places all over the palette -- against each other by the
         // whole stretch each would read, with the dice they had
-        __shared__ float rubs[12];
         if ( tid < 12 )
         {
             float rub = 0.0f;

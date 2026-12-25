@@ -1,5 +1,30 @@
 # Zodiacal: release notes
 
+## 1.1.0 (not released yet)
+
+**Your own recordings.** Choose a folder or files -- WAV, AIFF, FLAC, any rate -- with "My recordings ..." in the corner
+of the map, or drop them on the panel, and they play in the palette's place: cut into excerpts, listened to and chosen
+grain by grain on the sounding chord as the library's clips are. This works with no library at all. The project and your
+presets remember the folder; it is only read, never written to. When it is gone the panel says so and the palette plays.
+
+**Strands that keep to the chord.** A strand reads on in its recording for seconds, but it was chosen by the one place it
+begins at; the recording could change its note on the way, die away or end. Now the whole stretch it will read is looked
+at first. STRANDNUMBERS
+
+**A part of the library is enough to play.** A palette draws from the clips that are on the disk. With the whole library
+every preset draws the same clips as before.
+
+**The panel says what is missing.** A palette whose recordings are not there was silently replaced by the one before,
+under the old one's name. Now one line says what is missing and what plays instead, and how many recordings could not be
+used.
+
+**When the graphics card stops** -- a driver reset or update while playing -- the sound fades out in four seconds without a
+click, and the panel says that Zodiacal has to be started again. Before, it fell silent for good without a word.
+
+**Closing and changing the audio settings while a palette loads** is safe and quick. The card's memory could be freed
+under a palette still on its way to it, closing could take up to twenty seconds, and an engine opened again could stay
+silent, taking a palette for loaded that had gone to the old one.
+
 ## 1.0.1 (24.12.2026): a steadier bass, near figures clear of the chord
 
 **The near figures keep clear of the chord.** They no longer begin a close second -- half a tone to two and a half --

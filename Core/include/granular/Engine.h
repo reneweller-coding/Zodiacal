@@ -313,7 +313,7 @@ public:
      * @return CUDA's words, empty while all is well
      */
     std::string cardError() const;
-    /** @brief The next block as if the card had failed (the tests; $ZODIACAL_CARD_FAIL=<seconds> does it to a program). */
+    /** @brief The next block as if the card had failed (the tests; $ZODIACAL_CARD_FAIL=seconds does it to a program). */
     void failCard() { m_failAsked.store( true ); }
     /** @brief How long the sound takes to end when the card fails, seconds. */
     static constexpr float CardFadeSec = 4.0f;
@@ -1180,6 +1180,8 @@ private:
     std::map<std::string, std::shared_ptr<const CorpusData>> m_parts;   ///< parts kept from loads before, by key
                                                                        ///< (the loader thread's alone)
     std::string                    m_partsLibrary;             ///< the library they were read from
+    std::vector<char>              m_there;                    ///< loader: the catalogue's clips it holds (clipsThere)
+    std::string                    m_thereStamp;               ///< loader: the library, and its folders' times, then
     std::atomic<int>               m_partClipsRead{ 0 };       ///< corpusClipsRead()
     std::atomic<bool>              m_loaderWaits{ false };     ///< the loader waits for grains of the old corpus to end
     // who has the card (25.12.2026): release() used to free it while the loader copied a palette onto it, and a load

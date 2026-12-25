@@ -236,6 +236,39 @@ void testCatalog()
     check( deep >= 0.6 && ritual >= 0.6, "a tonal palette draws 60 % tonal textures: Deep Space " +
                                              std::to_string( deep ) + ", Ritual " + std::to_string( ritual ) );
     check( water < 0.5, "a field palette stays a field palette: Water " + std::to_string( water ) );
+
+    // 25.12.2026: drawn from the clips that are on the disk. With all of them nothing changes; of a small edition's (every
+    // 43rd: 193 of them) only those come, fewer than asked where a palette has no more, none where it has none.
+    std::vector<char> whole( static_cast<size_t>( catalogSize() ), 1 ), part( whole.size(), 0 );
+    for ( size_t i = 0; i < part.size(); i += 43 ) part[i] = 1;
+    bool same = true, only = true;
+    int  drawn = 0, most = 0;
+    for ( int p = 0; p < NumPalettes; ++p )
+        for ( std::uint32_t seed = 0; seed < 8; ++seed )
+        {
+            same = same && paletteClips( p, 48, seed, &whole ) == paletteClips( p, 48, seed );
+            const std::vector<int> few = paletteClips( p, 48, seed, &part );
+            for ( int i : few ) only = only && part[static_cast<size_t>( i )] != 0;
+            only = only && std::set<int>( few.begin(), few.end() ).size() == few.size();
+            if ( seed == 0 )
+            {
+                int have = 0;
+                for ( int c : paletteCategories( p ) )
+                    for ( int i = 0; i < catalogSize(); ++i ) have += part[static_cast<size_t>( i )] && catalogClip( i ).m_category == c;
+                drawn += static_cast<int>( few.size() );
+                most += std::min( 48, have );
+            }
+        }
+    for ( int c = 1; c < NumNearColours; ++c )
+    {
+        same = same && nearColourClips( c, 24, 7, &whole ) == nearColourClips( c, 24, 7 );
+        for ( int i : nearColourClips( c, 24, 7, &part ) ) only = only && part[static_cast<size_t>( i )] != 0;
+    }
+    const std::vector<char> none( whole.size(), 0 );
+    check( same, "with the whole library the draws are the same to the clip" );
+    check( only && drawn == most, "of a small library's clips only those it holds are drawn, as many as there are (" +
+                                      std::to_string( drawn ) + " of " + std::to_string( most ) + ")" );
+    check( paletteClips( 3, 48, 1, &none ).empty() && nearColourClips( 1, 24, 1, &none ).empty(), "from nothing, nothing" );
 }
 
 /**
