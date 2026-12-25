@@ -22,10 +22,11 @@
  *         notes, the level's fall, strikes, the clip's end; --strand-log file.csv writes one line a strand.
  *         ZODIACAL_PATH=0 in the environment chooses them as until 1.0.1
  *     zodi_render --preset 0 --recordings "D:/Field"   your own recordings in place of the palette (repeatable)
- *     zodi_render --journey "Bells - Night" --out night.wav   a journey as the instrument plays it (25.12.2026,
- *         JourneyWalk.h): a built-in one by its name or number, or a .journey file; --seed fixes its dwells, --passes N
+ *     zodi_render --journey "Glass & Ice - Night" --out night.wav   a journey as the instrument plays it
+ *         (25.12.2026, JourneyWalk.h): a built-in one by its name or number, or a .journey file; --seed fixes its dwells, --passes N
  *         goes round a cyclic one N times, --seconds renders only its beginning, --cast off plays it without guests,
- *         --never "Name;Name" passes those presets by. Zodiacal Journeys (Tools/renderapp) writes FLAC and MP3 too.
+ *         --never "Name;Name" passes those presets by, --recordings plays yours in every step. A step whose recordings
+ *         are not here is named. Zodiacal Journeys (Tools/renderapp) writes FLAC and MP3 too.
  *     zodi_render --list | --library | --list-journeys
  *     zodi_render --dump-params   every parameter as JSON, its sentence with it (Tools/manual/make_manual.py)
  * @author Rene Weller
@@ -633,6 +634,7 @@ int renderJourney( const Options &o )
     setup.m_passes = o.m_passes;
     setup.m_cast = o.m_cast != "off";
     setup.m_never = names( o.m_never );
+    setup.m_recordings = o.m_recordings;
     std::string   why;
     JourneyRender r( j, setup, why );
     if ( !r.ok() )
@@ -660,13 +662,24 @@ int renderJourney( const Options &o )
                      with.c_str() );
         std::fflush( stdout );
     };
+    std::string missing;
+    auto        note = [&]
+    {   // a step whose recordings are not here plays the ones before: the file does not hide it
+        std::string now = r.note();
+        if ( now == missing ) return;
+        missing = std::move( now );
+        if ( !missing.empty() ) std::printf( "%9s       %s\n", "", missing.c_str() );
+        std::fflush( stdout );
+    };
     std::printf( "%s: %zu steps, %s\n", j.m_name.c_str(), j.m_steps.size(), Journey::timeText( seconds ).c_str() );
     tell( 0.0 );
+    note();
     std::vector<float> l( static_cast<size_t>( setup.m_maxBlock ) ), rr( static_cast<size_t>( setup.m_maxBlock ) );
     for ( std::uint64_t done = 0; done < frames; )
     {
         const int n = static_cast<int>( std::min<std::uint64_t>( setup.m_maxBlock, frames - done ) );
         if ( r.render( l.data(), rr.data(), n ) ) tell( static_cast<double>( done ) / DefaultSampleRate );
+        note();
         if ( out ) out->add( l.data(), rr.data(), static_cast<size_t>( n ) );
         done += static_cast<std::uint64_t>( n );
     }

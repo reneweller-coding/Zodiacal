@@ -103,6 +103,7 @@ JourneyRender::JourneyRender( const Journey &journey, const JourneyRenderSetup &
         why = "the journey has no step";
         return;
     }
+    if ( !setup.m_recordings.empty() ) m_engine->setRecordings( setup.m_recordings );
     playMove( *m_engine, m_move, true );
     EngineConfig c;
     c.m_maxHostBlock = setup.m_maxBlock;
@@ -112,13 +113,20 @@ JourneyRender::JourneyRender( const Journey &journey, const JourneyRenderSetup &
     m_engine->setRealtime( false );
     if ( !m_engine->waitCorpus( setup.m_loadSeconds ) )
     {
-        why = "the palette did not load: is Noctuary's sample library installed?";
+        why = note();
+        if ( why.empty() ) why = "the palette did not load: is Noctuary's sample library installed?";
         return;
     }
     m_ok = true;
 }
 
 JourneyRender::~JourneyRender() = default;
+
+std::string JourneyRender::note() const
+{
+    const CorpusStatus s = m_engine->corpusStatus();
+    return s.m_state == CorpusStatus::StateE::LOADING ? std::string() : corpusNote( s );
+}
 
 bool JourneyRender::render( float *left, float *right, int frames )
 {

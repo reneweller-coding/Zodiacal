@@ -129,6 +129,8 @@ struct JourneyRenderSetup
     int                      m_maxBlock = 4096;       ///< the largest block render() is asked for
     double                   m_loadSeconds = 300.0;   ///< the longest wait for the first palette
     std::vector<std::string> m_never;                 ///< presets marked "never again"
+    std::vector<std::string> m_recordings;            ///< the player's own recordings (files, folders) in place of every
+                                                      ///< step's palette, as with "Keep them for every preset"
 };
 
 /**
@@ -163,6 +165,8 @@ public:
     bool render( float *left, float *right, int frames );
     /** @return the step that plays */
     const JourneyMove &move() const { return m_move; }
+    /** @return what is missing of the recordings and what plays instead (corpusNote), "" when nothing is */
+    std::string note() const;
     /** @return the engine (its notes, its state) */
     Engine &engine() { return *m_engine; }
 

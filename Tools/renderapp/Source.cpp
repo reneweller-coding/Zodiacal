@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -75,6 +76,7 @@ public:
         why = error;
         m_index = m_render->move().m_index;
         m_step = m_render->move().m_step.m_preset;
+        if ( ok() ) look();
     }
     /** @brief Whether the engine started. @return true when it can render */
     bool ok() const { return m_render->ok(); }
@@ -90,17 +92,20 @@ public:
      */
     void render( float *left, float *right, int frames ) override
     {
-        if ( !m_render->render( left, right, frames ) ) return;
+        const bool began = m_render->render( left, right, frames );
+        look();
+        if ( !began ) return;
         const std::lock_guard<std::mutex> hold( m_lock );
         m_index = m_render->move().m_index;
         m_step = m_render->move().m_step.m_preset;
     }
-    /** @brief The step that plays. @return "step 3 of 24: Velvet Tide" */
+    /** @brief The step that plays, and what is missing of its recordings. @return "step 3 of 24: Velvet Tide" */
     juce::String now() const override
     {
         const std::lock_guard<std::mutex> hold( m_lock );
         return "step " + juce::String( m_index + 1 ) + " of " +
-               juce::String( static_cast<int>( m_journey.m_steps.size() ) ) + ": " + juce::String( m_step );
+               juce::String( static_cast<int>( m_journey.m_steps.size() ) ) + ": " + juce::String( m_step ) +
+               ( m_missing.empty() ? juce::String() : " (" + juce::String::fromUTF8( m_missing.c_str() ) + ")" );
     }
     /**
      * @brief The journey's time line: every step a new section for Kaleidoscope -- the first an intro, the fade over the
@@ -130,13 +135,25 @@ public:
     }
 
 private:
+    /** @brief Looks whether recordings are missing: said in now(), and once a step on the error stream of a script's run. */
+    void look()
+    {
+        std::string now = m_render->note();
+        if ( now == m_missing ) return;   // only this thread writes it
+        if ( !now.empty() )
+            std::fprintf( stderr, "step %d, %s: %s\n", m_render->move().m_index + 1,
+                          m_render->move().m_step.m_preset.c_str(), now.c_str() );
+        const std::lock_guard<std::mutex> hold( m_lock );
+        m_missing = std::move( now );
+    }
     granular::Journey                        m_journey;      ///< the journey
     granular::JourneyRenderSetup             m_setup;        ///< how it is rendered
     std::unique_ptr<granular::JourneyRender> m_render;       ///< the engine and the walk
     double                                   m_fade = 0.0;   ///< the fade over the end, s
-    mutable std::mutex                       m_lock;         ///< guards m_index and m_step
+    mutable std::mutex                       m_lock;         ///< guards m_index, m_step and m_missing
     int                                      m_index = 0;    ///< the step's place in the journey
     std::string                              m_step;         ///< the step's preset
+    std::string                              m_missing;      ///< what is missing of the recordings, "" nothing
 };
 
 /** @brief Zodiacal's journeys for the render app. */
