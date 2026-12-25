@@ -75,7 +75,7 @@ APPENDIX_MIDI = [
 APPENDIX_NEEDS = [
     ("Graphics card", "NVIDIA GeForce RTX 20 or newer with a current driver; the grains are chosen and played there, and "
                       "without one the instrument is silent and says so"),
-    ("Recordings", "Noctuary's sample library, about 100 GB, free (the chapter \"The library and the card\")"),
+    ("Recordings", "Noctuary's full sample library, about 100 GB, free (the chapter \"The library and the card\")"),
     ("System", "Windows 10 or 11, 64-bit, a processor with AVX2"),
     ("Formats", "standalone program and VST3 plug-in; Zodiacal Journeys, which renders journeys into WAV, FLAC, Ogg Vorbis "
                 "or MP3; the renderer zodi_render for the command line"),

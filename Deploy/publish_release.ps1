@@ -40,7 +40,7 @@ $Assets = @(
 $Footer = @'
 Requirements: Windows 10 or 11 (x64), an NVIDIA GeForce RTX card (20 series or newer) with a current driver, a VST3
 host for the plugin, and **Noctuary's sample library** (free, about 100 GB): the setup of
-[Noctuary](https://github.com/reneweller-coding/Noctuary/releases/latest) fetches it, or unpack the archives of its
+[Noctuary](https://github.com/reneweller-coding/Noctuary/releases/latest) fetches it (choose the full library there), or unpack the archives of its
 [library release](https://github.com/reneweller-coding/Noctuary/releases/tag/library-v5) into `C:\ProgramData\Noctuary`.
 Developed and tested on an RTX 5090 only. No macOS (no CUDA there) and no Linux build. The installer is not code-signed:
 Windows' SmartScreen may warn once ("More info", "Run anyway"). Licence: AGPL-3.0.

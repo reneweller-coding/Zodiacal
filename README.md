@@ -24,8 +24,8 @@ installs the standalone, the VST3 and the renderer; there is a
 as well. The MSVC and the CUDA runtime are linked in; the card needs NVIDIA's driver.
 
 **It needs Noctuary's sample library**, about 100 GB, free: every grain is cut from it, and without it Zodiacal stays
-silent. Either let the setup of [Noctuary](https://github.com/reneweller-coding/Noctuary/releases/latest) fetch it (tick
-the sample library), or download the archives of its
+silent. Either let the setup of [Noctuary](https://github.com/reneweller-coding/Noctuary/releases/latest) fetch it (choose
+the full library there: the starter library of 2 GB, its first choice, holds 270 of the 8,328 recordings), or download the archives of its
 [library release](https://github.com/reneweller-coding/Noctuary/releases/tag/library-v5) and unpack them into
 `C:\ProgramData\Noctuary`. Whoever has Noctuary with its library needs nothing more. A part of the library plays too:
 a palette draws from the clips that are there, and the panel names one that has none. Your own recordings play with no

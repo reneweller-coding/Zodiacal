@@ -69,8 +69,8 @@ de.TaskDesktop=Verknuepfung auf dem Desktop anlegen
 de.NoAvx2=Dieser Prozessor meldet keine AVX2-Unterstuetzung.%n%n{#AppName} ist fuer AVX2 gebaut, das jeder x86-64-Prozessor seit 2013 hat. Ohne AVX2 startet es nicht.%n%nTrotzdem installieren?
 de.NoCuda=Auf diesem Computer wurde kein NVIDIA-Treiber mit CUDA gefunden.%n%n{#AppName} berechnet seine Klangkoerner auf einer NVIDIA-GeForce-RTX-Karte (Serie 20 oder neuer). Ohne eine solche startet es, bleibt aber stumm.%n%nTrotzdem installieren?
 
-en.NoLibrary={#AppName} plays the recordings of Noctuary's sample library, and none was found on this computer.%n%nWithout it {#AppName} starts, but stays silent. Noctuary's installer fetches it (about 100 GB, free); the README says how.%n%nInstall anyway?
-de.NoLibrary={#AppName} spielt die Aufnahmen aus Noctuarys Sample-Bibliothek, und auf diesem Computer wurde keine gefunden.%n%nOhne sie startet {#AppName}, bleibt aber stumm. Noctuarys Installer laedt sie (etwa 100 GB, kostenlos); wie, steht im README.%n%nTrotzdem installieren?
+en.NoLibrary={#AppName} plays the recordings of Noctuary's sample library, and none was found on this computer.%n%nWithout it {#AppName} starts, but stays silent. Noctuary's installer fetches it: choose the full library there (about 100 GB, free). The README says more.%n%nInstall anyway?
+de.NoLibrary={#AppName} spielt die Aufnahmen aus Noctuarys Sample-Bibliothek, und auf diesem Computer wurde keine gefunden.%n%nOhne sie startet {#AppName}, bleibt aber stumm. Noctuarys Installer laedt sie: dort die ganze Bibliothek waehlen (etwa 100 GB, kostenlos). Mehr steht im README.%n%nTrotzdem installieren?
 
 [Types]
 Name: "full"; Description: "Full"

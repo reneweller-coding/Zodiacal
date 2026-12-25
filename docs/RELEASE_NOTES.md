@@ -49,7 +49,8 @@ gives a third of the strands (a fifth before). More Variety, or a new Draw, brin
 stays within 1 dB of what it was.
 
 **A part of the library is enough to play.** A palette draws from the clips that are on the disk. With the whole library
-every preset draws the same clips as before.
+every preset draws the same clips as before. Noctuary's setup offers a starter library of 2 GB since its version 2.13.0:
+it holds 270 of the 8,328 recordings Zodiacal reads, so choose the full one there.
 
 **The panel says what is missing.** A palette whose recordings are not there was silently replaced by the one before,
 under the old one's name. Now one line says what is missing and what plays instead, and how many recordings could not be
