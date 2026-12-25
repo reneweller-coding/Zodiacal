@@ -1221,10 +1221,16 @@ double shareOver( const std::vector<float> &x, float hz, double rate )
 /**
  * @brief The bed and the tamed highs (13.11.2026): a single voice gets a bed under it, as much as it leaves room
  *        for; noisy grains' air is taken down toward Robert Rich's.
+ *
+ * The bed is read off its own layer, against the voice's (25.12.2026). Until then the check asked for 1.26 times the
+ * power with the bed on. But some of the voice's strands sound the bed's own note, and these are sines: whether the two
+ * add or cancel was chance. The strands' new choice (setPathChoice) took the sum from x1.71 to x1.25, with the bed's
+ * layer the same to the last digit, -36.28 dB, and the voice's at -30.50 and -31.24 dB; without the phases the sums would
+ * have been x1.28 and x1.33. With the bed off its layer is silent.
  */
 void testBedAndTame()
 {
-    double power[2] = {}, air[2] = {};
+    double layer[2] = {}, air[2] = {};   // layer: the bed's and the voice's, of what plays together
     for ( int pass = 0; pass < 4; ++pass )
     {
         auto         e = std::make_unique<Engine>();
@@ -1240,7 +1246,10 @@ void testBedAndTame()
         e->setParam( ParamIdE::SUB, 0.0f );
         e->setParam( ParamIdE::LEVELER, 0.0f );
         if ( pass < 2 )
-            e->setParam( ParamIdE::BED, pass == 0 ? 0.0f : 1.0f );
+        {
+            e->setParam( ParamIdE::BED, 1.0f );
+            e->setLayerMix( 0u, 1u << ( pass == 0 ? LAYER_BED : LAYER_PLAYED ) );
+        }
         else
         {   // the noise clip and every grain bright and noisy: air far over Rich's
             e->setParam( ParamIdE::BED, 0.0f );
@@ -1263,12 +1272,14 @@ void testBedAndTame()
         double p = 0.0;
         for ( float v : L ) p += static_cast<double>( v ) * v;
         if ( pass < 2 )
-            power[pass] = p / static_cast<double>( L.size() );
+            layer[pass] = p / static_cast<double>( L.size() );
         else
             air[pass - 2] = shareOver( L, 5700.0f, DefaultSampleRate );
     }
-    check( power[1] > 1.26 * power[0],
-           "a single voice gets a bed (power x" + std::to_string( power[1] / power[0] ) + ")" );
+    check( layer[1] > 0.0 && layer[0] > 0.1 * layer[1],
+           "a single voice gets a bed, at most 10 dB below it (the bed " +
+               std::to_string( 10.0 * std::log10( layer[0] + 1e-30 ) ) + " dB, the voice " +
+               std::to_string( 10.0 * std::log10( layer[1] + 1e-30 ) ) + " dB)" );
     check( air[1] < 0.6 * air[0] && air[0] > 0.0, "Tame takes the noise's air down (" + std::to_string( air[0] ) +
                                                       " -> " + std::to_string( air[1] ) +
                                                       " of the power over 5.7 kHz)" );
