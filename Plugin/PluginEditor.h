@@ -437,6 +437,7 @@ private:
     std::unique_ptr<frame::HelpView> m_helpView;                         ///< the help, made when first opened
     std::unique_ptr<frame::InfoLine> m_info;                             ///< what is under the mouse, along the bottom
     frame::CommandPalette m_palette{ zodiacalui::skin() };               ///< the search (Ctrl+K)
+    frame::DeskLine       m_deskLine{ juce::Colour( 0xff1a2133 ), juce::Colour( 0xffcfd7e6 ) };   ///< what F6, F7, F8 did
     frame::Tour           m_tour{ zodiacalui::skin() };                  ///< the first steps
     int                   m_tourWait = 0;                                ///< timer ticks until them, -1 no longer
     juce::TooltipWindow  m_tips{ this, 700 };                            ///< the tooltips (the browser's marks, Fill)

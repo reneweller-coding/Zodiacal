@@ -221,7 +221,8 @@ public:
               "every step plays alone.",
               {},
               static_cast<int>( granular::paramDesc( granular::ParamIdE::CAST_ON ).m_def ),
-              false }
+              false },
+            renderkit::nightCurveOption()
         };
     }
     bool applies( const renderkit::Item &item, const juce::String &key ) const override

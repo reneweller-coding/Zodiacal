@@ -742,6 +742,7 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
 ZodiacalEditor::~ZodiacalEditor()
 {
     frame::Settings::of( ZodiacalProcessor::App ).removeChangeListener( this );
+    m_proc.desk().m_onSay = nullptr;
     m_mixer.reset();   // it uses the editor's look and feel
     setLookAndFeel( nullptr );
 }

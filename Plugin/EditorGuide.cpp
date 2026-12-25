@@ -137,6 +137,8 @@ void ZodiacalEditor::makeGuide()
     m_info->m_describe = [this]( int id, juce::String &name, juce::String &text )
     { return describeControl( id, name, text ); };
     addAndMakeVisible( *m_info );
+    addChildComponent( m_deskLine );
+    m_proc.desk().m_onSay = [this]( const juce::String &text ) { m_deskLine.show( text ); };
     addChildComponent( m_palette );
     addChildComponent( m_tour );
     m_tour.m_onDone = [] { frame::Settings::of( ZodiacalProcessor::App ).setValue( "tourDone", "1" ); };
@@ -206,6 +208,7 @@ bool ZodiacalEditor::keyPressed( const juce::KeyPress &key )
         m_proc.engine().panic();
         return true;
     }
+    if ( m_proc.desk().keyPressed( key ) ) return true;   // F6 like, F7 never again, F8 keep the last minutes
     frame::Keys k;
     if ( standalone() )
     {   // in a host, Space and F11 are the host's
@@ -311,9 +314,17 @@ void ZodiacalEditor::showSettings()
             setSize( std::max( MinWidth, juce::roundToInt( static_cast<float>( StartWidth ) * k ) ),
                      std::max( MinHeight, juce::roundToInt( static_cast<float>( StartHeight ) * k ) ) );
     };
-    m.m_headsetStatus = [] { return juce::String( "Zodiacal takes no hands from a headset yet" ); };
+    m.m_headset = false;   // no hands from a headset here
+    m.m_keys = frame::NightDesk::keysText() + frame::keysText();
     m.m_moreItems = [this]( juce::PopupMenu &menu )
     {
+        m_proc.desk().fillMenu( menu );   // the sleep timer, the night's curve, quiet listening, the tape, the list
+        if ( standalone() )
+        {   // a failed card is dead for this process: only a new one plays again (Relaunch.h)
+            const bool on = frame::Settings::of( ZodiacalProcessor::App ).value( "relaunch", "1" ).getIntValue() != 0;
+            menu.addItem( "Start again by itself when the graphics card fails", true, on,
+                          [on] { frame::Settings::of( ZodiacalProcessor::App ).setValue( "relaunch", on ? "0" : "1" ); } );
+        }
         menu.addItem( "Search: any knob, preset, journey or action (Ctrl+K) ...", [this] { openPalette(); } );
         menu.addItem( "The first steps (the tour)", [this] { startTour(); } );
         menu.addItem( "Help (F1)", [this] { showHelp( true ); } );

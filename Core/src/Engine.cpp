@@ -2123,6 +2123,8 @@ void Engine::refreshTuning()
     const int scale = static_cast<int>( m_cur[ParamIdE::SCALE] );
     const int root = static_cast<int>( m_cur[ParamIdE::ROOT] );
     if ( scale == m_scaleIndex && root == m_rootPc ) return;
+    if ( root != m_rootPc ) m_brain.setHome( root );   // a journey's step brings its key: the conductor plays on and
+                                                       // comes home to the new one (25.12.2026)
     m_scaleIndex = scale;
     m_rootPc = root;
     if ( !makeBuiltinScale( scale, m_scale ) ) makeBuiltinScale( 0, m_scale );

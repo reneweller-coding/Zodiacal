@@ -10,6 +10,8 @@
 
 #include "Frame.h"
 #include "Jam.h"
+#include "NightDesk.h"
+#include "Relaunch.h"
 #include "granular/Engine.h"
 #include "granular/JourneyWalk.h"
 #include "granular/PresetMap.h"
@@ -19,6 +21,7 @@
 
 #include <array>
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -271,6 +274,12 @@ public:
     void playJourney( const granular::Journey &journey, std::uint64_t seed, int step = 0 );
     /** @brief Stops the journey; the sound stays where it is. */
     void stopJourney();
+    /** @brief The listener's desk: sleep timer, night curve, quiet listening, the tape, the night's list. @return it */
+    frame::NightDesk &desk() { return *m_desk; }
+    /** @brief How long the journey under way still lasts. @return seconds; negative without one, or when it goes round */
+    double nightLeft() const;
+    /** @brief What is about to be done about a failed card, for the panel. @return "" when nothing is */
+    juce::String relaunchText() const;
     /** @return the journey's player (its step, what is left of it) */
     const granular::JourneyPlayer &journey() const { return m_journey.player(); }
     /** @return the built-in journey played, -1 none */
@@ -492,6 +501,14 @@ private:
     granular::JourneyWalk   m_journey;   ///< the journey played, and the presets never wanted again
     int                     m_journeyIndex = -1;                              ///< the built-in journey, -1 none
     double                  m_lastTick = 0.0;                                 ///< the timer's last tick (ms)
+    std::unique_ptr<frame::NightDesk> m_desk;   ///< the listener's desk (NightDesk.h)
+    std::unique_ptr<frame::Relaunch>  m_back;   ///< what another process left for this one, until it is taken up
+    double                  m_cardLostAt = 0.0;   ///< seconds, when the card was seen to have failed; negative: left alone
+    bool                    m_leaving = false;    ///< a new process has been started, this one ends
+    /** @brief Makes the desk and tells it what plays here. */
+    void openDesk();
+    /** @brief After a failed card the standalone starts itself again and plays on; the new one takes up what was left. */
+    void relaunchTick();
     frame::JamBus           m_jam{ App };            ///< the family jam's bus (Jam.h)
     int                     m_jamPostedRoot = -1;    ///< audio thread, leading: the root posted last
     int                     m_jamPostedScale = -1;   ///< audio thread, leading: the scale posted last

@@ -19,6 +19,12 @@ are no steps; undo begins anew behind them.
 the instrument would play them: step, glide, key, cast and near events come from the same function in both. Your own
 journeys are text files in Documents\Zodiacal\Journeys. zodi_render does the same with `--journey`.
 
+**A night's listening** (Settings, Night and listening; as in Noctuary). A sleep timer; a night's curve that lets a long
+journey sink by 3, 6 or 9 dB and come back before its end; quiet listening that keeps the bass at bedroom level. The last ten
+minutes are always kept, F8 writes them to a file; it can record as FLAC or WAV. F6 likes what plays, F7 never wants it
+again, and in the morning a list says what played when. When the graphics card fails, the standalone starts itself again and
+plays on, the journey at its step.
+
 **Your own recordings.** Choose a folder or files -- WAV, AIFF, FLAC, any rate -- with "My recordings ..." in the corner
 of the map, or drop them on the panel, and they play in the palette's place: cut into excerpts, listened to and chosen
 grain by grain on the sounding chord as the library's clips are. This works with no library at all. The project and your
@@ -36,11 +42,15 @@ under the old one's name. Now one line says what is missing and what plays inste
 used.
 
 **When the graphics card stops** -- a driver reset or update while playing -- the sound fades out in four seconds without a
-click, and the panel says that Zodiacal has to be started again. Before, it fell silent for good without a word.
+click, the panel says why, and the standalone starts itself again (a plug-in asks for it). Before, it fell silent for good
+without a word.
 
 **Closing and changing the audio settings while a palette loads** is safe and quick. The card's memory could be freed
 under a palette still on its way to it, closing could take up to twenty seconds, and an engine opened again could stay
 silent, taking a palette for loaded that had gone to the old one.
+
+**Corrected.** Pace moves the chords as well as the notes. When a journey's step changes the key, the conductor comes home to
+the new one, not to the key of the journey's first preset.
 
 An error of the graphics card now has a line of its own under the header. In a window of the usual size there was no room
 for it and it could not be read.

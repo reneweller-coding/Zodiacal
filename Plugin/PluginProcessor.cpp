@@ -58,13 +58,111 @@ ZodiacalProcessor::ZodiacalProcessor()
 {
     for ( int i = 0; i < granular::NumParams; ++i )
         m_raw[static_cast<size_t>( i )] = m_state.getRawParameterValue( granular::paramDesc( static_cast<ParamIdE>( i ) ).m_key );
+    openDesk();
     setCurrentProgram( 0 );
     setNeverAgain( frame::PresetBrowser::neverAgain( App, BankKey ) );
     m_jam.setRole( frame::Settings::of( App ).jamRole() );   // the family jam (Jam.h): Off by default
     m_jam.setHear( frame::Settings::of( App ).jamHear() );   // "Hear leader" (plan E3): on by default
     for ( auto *p : getParameters() ) p->addListener( this );   // undo: the panel's gestures (parameterGestureChanged)
     forgetSteps();                                              // the first preset is where it begins
+    if ( wrapperType == wrapperType_Standalone )
+    {   // the process before this one lost its card and left a note: wait until it is gone, before the card is opened
+        auto back = std::make_unique<frame::Relaunch>();
+        if ( frame::Relaunch::take( App, *back ) ) m_back = std::move( back );
+    }
     startTimerHz( 10 );
+}
+
+void ZodiacalProcessor::openDesk()
+{
+    frame::NightDesk::Host h;
+    h.m_app = App;
+    h.m_standalone = wrapperType == wrapperType_Standalone;
+    h.m_playing = [this] { return m_userPreset.isNotEmpty() ? m_userPreset : getProgramName( m_program ); };
+    h.m_journeyRuns = [this] { return m_journey.running(); };
+    h.m_nightLeft = [this] { return nightLeft(); };
+    h.m_sleep = [this]
+    {   // silent already: the journey, the walk and the conductor stop, what still sounds is let go; Play wakes it
+        stopJourney();
+        stopRoute();
+        if ( auto *p = m_state.getParameter( paramId( ParamIdE::AUTO ) ) ) p->setValueNotifyingHost( 0.0f );
+        m_engine.panic();
+    };
+    h.m_play = [this]( const juce::String &name )
+    {
+        juce::String why;
+        for ( const UserPreset &u : m_userPresets )
+            if ( u.m_name == name )
+            {
+                loadUserPreset( u.m_file, why );
+                return;
+            }
+        for ( int i = 0; i < granular::numPresets(); ++i )
+            if ( name == granular::factoryPreset( i ).m_name )
+            {
+                setCurrentProgram( i );
+                return;
+            }
+    };
+    h.m_verdict = []( const juce::String &name ) { return frame::PresetBrowser::verdict( App, BankKey, name ); };
+    h.m_rate = [this]( const juce::String &name, int verdict )
+    {
+        frame::PresetBrowser::setVerdict( App, BankKey, name, verdict );
+        setNeverAgain( frame::PresetBrowser::neverAgain( App, BankKey ) );
+    };
+    // not in a test's run (GRANULAR_MUTE) or for a picture (ZODIACAL_SHOT): the player's lists stay as they are
+    const bool test = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isNotEmpty() ||
+                      juce::SystemStats::getEnvironmentVariable( "GRANULAR_MUTE", {} ).isNotEmpty();
+    m_desk = std::make_unique<frame::NightDesk>( std::move( h ), !test );
+}
+
+double ZodiacalProcessor::nightLeft() const
+{
+    const granular::JourneyPlayer &p = m_journey.player();
+    const granular::Journey       &j = p.journey();
+    if ( !p.running() || j.m_cyclic ) return -1.0;
+    double left = std::max( 0.0, p.remaining() );
+    for ( size_t k = static_cast<size_t>( p.step() + 1 ); k < j.m_steps.size(); ++k )
+        left += 0.5 * ( j.m_steps[k].m_dwellLo + j.m_steps[k].m_dwellHi );
+    return left;
+}
+
+void ZodiacalProcessor::relaunchTick()
+{
+    if ( m_back != nullptr )
+    {   // the first tick: the standalone has given back its own state by now, what the other process left comes over it
+        const std::unique_ptr<frame::Relaunch> back = std::move( m_back );
+        if ( back->m_state.getSize() > 0 )
+            setStateInformation( back->m_state.getData(), static_cast<int>( back->m_state.getSize() ) );
+        m_desk->takeUp( back->m_desk );
+        granular::Journey j;
+        if ( back->m_journey.isNotEmpty() && j.parse( back->m_journey.toRawUTF8() ) && !j.m_steps.empty() )
+            playJourney( j, static_cast<std::uint64_t>( juce::Time::currentTimeMillis() ) | 1ull,
+                         std::clamp( back->m_step, 0, static_cast<int>( j.m_steps.size() ) - 1 ) );
+        return;
+    }
+    if ( m_leaving || wrapperType != wrapperType_Standalone || m_cardLostAt < 0.0 || m_engine.cardError().empty() ) return;
+    const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    if ( m_cardLostAt == 0.0 )
+        m_cardLostAt = frame::Settings::of( App ).value( "relaunch", "1" ).getIntValue() != 0 && frame::Relaunch::allowed( App )
+                           ? now
+                           : -1.0;   // the player does not want it, or it has been tried too often: the message stays
+    if ( m_cardLostAt < 0.0 || now - m_cardLostAt < 6.0 ) return;   // the sound has ended, the line can be read
+    frame::Relaunch what;
+    getStateInformation( what.m_state );
+    if ( m_journey.running() )
+    {
+        what.m_journey = juce::String::fromUTF8( m_journey.player().journey().text().c_str() );
+        what.m_step = std::max( 0, m_journey.player().step() );
+    }
+    what.m_desk = m_desk->carry();
+    m_leaving = frame::Relaunch::go( App, what );
+    if ( !m_leaving ) m_cardLostAt = -1.0;
+}
+
+juce::String ZodiacalProcessor::relaunchText() const
+{
+    return m_leaving || m_cardLostAt > 0.0 ? juce::String( App ) + " starts itself again and plays on." : juce::String();
 }
 
 void ZodiacalProcessor::setJamRole( frame::Settings::JamRoleE r )
@@ -120,6 +218,7 @@ void ZodiacalProcessor::prepareToPlay( double sampleRate, int samplesPerBlock )
         const std::lock_guard<std::mutex> lock( m_errorLock );
         m_error = m_engine.prepared() ? std::string() : error;
     }
+    m_desk->prepare( sampleRate );
     setLatencySamples( m_engine.latencySamples() );
 }
 
@@ -214,7 +313,11 @@ void ZodiacalProcessor::processBlock( juce::AudioBuffer<float> &buffer, juce::Mi
     }
     const int n = buffer.getNumSamples();
     if ( buffer.getNumChannels() >= 2 )
+    {
         m_engine.process( buffer.getWritePointer( 0 ), buffer.getWritePointer( 1 ), n );
+        // last of all: the tape, quiet listening, the night's curve, the sleep timer
+        m_desk->process( buffer.getWritePointer( 0 ), buffer.getWritePointer( 1 ), n );
+    }
     else
         buffer.clear();
     for ( int ch = 0; ch < std::min( 2, buffer.getNumChannels() ); ++ch )
@@ -797,6 +900,7 @@ void ZodiacalProcessor::timerCallback()
     const double now = juce::Time::getMillisecondCounterHiRes();
     const double dt = m_lastTick > 0.0 ? std::min( 1.0, ( now - m_lastTick ) * 0.001 ) : 0.0;
     m_lastTick = now;
+    relaunchTick();
     tick( now, dt );
 }
 
