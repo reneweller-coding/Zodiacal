@@ -1,8 +1,8 @@
 # Zodiacal: release notes
 
-## 1.1.0 (not released yet)
+## 1.1.0 (25.12.2026): an instrument that explains itself, a night's listening, your own recordings
 
-**Zodiacal explains itself.** Every one of its 316 knobs says in a sentence or two what it does to the sound and when to
+**Zodiacal explains itself.** Every one of its 311 knobs says in a sentence or two what it does to the sound and when to
 turn it: along the bottom of the window as you point at it, with its value and what moves it. F1 opens the help, the page
 in front knob by knob and the whole manual in chapters. A short tour shows the first steps.
 
@@ -24,6 +24,14 @@ journey sink by 3, 6 or 9 dB and come back before its end; quiet listening that 
 minutes are always kept, F8 writes them to a file; it can record as FLAC or WAV. F6 likes what plays, F7 never wants it
 again, and in the morning a list says what played when. When the graphics card fails, the standalone starts itself again and
 plays on, the journey at its step.
+
+**A journey has an end.** The 235 went round until somebody stopped them. Now a night ends with its last step, so that the
+sleep timer can follow it and the night's curve knows when it is morning; the last preset plays on until you choose
+otherwise. "Journeys begin again at their end" (Settings, Night and listening) brings the endless ones back.
+
+**Five knobs less.** Length Jitter, Shape, Plateau, Burst and Pulse are gone from the panel. They shape single grains, and
+the voices have been unbroken strands since 1.0: the knobs did next to nothing. Presets, projects and hosts keep them;
+no preset sounds different for it.
 
 **Your own recordings.** Choose a folder or files -- WAV, AIFF, FLAC, any rate -- with "My recordings ..." in the corner
 of the map, or drop them on the panel, and they play in the palette's place: cut into excerpts, listened to and chosen

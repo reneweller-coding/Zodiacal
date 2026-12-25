@@ -44,6 +44,17 @@ bool presetValues( int i, ParamValues &out );
  */
 int findPreset( const std::string &name );
 /**
+ * @brief Whether a parameter is kept for presets, projects and hosts only and has no knob on the panel (25.12.2026):
+ *        Length Jitter, Shape, Plateau, Burst and Pulse shape single grains, and the voices play unbroken strands.
+ * @param[in] id  the parameter
+ * @return true when the panel, the search and the manual leave it out
+ */
+inline bool offPanel( ParamIdE id )
+{
+    return id == ParamIdE::LENGTH_JITTER || id == ParamIdE::SHAPE || id == ParamIdE::FLAT || id == ParamIdE::BURST ||
+           id == ParamIdE::PULSE;
+}
+/**
  * @brief Whether a parameter belongs to the listener rather than to the sound (Empyrean's keptByPresets): a preset
  *        change, a journey's step and the map leave it as it is. The cast and the conductors' Vary, Form, Answer
  *        and Pace (27.11.2026): no preset names them, so every preset would set them back to their defaults and a

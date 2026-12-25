@@ -59,7 +59,7 @@ Your own recordings can take the palette's place: press My recordings ... in the
 
 A voice of the chord is woven from strands. A strand takes a place in a recording and reads on from there for some seconds, then fades over to another place. Density says how many strands a voice has, Length how long each lives. So a voice is never a loop: it is always several recordings, or several moments of one, passing over into one another.
 
-Three knobs on this page belong to an older kind of cloud, made of single grains: Length Jitter, Shape and Plateau. The voices play as unbroken strands and do not read them. They are kept because presets carry them. Burst and Pulse on the page Motion are heard only in the ground voice for the same reason.
+A host also lists Length Jitter, Shape, Plateau, Burst and Pulse. They shape single grains, which is what the voices were made of once; the voices play as unbroken strands now and do not read them, only the ground's long grains still follow Burst and Pulse. So they have no knobs here. They are kept because presets and projects carry them.
 
 Voice gives every note its course: how it swells in, how it fades. Everything the chord plays takes it, the conductor's notes and yours.
 
@@ -160,14 +160,14 @@ Every preset is a point: from dark to bright across, from still to moving upward
 A route is a walk over the map that plays itself: choose one, press play. Speed makes it faster or slower, Loop starts it again.
 
 == Journeys | Journeys | ==
-A journey is a row of presets, each held for minutes and glided into the next: the knobs move, and the grains pass over into the new recordings one by one. There are 235, from about two hours to more than six, and every one goes round until you stop it.
+A journey is a row of presets, each held for minutes and glided into the next: the knobs move, and the grains pass over into the new recordings one by one. There are 235, from about two hours to more than six. After the last step its preset plays on until you choose something else, or fades out with the sleep timer ("With the journey's end"). If you would rather have them go round until you stop them, tick "Journeys begin again at their end" in the settings, Night and listening.
 
 The timeline shows the steps, each as wide as it is long, its glide a ramp; click a step to go there. How long each step really lasts is drawn anew every time, within its range, so that no night repeats.
 
 A step never moves the root by a semitone or a tritone. Presets marked "never again" are passed by. A preset you choose in between plays until the next step takes over; Stop, or playing the map, ends the journey.
 
 == Zodiacal Journeys: a night in a file | | ==
-Zodiacal Journeys is a program of its own that renders journeys into WAV, FLAC, Ogg Vorbis or MP3, as the instrument would play them, faster than real time. Choose one or several, the number of passes (a journey that goes round can be rendered up to eight times over), a seed, a folder, and press Render. The same seed gives the same night with the same length; another seed another one. A cue sheet names the steps, for players that can jump between them.
+Zodiacal Journeys is a program of its own that renders journeys into WAV, FLAC, Ogg Vorbis or MP3, as the instrument would play them, faster than real time. Choose one or several, the number of passes (up to eight, each gliding into the next), a seed, a folder, and press Render. The same seed gives the same night with the same length; another seed another one. A cue sheet names the steps, for players that can jump between them.
 
 Your own journeys are text files in Documents\Zodiacal\Journeys that end in .journey; the program lists them as "Yours". A line for each preset: its name, how long it stays, how long the glide into it takes. Times are minutes:seconds or hours:minutes:seconds, one or a range.
 
@@ -186,9 +186,9 @@ The renderer for the command line does the same for scripts:
 
 Settings (the cog), Night and listening: what belongs to the listener rather than to a preset. None of it is saved with a preset, none of it is in a recording, and at its zero none of it touches the sound.
 
-The sleep timer: silence in a quarter of an hour to eight hours, or with the end of a journey that has one (the 235 built in go round and have none). The sound fades over the last half hour, or what you choose, evenly to the ear; then the journey stops and Autoplay goes off, until somebody presses it again. Off brings a faded sound back within a few seconds.
+The sleep timer: silence in a quarter of an hour to eight hours, or with the end of the journey (of the pass it is in, when it goes round). The sound fades over the last half hour, or what you choose, evenly to the ear; then the journey stops and Autoplay goes off, until somebody presses it again. Off brings a faded sound back within a few seconds.
 
-The night curve: how far a journey of three hours or more stands under its beginning once you are asleep. At Robert Rich's sleep concerts the first part is about six decibels louder than the hours after it, measured on three of them. The first hour and a quarter stays as it is; then the level sinks, never by more than a decibel in five minutes, and in the last three quarters of an hour it comes back, where the journey has an end. It starts even; a depth once chosen is remembered.
+The night curve: how far a journey of three hours or more stands under its beginning once you are asleep. At Robert Rich's sleep concerts the first part is about six decibels louder than the hours after it, measured on three of them. The first hour and a quarter stays as it is; then the level sinks, never by more than a decibel in five minutes, and in the last three quarters of an hour it comes back, unless the journeys go round: then nobody knows when it is morning. It starts even; a depth once chosen is remembered.
 
 Quiet listening keeps the bass at bedroom level. The quieter the music, the less of its bass the ear hears. The setting takes away what lies above the bass, gently, by up to twelve decibels, and you turn the amplifier up by as much; nothing gets louder in the instrument, so nothing can clip.
 

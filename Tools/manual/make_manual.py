@@ -234,6 +234,7 @@ def main():
     a = ap.parse_args()
 
     params = json.loads(subprocess.run([a.render, "--dump-params"], capture_output=True, text=True, check=True).stdout)
+    params = [p for p in params if p["panel"]]   # what has no knob is not in the tables
     boxes = {}
     for p in params:
         boxes.setdefault(p["section"], []).append(p)

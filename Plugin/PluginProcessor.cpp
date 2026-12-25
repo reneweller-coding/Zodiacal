@@ -97,6 +97,9 @@ void ZodiacalProcessor::openDesk()
     h.m_playing = [this] { return m_userPreset.isNotEmpty() ? m_userPreset : getProgramName( m_program ); };
     h.m_journeyRuns = [this] { return m_journey.running(); };
     h.m_nightLeft = [this] { return nightLeft(); };
+    h.m_goesRound = false;   // the built-in ones are nights with a morning (25.12.2026)
+    h.m_journeyRound = [this] { return m_journey.player().journey().m_cyclic; };
+    h.m_roundChanged = [this] { m_journey.setCyclic( m_desk->goesRound( false ) ); };
     h.m_sleep = [this]
     {   // silent already: the journey, the walk and the conductor stop, what still sounds is let go; Play wakes it
         stopJourney();
@@ -162,7 +165,7 @@ double ZodiacalProcessor::nightLeft() const
 {
     const granular::JourneyPlayer &p = m_journey.player();
     const granular::Journey       &j = p.journey();
-    if ( !p.running() || j.m_cyclic ) return -1.0;
+    if ( !p.running() ) return -1.0;
     double left = std::max( 0.0, p.remaining() );
     for ( size_t k = static_cast<size_t>( p.step() + 1 ); k < j.m_steps.size(); ++k )
         left += 0.5 * ( j.m_steps[k].m_dwellLo + j.m_steps[k].m_dwellHi );
@@ -933,6 +936,7 @@ void ZodiacalProcessor::playJourney( const granular::Journey &journey, std::uint
     setMapOn( false );
     m_journeyIndex = -1;
     m_journey.start( journey, seed, step );
+    m_journey.setCyclic( m_desk->goesRound( journey.m_cyclic ) );
 }
 
 void ZodiacalProcessor::stopJourney()

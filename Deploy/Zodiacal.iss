@@ -4,7 +4,7 @@
 ; compiler. Nothing in here reaches into a build tree: what is in the staging folder is exactly what gets
 ; installed, so the payload can be looked at before the setup is made.
 ;
-;   ISCC.exe /DVersion=1.0.1 Deploy\Zodiacal.iss
+;   ISCC.exe /DVersion=1.1.0 Deploy\Zodiacal.iss
 ;
 ; The binaries are linked against the static MSVC runtime and the static CUDA runtime: no redistributable, no DLL
 ; beside the executable. What the graphics card needs is NVIDIA's driver (its nvcuda.dll), which the setup looks
@@ -12,7 +12,7 @@
 ; either: it says so when it finds none, and the README says where to get it.
 
 #ifndef Version
-  #define Version "1.0.1"
+  #define Version "1.1.0"
 #endif
 #define AppName "Zodiacal"
 #define Publisher "Rene Weller"

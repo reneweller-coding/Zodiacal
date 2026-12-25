@@ -25,7 +25,7 @@
  *     zodi_render --preset 0 --recordings "D:/Field"   your own recordings in place of the palette (repeatable)
  *     zodi_render --journey "Glass & Ice - Night" --out night.wav   a journey as the instrument plays it
  *         (25.12.2026, JourneyWalk.h): a built-in one by its name or number, or a .journey file; --seed fixes its dwells, --passes N
- *         goes round a cyclic one N times, --seconds renders only its beginning, --cast off plays it without guests,
+ *         plays it N times over, --seconds renders only its beginning, --cast off plays it without guests,
  *         --never "Name;Name" passes those presets by, --recordings plays yours in every step. A step whose recordings
  *         are not here is named. Zodiacal Journeys (Tools/renderapp) writes FLAC and MP3 too.
  *     zodi_render --list | --library | --list-journeys
@@ -314,7 +314,7 @@ struct Options
     double                                           m_pathDice = -1.0;   ///< --path-dice: below 0 the instrument's
     std::vector<std::string>                         m_recordings;        ///< --recordings: files or folders
     std::string                                      m_journey;           ///< --journey: its name, number or file
-    int                                              m_passes = 1;        ///< --passes: a cyclic journey's rounds
+    int                                              m_passes = 1;        ///< --passes: how many times the journey is played
     std::string                                      m_never;             ///< --never: presets passed by, by ";"
     bool                                             m_haveSeconds = false;   ///< --seconds was given
 };
@@ -724,10 +724,11 @@ void dumpParams()
                                 : d.m_integer                    ? "whole"
                                                                  : "number";
         std::printf( "  { \"key\": %s, \"name\": %s, \"host\": %s, \"section\": %s, \"kind\": \"%s\", \"min\": %g, "
-                     "\"max\": %g, \"default\": %g, \"unit\": %s, \"kept\": %s, \"target\": %s, \"choices\": [",
+                     "\"max\": %g, \"default\": %g, \"unit\": %s, \"kept\": %s, \"target\": %s, \"panel\": %s, \"choices\": [",
                      json( d.m_key ).c_str(), json( d.m_name ).c_str(), json( hostName( id ) ).c_str(),
                      json( d.m_group ).c_str(), kind, d.m_min, d.m_max, d.m_def, json( d.m_unit ).c_str(),
-                     keptByPresets( id ) ? "true" : "false", isModTarget( id ) ? "true" : "false" );
+                     keptByPresets( id ) ? "true" : "false", isModTarget( id ) ? "true" : "false",
+                     offPanel( id ) ? "false" : "true" );
         for ( int k = 0; k < d.m_numChoices; ++k ) std::printf( "%s%s", k ? ", " : "", json( d.m_choices[k] ).c_str() );
         std::printf( "], \"help\": %s }%s\n", json( paramHelp( id ) ).c_str(), i + 1 < NumParams ? "," : "" );
     }

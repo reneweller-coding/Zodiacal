@@ -1,7 +1,8 @@
 """make_journeys.py: the journeys Zodiacal comes with -- into Core/src/Journeys.inc.
 
 A journey (Core/include/granular/Journey.h) is presets in a row, each held for a while drawn from a range and glided
-into the next; cyclic, so a night plays itself. After Empyrean's (12.11.2026): every preset a point in a space of what
+into the next. Each ends with its last one (25.12.2026: the sleep timer and the night's curve need a morning; the
+listener can have them go round). After Empyrean's (12.11.2026): every preset a point in a space of what
 is heard -- measured where work/bank10k/bank.json has it (brightness, motion, the floor's share), and from the
 parameters (the grains' density and length, how they read, how calm, how noisy, how far, the hall, the resonance, the
 conductor's pace), each normalised in its parameter's own domain.
@@ -130,7 +131,7 @@ def chain(points, names):
 def journey(title, names, dwell, glide):
     lines = ["# Zodiacal journey: <preset> | <dwell m:ss or a range> | <glide m:ss or a range>",
              "# Made by Tools/presets/make_journeys.py; copy it and edit it freely.",
-             f"journey {title}", "cyclic on"]
+             f"journey {title}", "cyclic off"]
     lines += [f"{n} | {dwell} | {glide}" for n in names]
     return "\n".join(lines) + "\n"
 

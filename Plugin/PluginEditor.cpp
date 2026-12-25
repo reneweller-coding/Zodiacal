@@ -32,7 +32,7 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
     return {
         { "Grains",
           { { "Corpus", F::SOURCE, { P::PALETTE, P::PALETTE_CLIPS, P::PALETTE_SEED } },
-            { "Grains", F::SOURCE, { P::DENSITY, P::LENGTH, P::LENGTH_JITTER, P::SHAPE, P::FLAT, P::REVERSE } },
+            { "Grains", F::SOURCE, { P::DENSITY, P::LENGTH, P::REVERSE } },
             { "Voice", F::ENVELOPE, { P::ATTACK, P::DECAY, P::SUSTAIN, P::RELEASE, P::VELOCITY, P::VEL_ATTACK } },
             // plan I phase 5 (04.12.2026): Noctuary's Expression, the hands on the played notes
             { "Expression",
@@ -50,7 +50,6 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
                 P::FILTER_DRIFT, P::FILTER_DRIVE, P::FILTER_MORPH } } } },
         { "Motion",
           { { "Swarm", F::MOTION, { P::SWARM, P::SWARM_RATE, P::WIDTH, P::SOURCE_WIDTH } },
-            { "Rhythm", F::MOTION, { P::BURST, P::PULSE } },
             { "Drops", F::ENVELOPE, { P::DROPS, P::DROP_LENGTH, P::DROP_LEVEL, P::DROP_HEIGHT } } } },
         { "Conductor",   // 04.12.2026: "Harmony" until then (the family's names: the headings over the tabs)
           { { "Conductor",
@@ -1571,6 +1570,9 @@ MatrixView::MatrixView( ZodiacalProcessor &proc ) : m_proc( proc )
 {
     for ( int i = 0; i < granular::NumParams; ++i )
         if ( granular::isModTarget( static_cast<ParamIdE>( i ) ) ) m_targets.push_back( static_cast<ParamIdE>( i ) );
+    // those without a knob last, for the presets whose rows name them
+    const auto offPanel =
+        std::stable_partition( m_targets.begin(), m_targets.end(), []( ParamIdE id ) { return !granular::offPanel( id ); } );
     for ( int r = 0; r < granular::ModRows; ++r )
     {
         auto row = std::make_unique<Row>();
@@ -1581,9 +1583,13 @@ MatrixView::MatrixView( ZodiacalProcessor &proc ) : m_proc( proc )
         }
         row->m_target.addItem( "-", 1 );
         for ( size_t t = 0; t < m_targets.size(); ++t )
+        {
+            if ( m_targets.begin() + static_cast<std::ptrdiff_t>( t ) == offPanel )
+                row->m_target.addSectionHeading( "Single grains: hardly heard" );
             row->m_target.addItem( juce::String( granular::paramDesc( m_targets[t] ).m_group ) + ": " +
                                        granular::paramDesc( m_targets[t] ).m_name,
                                    static_cast<int>( t ) + 2 );
+        }
         row->m_depth.setSliderStyle( juce::Slider::LinearBar );
         row->m_depth.setRange( -1.0, 1.0, 0.001 );
         row->m_depth.setDoubleClickReturnValue( true, 0.0 );

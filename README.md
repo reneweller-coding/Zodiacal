@@ -18,9 +18,9 @@ made of grains.
 
 ## Download
 
-**[Zodiacal-1.0.1-Setup.exe](https://github.com/reneweller-coding/Zodiacal/releases/download/v1.0.1/Zodiacal-1.0.1-Setup.exe)**
+**[Zodiacal-1.1.0-Setup.exe](https://github.com/reneweller-coding/Zodiacal/releases/download/v1.1.0/Zodiacal-1.1.0-Setup.exe)**
 installs the standalone, the VST3 and the renderer; there is a
-**[portable zip](https://github.com/reneweller-coding/Zodiacal/releases/download/v1.0.1/Zodiacal-1.0.1-portable.zip)**
+**[portable zip](https://github.com/reneweller-coding/Zodiacal/releases/download/v1.1.0/Zodiacal-1.1.0-portable.zip)**
 as well. The MSVC and the CUDA runtime are linked in; the card needs NVIDIA's driver.
 
 **It needs Noctuary's sample library**, about 100 GB, free: every grain is cut from it, and without it Zodiacal stays
@@ -48,7 +48,7 @@ on an RTX 5090 only; on a smaller card lower Density.
   recording, frozen or stretched); Harmony, Chord, Shift and Register for the fit; Brightness, Noise, Focus, Variety;
   Calm keeps the grains off the attacks in the recordings. A strand, which reads on for seconds, is chosen by the whole
   stretch it will read: a place whose recording soon changes its note, dies away or ends gives way to one that holds.
-- **Motion**: a swarm that moves a voice's grains together, bursts (a Hawkes process), an even pulse.
+- **Motion**: a swarm that moves a voice's strands together.
 - **Drops**: single grains heard as events, chosen for their attacks, on the chord.
 - **Resonance**: the grains through band passes on the chord sounding -- noise sings the harmony and moves with it.
 - **Modulation** (the family's): eight LFOs, six phrase envelopes, eight macros, wheel, pressure, a slow random and a
@@ -118,7 +118,7 @@ and **Ctrl+Y** undo and redo knobs, presets and the matrix; a short tour shows t
 
 **ZodiacalJourneys** renders journeys into WAV, FLAC, Ogg Vorbis or MP3, faster than real time and as the instrument plays
 them: the 235 built in, and your own (text files `*.journey` in Documents\Zodiacal\Journeys: a preset, how long it
-stays, how long the glide into it takes). A seed fixes a night, passes go round a cyclic one again, a cue sheet names the
+stays, how long the glide into it takes). A seed fixes a night, passes play it again, a cue sheet names the
 steps. For scripts:
 
 ```

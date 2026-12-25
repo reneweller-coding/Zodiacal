@@ -109,16 +109,17 @@ public:
     }
     /**
      * @brief The journey's time line: every step a new section for Kaleidoscope -- the first an intro, the fade over the
-     *        end an outro -- and a chapter with its preset's name, the pass named when a cyclic journey goes round more
-     *        than once; drawn as the rendering draws them (the same dice).
+     *        end an outro -- and a chapter with its preset's name, the pass named when it is played more than
+     *        once; drawn as the rendering draws them (the same dice).
      * @param[out] sheet  receives it
      */
     void timeline( renderkit::CueSheet &sheet ) const override
     {
-        const int               passes = m_journey.m_cyclic ? std::max( m_setup.m_passes, 1 ) : 1;
+        const int               passes = std::max( m_setup.m_passes, 1 );
         granular::JourneyPlayer p;
         p.setSkip( m_setup.m_never );
         p.start( m_journey, m_setup.m_seed );
+        p.setCyclic( passes > 1 );
         const int             per = p.playedSteps();
         granular::JourneyStep st;
         double                fade = 0.0, at = 0.0;
@@ -218,8 +219,7 @@ public:
     {
         renderkit::Option passes{ "passes",
                                   "Passes",
-                                  "How many times a cyclic journey goes round (one that does not cycle "
-                                  "plays once).",
+                                  "How many times the journey is played, each pass gliding into the next.",
                                   {},
                                   0,
                                   true };
@@ -242,10 +242,6 @@ public:
             renderkit::nightCurveOption()
         };
     }
-    bool applies( const renderkit::Item &item, const juce::String &key ) const override
-    {
-        return key != "passes" || journey( item )->m_cyclic;
-    }
     double length( const renderkit::Item &item, const renderkit::Request &r ) override
     {
         return granular::journeyLength( *journey( item ), renderkit::seedFor( item, r ), r.option( "passes" ) + 1,
@@ -261,12 +257,11 @@ public:
             longest += st.m_dwellHi;
         }
         juce::String s;
-        s << juce::String( static_cast<int>( j->m_steps.size() ) ) << " steps"
-          << ( j->m_cyclic ? ", cyclic" : ", once through" ) << "\n"
+        s << juce::String( static_cast<int>( j->m_steps.size() ) ) << " steps\n"
           << "A pass: " << renderkit::clockText( shortest ) << " .. " << renderkit::clockText( longest ) << " (about "
           << renderkit::clockText( j->meanLength() ) << ")";
         const int passes = r.option( "passes" ) + 1;
-        if ( j->m_cyclic && passes > 1 ) s << "\n" << juce::String( passes ) << " passes";
+        if ( passes > 1 ) s << "\n" << juce::String( passes ) << " passes";
         return s;
     }
     std::unique_ptr<renderkit::Rendering> open( const renderkit::Item &item, const renderkit::Request &r,

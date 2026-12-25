@@ -2100,7 +2100,8 @@ void testPitchRest()
  *
  * Without the card: a cyclic journey of eight steps, three of them marked. A thousand steps play none of the three and
  * the other five in turn; a step marked while the journey runs is passed by from then on; every step marked plays all
- * eight as written; a journey that does not cycle ends after the last unmarked step.
+ * eight as written; a journey that does not cycle ends after the last unmarked step; the listener's
+ * word (setCyclic) lets one that cycles end, and one that ends go round.
  */
 void testNeverAgain()
 {
@@ -2154,6 +2155,14 @@ void testNeverAgain()
     run( q, 100, seen );
     check( !q.running() && seen.size() == 6 && seen.count( "Step 7" ) == 0,
            "never again: a journey that does not cycle ends after its last unmarked step" );
+    q.start( once, 7 );
+    q.setCyclic( true );
+    seen.clear();
+    run( q, 100, seen );
+    const bool round = q.running() && q.passes() > 10;
+    q.setCyclic( false );   // while it plays: it ends with this pass
+    run( q, 100, seen );
+    check( round && !q.running() && q.step() == 5, "a journey: the listener has it go round, or end with this pass" );
 }
 
 /**
@@ -2223,7 +2232,9 @@ void testJourneyWalk()
         again.advance( again.player().remaining(), 0, m );
     }
     const double length = journeyLength( j, 9, 2, {} );
-    check( std::fabs( length - sum ) < 1e-6 && length > 80.0 && length < 240.0,
+    Journey once = j;
+    once.m_cyclic = false;
+    check( std::fabs( length - sum ) < 1e-6 && journeyLength( once, 9, 2, {} ) == length && length > 80.0 && length < 240.0,
            "journey walk: two passes last what their eight dwells do (" + std::to_string( length ) + " s)" );
 }
 

@@ -79,7 +79,8 @@ double journeyLength( const Journey &journey, std::uint64_t seed, int passes, co
     JourneyPlayer p;
     p.setSkip( never );
     p.start( journey, seed );
-    const int   steps = p.playedSteps() * ( journey.m_cyclic ? std::max( passes, 1 ) : 1 );
+    p.setCyclic( passes > 1 );
+    const int   steps = p.playedSteps() * std::max( passes, 1 );
     JourneyStep st;
     double      fade = 0.0, total = 0.0;
     if ( !p.advance( 0.0, st, fade ) ) return 0.0;
@@ -98,6 +99,7 @@ JourneyRender::JourneyRender( const Journey &journey, const JourneyRenderSetup &
     if ( !setup.m_cast ) m_engine->setParam( ParamIdE::CAST_ON, 0.0f );
     m_walk.setNeverAgain( setup.m_never );
     m_walk.start( journey, setup.m_seed );
+    m_walk.setCyclic( journey.m_cyclic || setup.m_passes > 1 );
     if ( !m_walk.advance( 0.0, 0, m_move ) )
     {
         why = "the journey has no step";

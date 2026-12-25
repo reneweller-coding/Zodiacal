@@ -65,6 +65,8 @@ public:
     void start( const Journey &journey, std::uint64_t seed, int step = 0 );
     /** @brief Ends it; the sound stays where it is. */
     void stop() { m_player.stop(); }
+    /** @brief Makes it begin again at its end, or end there (JourneyPlayer::setCyclic). @param[in] on  round and round */
+    void setCyclic( bool on ) { m_player.setCyclic( on ); }
     /** @return the player: its step, what is left of it, its passes */
     const JourneyPlayer &player() const { return m_player; }
     /** @return true while a journey is under way */
@@ -114,7 +116,7 @@ void playMove( Engine &engine, const JourneyMove &move, bool atOnce );
  *        with.
  * @param[in] journey  the journey
  * @param[in] seed     the dice
- * @param[in] passes   how many times round, for a cyclic one (at least 1)
+ * @param[in] passes   how many times it is played (at least 1), whether it goes round by itself or not
  * @param[in] never    presets marked "never again"
  * @return seconds
  */
@@ -124,7 +126,7 @@ double journeyLength( const Journey &journey, std::uint64_t seed, int passes, co
 struct JourneyRenderSetup
 {
     std::uint64_t            m_seed = 1;              ///< the dice: the journey's dwells and the engine's notes
-    int                      m_passes = 1;            ///< times round, for a cyclic journey
+    int                      m_passes = 1;            ///< how many times it is played
     bool                     m_cast = true;           ///< the cast's guests play (the Cast switch)
     int                      m_maxBlock = 4096;       ///< the largest block render() is asked for
     double                   m_loadSeconds = 300.0;   ///< the longest wait for the first palette

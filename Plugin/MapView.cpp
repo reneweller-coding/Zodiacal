@@ -638,7 +638,7 @@ void JourneyPage::paint( juce::Graphics &g )
     for ( const auto &st : j.m_steps ) total += std::max( 1.0, 0.5 * ( st.m_dwellLo + st.m_dwellHi ) );
     {   // what it is, and where it stands (as Empyrean's head line)
         juce::String head = juce::String( static_cast<int>( j.m_steps.size() ) ) + " steps, about " + clock( total ) +
-                            ( j.m_cyclic ? ", then again" : "" );
+                            ( m_proc.desk().goesRound( j.m_cyclic ) ? ", then again" : "" );
         if ( playing )
             head << "   -- step " << ( p.step() + 1 ) << ", " << clock( p.remaining() )
                  << " left in it (click a step: there)";
