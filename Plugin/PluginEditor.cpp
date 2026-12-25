@@ -506,7 +506,7 @@ void ParamPageView::paint( juce::Graphics &g )
 }
 
 ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
-    : AudioProcessorEditor( proc ), m_proc( proc ), m_look( zodiacalui::skin() ), m_view( proc.engine() ),
+    : AudioProcessorEditor( proc ), m_proc( proc ), m_look( zodiacalui::skin() ), m_view( proc.engine() ), m_own( proc ),
       m_live( [&proc]( int id ) { return proc.engine().playedNorm( static_cast<granular::ParamIdE>( id ) ); } ),
       m_keyboard( proc.keys(), juce::MidiKeyboardComponent::horizontalKeyboard )
 {
@@ -575,6 +575,7 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     m_error.setColour( juce::Label::textColourId, zodiacalui::colour::Bad );
     addChildComponent( m_error );
     addAndMakeVisible( m_view );
+    m_view.placeCorner( m_own );
     int index = 0;
     for ( auto &page : pages() )
     {

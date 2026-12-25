@@ -8,6 +8,7 @@
 #include "granular/Blur.h"
 #include "granular/Catalog.h"
 #include "granular/Dsp.h"
+#include "granular/Recordings.h"
 
 #define DR_FLAC_IMPLEMENTATION
 #include "dr_flac.h"
@@ -20,6 +21,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <numeric>
 #include <thread>
 
 #if defined( _WIN32 )
@@ -49,6 +52,8 @@ constexpr int    SieveNotes = 3;        ///< fundamentals at most
 constexpr double SieveLoose = 0.5;      ///< the weight of peaks no series explains, in the chroma
 constexpr double SureFrom = 0.25;       ///< the explained share at which the tuning starts to count
 constexpr double SureSpan = 0.35;       ///< and over which it comes to count fully
+constexpr float  QuietPeak = 1e-4f;     ///< a recording that never comes over this (-80 dB) holds nothing
+constexpr int    OwnNote = -2;          ///< join(): the units keep the notes heard in them
 
 /** @brief The FFT's tables for UnitWindow points, made once. */
 struct FftTables
@@ -373,12 +378,107 @@ Loaded loadOne( const std::string &library, int index, std::uint32_t seed, doubl
     return out;
 }
 
+/** @brief An excerpt of one of the player's recordings. */
+struct Excerpt
+{
+    std::string  m_file;       ///< the file, UTF-8
+    double       m_rate = 0;   ///< its rate, Hz
+    std::int64_t m_from = 0;   ///< the excerpt's first frame in it
+    std::int64_t m_frames = 0;   ///< and its length
+};
+
+/**
+ * @brief Reads and analyses an excerpt of a recording.
+ * @param[in] e       which
+ * @param[in] cancel  ends the analysis early (may be null)
+ * @return it, m_ok false when it could not be read, holds nothing, or was cancelled
+ */
+Loaded loadExcerpt( const Excerpt &e, const std::atomic<bool> *cancel )
+{
+    Loaded             out;
+    std::vector<float> L, R, mono;
+    double             rate = 0.0;
+    if ( !readRecording( e.m_file, e.m_from, e.m_frames, L, R, rate ) ) return out;
+    const std::int64_t n = static_cast<std::int64_t>( L.size() );
+    float              peak = 0.0f;
+    for ( std::int64_t i = 0; i < n; ++i )
+        peak = std::max( { peak, std::fabs( L[static_cast<size_t>( i )] ), std::fabs( R[static_cast<size_t>( i )] ) } );
+    if ( n < UnitWindow || peak < QuietPeak || !normalise( L.data(), R.data(), n, rate, out.m_audio, mono ) ) return out;
+    out.m_rate = rate;
+    out.m_offset = static_cast<std::int64_t>( static_cast<double>( e.m_from ) / e.m_rate * rate );
+    out.m_whole = false;   // its name says where it lies
+    // cached beside the library's units, under the hash of its path: a folder is another file's namesake's
+    std::uint64_t h = 14695981039346656037ull;
+    for ( const char c : e.m_file ) h = ( h ^ static_cast<unsigned char>( c ) ) * 1099511628211ull;
+    char name[96];
+    std::snprintf( name, sizeof( name ), "own_%016llx@%lld+%lld", static_cast<unsigned long long>( h ),
+                   static_cast<long long>( e.m_from ), static_cast<long long>( n ) );
+    const std::filesystem::path cache = cachePath( name );
+    const std::uint64_t         stamp = stampOf( std::filesystem::path( std::u8string( e.m_file.begin(), e.m_file.end() ) ) );
+    if ( cache.empty() || !readCache( cache, stamp, out.m_units ) )
+    {
+        out.m_units = {};
+        out.m_units.m_loudDb = rmsDb( mono.data(), n );
+        analyseUnits( mono.data(), n, rate, false, -1, out.m_units.m_units, out.m_units.m_unitDb, cancel );
+        if ( cancel != nullptr && cancel->load() ) return out;
+        levelUnits( out.m_units );
+        if ( !cache.empty() ) writeCache( cache, stamp, out.m_units );
+    }
+    out.m_ok = !out.m_units.m_units.empty();
+    return out;
+}
+
+/**
+ * @brief Loads clips on several threads below the normal priority.
+ * @param[in]     n         how many
+ * @param[in]     threads   how many at once
+ * @param[in,out] progress  how far it has come (may be null); its cancel ends it
+ * @param[in]     one       loads the i-th
+ * @return the clips
+ */
+std::vector<Loaded> loadMany( int n, int threads, CorpusProgress *progress, const std::function<Loaded( int )> &one )
+{
+    if ( progress )
+    {
+        progress->m_done.store( 0 );
+        progress->m_total.store( n );
+    }
+    std::vector<Loaded> loaded( static_cast<size_t>( n ) );
+    std::atomic<int>    next{ 0 };
+    auto                work = [&]
+    {
+        BelowNormal low;
+        for ( int i; ( i = next.fetch_add( 1 ) ) < n; )
+        {
+            if ( progress && progress->m_cancel.load() ) break;
+            loaded[static_cast<size_t>( i )] = one( i );
+            if ( progress ) progress->m_done.fetch_add( 1 );
+        }
+    };
+    std::vector<std::thread> pool;
+    for ( int t = 1; t < std::clamp( threads, 1, 16 ); ++t ) pool.emplace_back( work );
+    work();
+    for ( auto &t : pool ) t.join();
+    return loaded;
+}
+
+/**
+ * @brief Where an excerpt lies, for its name.
+ * @param[in] l  the clip
+ * @return " @ 1:05"
+ */
+std::string placeOf( const Loaded &l )
+{
+    const int at = static_cast<int>( static_cast<double>( l.m_offset ) / l.m_rate );
+    return " @ " + std::to_string( at / 60 ) + ":" + ( at % 60 < 10 ? "0" : "" ) + std::to_string( at % 60 );
+}
+
 /**
  * @brief Joins a decoded clip to the corpus.
  * @param[in,out] corpus    the corpus
  * @param[in,out] l         the clip (its audio is moved out)
  * @param[in]     name      its name
- * @param[in]     midi      its note, -1 none
+ * @param[in]     midi      its note, -1 none, OwnNote: its units keep what the sieve heard
  * @param[in]     loop      a seamless loop
  * @param[in]     catalog   its catalogue index
  * @param[in]     category  its category
@@ -389,7 +489,7 @@ void join( CorpusData &corpus, Loaded &l, const std::string &name, int midi, boo
     clip.m_catalog = catalog;
     clip.m_name = name;
     clip.m_category = category;
-    clip.m_midi = midi;
+    clip.m_midi = midi == OwnNote ? -1 : midi;
     clip.m_rate = l.m_rate;
     clip.m_offset = corpus.frames();
     clip.m_frames = static_cast<std::int64_t>( l.m_audio.size() / 2 );
@@ -404,7 +504,7 @@ void join( CorpusData &corpus, Loaded &l, const std::string &name, int midi, boo
     {
         CorpusUnit u = l.m_units.m_units[i];
         u.m_clip = index;
-        u.m_midi = midi;
+        if ( midi != OwnNote ) u.m_midi = midi;
         u.m_flags = ( u.m_flags & UNIT_SILENT ) | ( loop ? UNIT_LOOP : 0 );
         corpus.m_units.push_back( u );
         corpus.m_unitDb.push_back( l.m_units.m_unitDb[i] );
@@ -437,6 +537,7 @@ struct PitchRead
     double m_power[12] = {};   ///< power per pitch class: the fundamentals, the loose peaks at half weight
     double m_tune = 0.0;       ///< cents from equal temperament (from the prior's note when it was taken)
     double m_pitch = 0.0;      ///< the strongest series' share of the band's power
+    int    m_midi = -1;        ///< its fundamental's note, -1 none
     double m_sure = 0.0;       ///< every series' share
 };
 
@@ -578,6 +679,8 @@ PitchRead readPitch( const std::vector<float> &pw, double binHz, int prior )
     }
     for ( const Peak &q : peaks )
         if ( q.m_series < 0 ) out.m_power[pitchClassOf( q.m_hz )] += SieveLoose * q.m_pow;
+    if ( notes > 0 && got[0] >= SureFrom * band )
+        out.m_midi = std::clamp( static_cast<int>( std::lround( 69.0 + 12.0 * std::log2( f0s[0] / ConcertA ) ) ), 0, 127 );
     double all = 0.0;
     for ( int i = 0; i < notes; ++i ) all += got[i];
     out.m_pitch = notes > 0 ? std::min( 1.0, got[0] / band ) : 0.0;
@@ -689,7 +792,7 @@ void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loo
         u.m_onset = static_cast<float>( magSum > 0.0 ? fluxSum / magSum : 0.0 );
         u.m_gain = 1.0f;
         u.m_frame = static_cast<std::int32_t>( s );
-        u.m_midi = -1;
+        u.m_midi = pr.m_midi;
         u.m_clip = 0;
         u.m_flags = silent ? UNIT_SILENT : 0;
         units.push_back( u );
@@ -728,29 +831,13 @@ CorpusData loadCorpus( const std::vector<int> &clips, const std::string &library
 {
     CorpusData corpus;
     corpus.m_key = key;
-    const int n = static_cast<int>( clips.size() );
-    if ( progress )
-    {
-        progress->m_total.store( n );
-        progress->m_done.store( 0 );
-    }
-    std::vector<Loaded> loaded( static_cast<size_t>( n ) );
-    std::atomic<int>    next{ 0 };
-    auto                work = [&]
-    {
-        BelowNormal low;
-        for ( int i; ( i = next.fetch_add( 1 ) ) < n; )
-        {
-            if ( progress && progress->m_cancel.load() ) break;
-            loaded[static_cast<size_t>( i )] = loadOne( library, clips[static_cast<size_t>( i )], seed, clipSeconds,
-                                                        progress ? &progress->m_cancel : nullptr );
-            if ( progress ) progress->m_done.fetch_add( 1 );
-        }
-    };
-    std::vector<std::thread> pool;
-    for ( int t = 1; t < std::clamp( threads, 1, 16 ); ++t ) pool.emplace_back( work );
-    work();
-    for ( auto &t : pool ) t.join();
+    const int           n = static_cast<int>( clips.size() );
+    std::vector<Loaded> loaded = loadMany( n, threads, progress,
+                                           [&]( int i )
+                                           {
+                                               return loadOne( library, clips[static_cast<size_t>( i )], seed, clipSeconds,
+                                                               progress ? &progress->m_cancel : nullptr );
+                                           } );
     if ( progress && progress->m_cancel.load() ) return corpus;   // nobody wants it any more
     size_t bytes = 0;
     for ( const Loaded &l : loaded ) bytes += l.m_audio.size();
@@ -765,13 +852,85 @@ CorpusData loadCorpus( const std::vector<int> &clips, const std::string &library
         }
         const CatalogClip &c = catalogClip( clips[static_cast<size_t>( i )] );
         std::string        name = std::filesystem::path( c.m_rel ).filename().string();
-        if ( !l.m_whole )
-        {
-            const int at = static_cast<int>( static_cast<double>( l.m_offset ) / l.m_rate );
-            name += " @ " + std::to_string( at / 60 ) + ":" + ( at % 60 < 10 ? "0" : "" ) + std::to_string( at % 60 );
-        }
+        if ( !l.m_whole ) name += placeOf( l );
         // an excerpt of a loop is no loop any more: its end does not meet its start
         join( corpus, l, name, c.m_midi, c.m_kind == 1 && l.m_whole, clips[static_cast<size_t>( i )], c.m_category );
+    }
+    return corpus;
+}
+
+CorpusData loadRecordings( const std::vector<std::string> &files, int excerpts, std::uint32_t seed, const std::string &key,
+                           CorpusProgress *progress, int threads, double clipSeconds )
+{
+    CorpusData corpus;
+    corpus.m_key = key;
+    const std::atomic<bool> *cancel = progress ? &progress->m_cancel : nullptr;
+    std::vector<std::string> order = files;
+    Rng                      rng;
+    rng.seed( 0x0E11C11Bull ^ ( static_cast<std::uint64_t>( seed ) * 0x9E3779B97F4A7C15ull ) );
+    for ( size_t i = order.size(); i > 1; --i ) std::swap( order[i - 1], order[rng.next() % i] );
+    /** @brief A file whose head could be read, cut into places an excerpt can lie at. */
+    struct Source
+    {
+        std::string   m_file;     ///< the file
+        RecordingInfo m_info;     ///< what it holds
+        int           m_places;   ///< excerpts it has room for side by side, one at least
+        int           m_first;    ///< the first place taken ...
+        int           m_step;     ///< ... and how far on the next lies (no common divisor with m_places)
+        double        m_slack;    ///< where in the room left over they begin, 0 .. 1
+    };
+    std::vector<Source> sources;
+    if ( progress )
+    {
+        progress->m_done.store( 0 );
+        progress->m_total.store( std::min( excerpts, static_cast<int>( order.size() ) ) );
+    }
+    for ( const std::string &file : order )
+    {
+        if ( static_cast<int>( sources.size() ) >= excerpts ) break;
+        if ( cancel != nullptr && cancel->load() ) return corpus;
+        RecordingInfo info;
+        if ( !recordingInfo( file, info ) )
+        {
+            ++corpus.m_failed;
+            continue;
+        }
+        const int places = static_cast<int>( std::clamp( static_cast<double>( info.m_frames ) / info.m_rate / clipSeconds, 1.0, 1.0e6 ) );
+        int       step = std::max( 1, static_cast<int>( std::lround( 0.618 * places ) ) );
+        while ( std::gcd( step, places ) != 1 ) ++step;
+        sources.push_back( { file, info, places, static_cast<int>( rng.next() % static_cast<std::uint64_t>( places ) ), step,
+                             static_cast<double>( rng.uniform() ) } );
+    }
+    std::vector<Excerpt> list;
+    for ( int round = 0;; ++round )
+    {
+        bool any = false;
+        for ( const Source &s : sources )
+        {
+            if ( round >= s.m_places || static_cast<int>( list.size() ) >= excerpts ) continue;
+            any = true;
+            const auto         len = static_cast<std::int64_t>( clipSeconds * s.m_info.m_rate );
+            const std::int64_t place = ( s.m_first + static_cast<std::int64_t>( round ) * s.m_step ) % s.m_places;
+            const std::int64_t spare = std::max<std::int64_t>( 0, s.m_info.m_frames - len * s.m_places );
+            const std::int64_t from =
+                s.m_info.m_frames <= len ? 0 : place * len + static_cast<std::int64_t>( s.m_slack * static_cast<double>( spare ) );
+            list.push_back( { s.m_file, s.m_info.m_rate, from, std::min( len, s.m_info.m_frames - from ) } );
+        }
+        if ( !any ) break;
+    }
+    std::vector<Loaded> loaded =
+        loadMany( static_cast<int>( list.size() ), threads, progress,
+                  [&]( int i ) { return loadExcerpt( list[static_cast<size_t>( i )], cancel ); } );
+    if ( cancel != nullptr && cancel->load() ) return corpus;
+    for ( size_t i = 0; i < loaded.size(); ++i )
+    {
+        if ( !loaded[i].m_ok )
+        {
+            ++corpus.m_failed;
+            continue;
+        }
+        const std::string &file = list[i].m_file;
+        join( corpus, loaded[i], file.substr( file.find_last_of( '/' ) + 1 ) + placeOf( loaded[i] ), OwnNote, false, -1, -1 );
     }
     return corpus;
 }

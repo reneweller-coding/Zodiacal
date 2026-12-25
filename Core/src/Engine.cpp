@@ -8,6 +8,7 @@
 #include "ambient/Filter.h"   // Noctuary's voice filter (plan I phase 2; Core/filter)
 
 #include "granular/Catalog.h"
+#include "granular/Recordings.h"
 #include "granular/Presets.h"   // keptByPresets: the listener's own knobs stay out of Morph A - B (plan I)
 #include "granular/Sun.h"
 
@@ -52,6 +53,7 @@ constexpr float StrandLiftDb = 2.6f;           ///< their level over the grains'
                                                ///< 2.4 .. 4.3 dB under it as strands (they read on into a recording's
                                                ///< decays, where grains chose its stronger places), median 2.6 -- the
                                                ///< bank's levels were measured with the grains
+constexpr const char *MyRecordings = "My recordings";   ///< what the panel calls the player's own files
 constexpr int    DotsKept = 8192;          ///< grains the panel can be shown
 constexpr int    DotsPerBlock = 256;       ///< grains of one block the panel is told about at most
 constexpr float  BedLow = 48.0f;           ///< the bed's octave starts at C3 (G3 until Phase 7.2)
@@ -2142,6 +2144,7 @@ void Engine::requestCorpus()
     const int colour = std::clamp( static_cast<int>( pick( 3, ParamIdE::NEAR_COLOUR ) ), 0, NumNearColours - 1 );
     std::string key = corpusKey( palette, clips, seed );
     if ( colour > 0 ) key += std::string( ", near " ) + NearColourNames[colour];
+    if ( const int own = m_ownVersion.load( std::memory_order_acquire ); own > 0 ) key += ", my recordings " + std::to_string( own );
     const bool castOn = param( ParamIdE::CAST_ON ) >= 0.5f;
     for ( int k = 0; k < MaxGuests && castOn; ++k )   // the guests' places (27.11.2026): none, Cast off, as before
         if ( m_place[static_cast<size_t>( k )].m_hash != 0u )
@@ -2157,6 +2160,7 @@ void Engine::requestCorpus()
         m_wantClips = clips;
         m_wantSeed = seed;
         m_wantColour = colour;
+        m_wantOwn = m_own;
         if ( !m_loadingKey.empty() && m_loadingKey != key ) m_progress.m_cancel.store( true );
     }
     if ( m_prevGen >= 0 ) m_genFadeRate = std::max( m_genFadeRate, 2.0f );
@@ -2312,6 +2316,7 @@ void Engine::loaderLoop()
         size_t        bytesMost = 0;
         std::uint32_t device = 0;   // the device this load is for: when it is not the engine's any more, it is dropped
         std::string   key, library;
+        std::vector<std::string> own;   // the player's recordings, none: the palette
         std::array<GuestPlace, MaxGuests> guests;
         {
             std::unique_lock<std::mutex> lock( m_loadMutex );
@@ -2336,6 +2341,7 @@ void Engine::loaderLoop()
                 seed = m_wantSeed;
                 colour = m_wantColour;
                 guests = m_wantGuests;
+                own = m_wantOwn;
                 threads = m_cfg.m_loaderThreads;   // (prepare() writes the layout only while no device is open)
                 bytesMost = m_cfg.m_corpusBytes;
                 m_loadingKey = key;
@@ -2352,13 +2358,28 @@ void Engine::loaderLoop()
             m_loadCv.notify_all();
             continue;
         }
-        const std::string name = PaletteNames[std::clamp( palette, 0, NumPalettes - 1 )];
-        if ( library.empty() )
+        std::string name = PaletteNames[std::clamp( palette, 0, NumPalettes - 1 )];   // what plays, for the panel
+        // The player's own recordings (25.12.2026) take the palette's place; when there are none to read -- the folder
+        // was moved, the drive is not there -- the palette plays and the panel says so.
+        std::string mineWhy;
+        CorpusData  mine;
+        if ( !own.empty() )
         {
-            loadFailed( device, key, name, "the sample library was not found" );
+            const std::vector<std::string> files = recordingFiles( own, &m_progress.m_cancel );
+            mine = loadRecordings( files, clips, static_cast<std::uint32_t>( seed ), key, &m_progress, threads );
+            if ( mine.m_units.empty() )
+                mineWhy = files.empty() ? "no sound file is there any more (" + own.front() + ")"
+                                        : "none of the " + std::to_string( files.size() ) + " files could be read";
+        }
+        const bool haveMine = !mine.m_units.empty();
+        if ( library.empty() && !haveMine && !m_progress.m_cancel.load() )
+        {
+            loadFailed( device, key, own.empty() ? name : MyRecordings,
+                        own.empty() ? "the sample library was not found" : mineWhy + ", and no sample library" );
             continue;
         }
-        std::vector<int> picked = paletteClips( palette, clips, static_cast<std::uint32_t>( seed ) );
+        std::vector<int> picked;
+        if ( !haveMine ) picked = paletteClips( palette, clips, static_cast<std::uint32_t>( seed ) );
         // the near colour's clips after the palette's (26.11.2026), none that the palette has already: only the near
         // events choose from them, and no other voice does
         std::vector<int> nearClips;
@@ -2371,7 +2392,7 @@ void Engine::loaderLoop()
         // are a part with a key of their own that names what is in it, so a part this load names and an earlier one
         // read is taken from here and only a new guest is read. Only the parts this load names are kept -- the host
         // holds one corpus at most, as the card has it -- and none once no guest is asked for.
-        std::string homeKey = corpusKey( palette, clips, seed );
+        std::string homeKey = haveMine ? "near " + std::to_string( seed ) : corpusKey( palette, clips, seed );
         if ( colour > 0 ) homeKey += std::string( ", near " ) + NearColourNames[colour];
         bool guestsAsked = false;
         for ( const GuestPlace &g : guests ) guestsAsked = guestsAsked || g.m_hash != 0u;
@@ -2395,21 +2416,10 @@ void Engine::loaderLoop()
             if ( !m_progress.m_cancel.load() ) m_parts[partKey] = made;   // a cancelled part may be short
             return made;
         };
-        CorpusData corpus = *part( homeKey, picked, seed );   // a copy: the guests join it and the trim cuts it
-        corpus.m_key = key;
-        const size_t homeClips = corpus.m_clips.size();
-        // the guests' clips after them (27.11.2026): each guest's own draw of its palette, its own excerpts, only its
-        // notes choose from them (a clip home has too is loaded again: the guest's excerpt is its own)
-        int guestLo[MaxGuests], guestHi[MaxGuests];
-        for ( int k = 0; k < MaxGuests; ++k )
+        CorpusData corpus;
+        // a part goes behind what is there
+        const auto append = [&corpus]( const CorpusData &more )
         {
-            guestLo[k] = guestHi[k] = static_cast<int>( corpus.m_units.size() );
-            const GuestPlace &g = guests[static_cast<size_t>( k )];
-            if ( g.m_hash == 0u || m_progress.m_cancel.load() ) continue;
-            const std::shared_ptr<const CorpusData> kept =
-                part( g.m_key, paletteClips( g.m_palette, g.m_clips, static_cast<std::uint32_t>( g.m_seed ) ),
-                      g.m_seed );
-            const CorpusData  &more = *kept;
             const std::int64_t frames = corpus.frames();
             const int          units = static_cast<int>( corpus.m_units.size() );
             const int          clipsBefore = static_cast<int>( corpus.m_clips.size() );
@@ -2427,6 +2437,27 @@ void Engine::loaderLoop()
             }
             corpus.m_unitDb.insert( corpus.m_unitDb.end(), more.m_unitDb.begin(), more.m_unitDb.end() );
             corpus.m_failed += more.m_failed;
+        };
+        if ( haveMine )
+        {
+            corpus = std::move( mine );
+            if ( !picked.empty() && !library.empty() ) append( *part( homeKey, picked, seed ) );   // the near colour
+            name = MyRecordings;
+        }
+        else if ( !m_progress.m_cancel.load() )
+            corpus = *part( homeKey, picked, seed );   // a copy: the guests join it and the trim cuts it
+        corpus.m_key = key;
+        const size_t homeClips = corpus.m_clips.size();
+        // the guests' clips after them (27.11.2026): each guest's own draw of its palette, its own excerpts, only its
+        // notes choose from them (a clip home has too is loaded again: the guest's excerpt is its own)
+        int guestLo[MaxGuests], guestHi[MaxGuests];
+        for ( int k = 0; k < MaxGuests; ++k )
+        {
+            guestLo[k] = guestHi[k] = static_cast<int>( corpus.m_units.size() );
+            const GuestPlace &g = guests[static_cast<size_t>( k )];
+            if ( g.m_hash == 0u || library.empty() || m_progress.m_cancel.load() ) continue;
+            append( *part( g.m_key, paletteClips( g.m_palette, g.m_clips, static_cast<std::uint32_t>( g.m_seed ) ),
+                           g.m_seed ) );
             guestHi[k] = static_cast<int>( corpus.m_units.size() );
         }
         if ( !guestsAsked ) m_parts.clear();   // nothing to keep home for: as before the cast, no audio on the host
@@ -2472,7 +2503,8 @@ void Engine::loaderLoop()
         }
         if ( corpus.m_units.empty() )
         {
-            loadFailed( device, key, name, "its recordings are missing" );
+            loadFailed( device, key, own.empty() ? name : MyRecordings,
+                        own.empty() ? "its recordings are missing" : mineWhy + ", and " + name + "'s are missing" );
             continue;
         }
         // the generation no grain reads (nor will: one filled before and not taken yet counts as playing): wait for
@@ -2524,12 +2556,26 @@ void Engine::loaderLoop()
             m_corpusVersion.fetch_add( 1 );
             m_readyKey = key;
             m_playName = name;
-            m_failName.clear();
-            m_failWhy.clear();
+            m_failName = mineWhy.empty() ? "" : MyRecordings;   // the palette plays in their place
+            m_failWhy = mineWhy;
             m_readyGen.store( target );
         }
         m_loadCv.notify_all();
     }
+}
+
+void Engine::setRecordings( const std::vector<std::string> &paths, bool again )
+{
+    std::lock_guard<std::mutex> lock( m_loadMutex );
+    if ( paths == m_own && !again ) return;
+    m_own = paths;
+    m_ownVersion.store( paths.empty() ? 0 : ++m_ownCount, std::memory_order_release );   // the next block asks for them
+}
+
+std::vector<std::string> Engine::recordings() const
+{
+    std::lock_guard<std::mutex> lock( m_loadMutex );
+    return m_own;
 }
 
 bool Engine::waitCorpus( double seconds )
@@ -2629,7 +2675,7 @@ CorpusStatus Engine::corpusStatus() const
         s.m_done = m_progress.m_done.load();
         s.m_total = m_progress.m_total.load();
     }
-    else if ( m_library.empty() && !m_external )
+    else if ( m_library.empty() && !m_external && m_own.empty() )
         s.m_state = CorpusStatus::StateE::NO_LIBRARY;
     else if ( m_corpusInfo )
         s.m_state = CorpusStatus::StateE::READY;
@@ -2639,8 +2685,8 @@ CorpusStatus Engine::corpusStatus() const
 std::string corpusNote( const CorpusStatus &s )
 {
     if ( !s.m_wanted.empty() )
-        return s.m_wanted + ": " + s.m_why + ( s.m_palette.empty() ? "; there is nothing to play"
-                                                                   : "; " + s.m_palette + " plays on" );
+        return s.m_wanted + ": " + s.m_why +
+               ( s.m_palette.empty() ? "; there is nothing to play" : "; " + s.m_palette + " plays instead" );
     if ( s.m_failed > 0 )
         return std::to_string( s.m_failed ) + " of " + std::to_string( s.m_clips + s.m_failed ) +
                " recordings could not be read";
@@ -5223,7 +5269,7 @@ void Engine::renderBlock()
             {
                 std::lock_guard<std::mutex> lock( m_loadMutex );
                 const bool                  roomReady = m_wantRoom < 0 || m_readyRoom == m_wantRoom;
-                if ( m_external || m_library.empty() || !m_deviceOpen ||
+                if ( m_external || ( m_library.empty() && m_own.empty() ) || !m_deviceOpen ||
                      ( roomReady && m_loadingKey.empty() && m_readyKey == m_wantKey ) )
                     break;
                 if ( m_loaderWaits.load() ) break;   // it waits for this thread's grains to end: render on

@@ -58,7 +58,8 @@ struct CorpusUnit
     float        m_gain;         ///< linear gain that brings a grain from here to the corpus's level
     std::int32_t m_clip;         ///< its clip in the corpus
     std::int32_t m_frame;        ///< its first frame in the clip
-    std::int32_t m_midi;         ///< the note its clip was made at, -1 none
+    std::int32_t m_midi;         ///< the note its clip was made at, -1 none; in a clip that has none of its own (the
+                                 ///< player's recordings) the strongest note the sieve heard here
     std::int32_t m_flags;        ///< UnitFlagE
     float        m_tune;         ///< cents its pitches stand from equal temperament at 440 Hz (from its clip's note
     ///< when that is known, -100 .. 100), times how sure the sieve is; a grain takes it off
@@ -142,6 +143,26 @@ CorpusData loadCorpus( const std::vector<int> &clips, const std::string &library
                        CorpusProgress *progress, int threads, std::uint32_t seed = 0, double clipSeconds = ClipSeconds );
 
 /**
+ * @brief Makes a corpus of the player's own recordings (Recordings.h; 25.12.2026): excerpts of the files, cut,
+ *        analysed and cached as the library's clips are.
+ *
+ * Every file gives an excerpt before any gives a second one, then the longer ones go on, each excerpt from another part
+ * of its file; the seed draws which files, when there are more than excerpts, and where the excerpts lie. Files that
+ * cannot be read, that are silent or shorter than a unit are counted in m_failed, and the next takes their place.
+ * Nothing is ever written beside them.
+ * @param[in]     files     the files (recordingFiles), UTF-8
+ * @param[in]     excerpts  how many excerpts at most
+ * @param[in]     seed      the draw
+ * @param[in]     key       what the corpus is called
+ * @param[in,out] progress  how far it has come (may be null)
+ * @param[in]     threads   how many are read at once
+ * @param[in]     clipSeconds  an excerpt's length, seconds
+ * @return the corpus, no unit in it when nothing could be read
+ */
+CorpusData loadRecordings( const std::vector<std::string> &files, int excerpts, std::uint32_t seed, const std::string &key,
+                           CorpusProgress *progress, int threads, double clipSeconds = ClipSeconds );
+
+/**
  * @brief Analyses mono audio into units (no normalisation; the caller's level is the unit's).
  * @param[in]  mono    the audio
  * @param[in]  frames  its length
@@ -150,7 +171,7 @@ CorpusData loadCorpus( const std::vector<int> &clips, const std::string &library
  * @param[in]  prior   the note a single-note clip was made at, -1 none: when the sieve's strongest fundamental is
  *                     within a semitone of its pitch class (any octave), that class is taken and the tuning read
  *                     against it
- * @param[out] units   receives the units (m_clip, m_midi and m_flags left for the caller)
+ * @param[out] units   receives the units (m_clip and m_flags left for the caller; m_midi the strongest note heard)
  * @param[out] unitDb  receives each unit's RMS, dB
  * @param[in]  cancel  looked at before every unit (may be null): once true it ends there, the units incomplete
  */

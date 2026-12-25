@@ -9,6 +9,7 @@
 #include "Frame.h"
 #include "GrainView.h"
 #include "ModDock.h"
+#include "OwnSounds.h"
 #include "PluginProcessor.h"
 #include "Theme.h"
 
@@ -229,7 +230,10 @@ public:
 };
 
 /** @brief The panel (see the file comment). */
-class ZodiacalEditor final : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer
+class ZodiacalEditor final : public juce::AudioProcessorEditor,
+                             public juce::DragAndDropContainer,
+                             public juce::FileDragAndDropTarget,
+                             private juce::Timer
 {
 public:
     /**
@@ -245,6 +249,14 @@ public:
     void paint( juce::Graphics &g ) override;
     /** @brief Lays out everything. */
     void resized() override;
+    /** @brief The player's recordings may be dropped anywhere on the panel. @param[in] f the files @return ours */
+    bool isInterestedInFileDrag( const juce::StringArray &f ) override { return OwnSounds::takes( f ); }
+    /** @brief They play (OwnSounds). @param[in] f the files @param[in] x ignored @param[in] y ignored */
+    void filesDropped( const juce::StringArray &f, int x, int y ) override
+    {
+        juce::ignoreUnused( x, y );
+        m_own.drop( f );
+    }
 
 private:
     /** @brief Keeps the bank's menu on the program chosen and shows an engine error. */
@@ -329,6 +341,7 @@ private:
     juce::TextButton                         m_jamButton{ "Jam: off" };   ///< the family jam's menu (21.11.2026)
     juce::Label                              m_error;         ///< why the engine did not open
     GrainView                                m_view;          ///< the picture of what plays
+    OwnSounds                                m_own;           ///< the player's recordings, in its corner (25.12.2026)
     frame::LiveRings                         m_live;          ///< where the knobs play after the matrix
     juce::OwnedArray<frame::FlatTab>         m_tabs;          ///< the pages' tabs
     /** @brief A heading over tabs: its name, the tabs under it (indices into m_tabs) and where it is drawn. */

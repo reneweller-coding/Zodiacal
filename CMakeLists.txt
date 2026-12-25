@@ -49,6 +49,7 @@ add_library(GranularCore STATIC
     Core/src/Corpus.cpp
     Core/src/Params.cpp
     Core/src/Presets.cpp
+    Core/src/Recordings.cpp
     Core/src/Sky.cpp
     Core/src/Tuning.cpp
     Core/src/Effects.cpp

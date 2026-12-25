@@ -347,7 +347,32 @@ public:
     juce::File currentUserFile() const { return m_userFile; }
     /** @} */
 
+    /**
+     * @name The player's own recordings (25.12.2026)
+     * Sound files, or folders of them, in the palette's place (granular::Engine::setRecordings). They belong to the
+     * sound as the palette does: the project's state and a preset the player saves name them, and another preset brings
+     * its own palette again -- unless they are kept for every preset, which the project remembers too.
+     * @{ */
+    /**
+     * @brief Plays recordings.
+     * @param[in] paths  files and folders; none: the palette
+     * @param[in] again  read them again even if they are the ones playing
+     */
+    void setRecordings( const juce::StringArray &paths, bool again = false );
+    /** @return the recordings asked for, none while the palette plays */
+    juce::StringArray recordings() const;
+    /** @brief Whether another preset leaves them playing. @param[in] on true: they stay */
+    void setKeepRecordings( bool on ) { m_keepRecordings.store( on ); }
+    /** @return whether another preset leaves them playing */
+    bool keepRecordings() const { return m_keepRecordings.load(); }
+    /** @} */
+
 private:
+    /** @brief Another preset plays: the palette again, unless the recordings are kept. */
+    void leaveRecordings()
+    {
+        if ( !m_keepRecordings.load() ) setRecordings( {} );
+    }
     /** @return the host's parameters, from the table, each under its key and granular::hostName() */
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     /** @brief The walk, the map's blend and the journey, ten times a second. */
@@ -403,6 +428,7 @@ private:
      *  @brief The layers' mixer: the muted layers as bits (setLayerMute); m_layerSolo the soloed ones. */
     std::atomic<unsigned>   m_layerMute{ 0u }, m_layerSolo{ 0u };   ///< m_layerSolo: the soloed layers as bits
     std::array<std::atomic<float>, 2> m_peak{};   ///< the output's peaks since the last look (takePeaks)
+    std::atomic<bool>       m_keepRecordings{ false };   ///< the player's recordings stay when the preset changes
     std::vector<UserPreset> m_userPresets;   ///< the player's presets in the folder (refreshUserPresets)
     juce::String            m_userPreset;    ///< the player's preset playing, empty none
     juce::File              m_userFile;      ///< its file

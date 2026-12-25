@@ -409,6 +409,17 @@ public:
      * @return true when it was uploaded
      */
     bool useCorpus( CorpusData &&corpus );
+    /**
+     * @brief The player's own recordings in place of the preset's palette (25.12.2026): sound files, or folders of them
+     *        (Recordings.h), cut and analysed as the library's clips are; Clips and Draw say how many excerpts and
+     *        which. The loader reads them; until they are there, and when they are gone, the palette plays
+     *        (corpusStatus() says so). The guests keep their palettes, Near Colour its instruments.
+     * @param[in] paths  files and folders, UTF-8; none: the palette again
+     * @param[in] again  read them again even if they are the same (the player chose the folder once more)
+     */
+    void setRecordings( const std::vector<std::string> &paths, bool again = false );
+    /** @return the recordings asked for, empty while the palette plays */
+    std::vector<std::string> recordings() const;
     /** @return where the corpus stands */
     CorpusStatus corpusStatus() const;
     /**
@@ -1113,6 +1124,10 @@ private:
     int                            m_wantClips = 0;            ///< its clip count
     int                            m_wantSeed = 0;             ///< its draw
     int                               m_wantColour = 0;           ///< its near colour (26.11.2026; NearColourNames)
+    std::vector<std::string>       m_own;                      ///< the player's recordings (setRecordings), none: the palette
+    std::vector<std::string>       m_wantOwn;                  ///< and those of the corpus asked for
+    std::atomic<int>               m_ownVersion{ 0 };          ///< counts setRecordings(); 0 while there are none
+    int                            m_ownCount = 0;             ///< what it counts with
     std::atomic<int>                  m_nearLo[2] = { 0, 0 };     ///< per generation: the near colour's first unit ...
     std::atomic<int>                  m_nearHi[2] = { 0, 0 };     ///< ... and one past its last (none: equal)
     std::string                    m_loadingKey;               ///< the corpus being read

@@ -69,13 +69,24 @@ void GrainView::resized()
     m_mapArea = r.removeFromLeft( r.getWidth() * 32 / 100 );
     r.removeFromLeft( 8 );
     m_cloudArea = r;
+    if ( m_corner != nullptr )
+        m_corner->setBounds( m_mapArea.reduced( 4 ).removeFromTop( 20 ).removeFromRight( std::min( 150, m_mapArea.getWidth() / 2 ) ) );
     drawMap();
+}
+
+void GrainView::placeCorner( juce::Component &c )
+{
+    m_corner = &c;
+    addChildComponent( c );
+    c.setVisible( !m_notes );
+    resized();
 }
 
 void GrainView::showNotes( bool on )
 {
     if ( on == m_notes ) return;
     m_notes = on;
+    if ( m_corner != nullptr ) m_corner->setVisible( !on );
     repaint();
 }
 
@@ -282,7 +293,7 @@ void GrainView::timerCallback()
         line = "Noctuary's library was not found (ProgramData/Noctuary or ZODIACAL_LIBRARY)";
         break;
     case granular::CorpusStatus::StateE::LOADING:
-        line = "reading the palette: " + juce::String( cs.m_done ) + " of " + juce::String( cs.m_total ) + " clips";
+        line = "reading: " + juce::String( cs.m_done ) + " of " + juce::String( cs.m_total ) + " clips";
         break;
     case granular::CorpusStatus::StateE::READY:
         line = juce::String( cs.m_clips ) + " clips, " + juce::String( cs.m_seconds / 60.0, 1 ) + " min, " +

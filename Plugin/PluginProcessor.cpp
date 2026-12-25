@@ -297,6 +297,8 @@ bool ZodiacalProcessor::saveUserPreset( const juce::File &file, juce::String &wh
     juce::ValueTree       tree( state.getType() );
     for ( const juce::ValueTree &child : state ) tree.appendChild( child.createCopy(), nullptr );
     tree.setProperty( "mod", modText(), nullptr );
+    if ( const juce::StringArray mine = recordings(); !mine.isEmpty() )
+        tree.setProperty( "recordings", mine.joinIntoString( "|" ), nullptr );
     tree.setProperty( "preset", to.getFileNameWithoutExtension(), nullptr );
     const std::unique_ptr<juce::XmlElement> xml = tree.createXml();
     to.getParentDirectory().createDirectory();
@@ -333,6 +335,10 @@ bool ZodiacalProcessor::loadUserPreset( const juce::File &file, juce::String &wh
         p->setValueNotifyingHost( p->convertTo0to1( value ) );
     }
     setModText( tree.getProperty( "mod", juce::String() ).toString() );
+    if ( tree.hasProperty( "recordings" ) )
+        setRecordings( juce::StringArray::fromTokens( tree.getProperty( "recordings" ).toString(), "|", "" ) );
+    else
+        leaveRecordings();
     updateCast( -1, false );   // a player's own preset has no neighbours on the map: no guests (as in Empyrean)
     m_engine.requestFill();
     m_userPreset = file.getFileNameWithoutExtension();
@@ -356,6 +362,7 @@ void ZodiacalProcessor::setCurrentProgram( int index )
             p->setValueNotifyingHost( p->convertTo0to1( v.m_v[i] ) );
     }
     setModText( granular::factoryPreset( index ).m_mod );
+    leaveRecordings();
     updateCast( index, false );
     m_engine.requestFill();
 }
@@ -380,6 +387,8 @@ void ZodiacalProcessor::getStateInformation( juce::MemoryBlock &dest )
         tree.removeProperty( "userFile", nullptr );
     }
     tree.setProperty( "mod", modText(), nullptr );
+    tree.setProperty( "recordings", recordings().joinIntoString( "|" ), nullptr );   // "|" is in no file's name
+    tree.setProperty( "keepRecordings", keepRecordings() ? 1 : 0, nullptr );
     tree.setProperty( "map",
                       juce::String( m_map.m_on ? 1 : 0 ) + " " + juce::String( m_map.m_x ) + " " +
                           juce::String( m_map.m_y ) + " " + juce::String( m_map.m_radius ) + " " +
@@ -452,6 +461,8 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
                 if ( auto *rp = dynamic_cast<juce::RangedAudioParameter *>( p ) )
                     rp->setValueNotifyingHost( rp->convertTo0to1( rp->convertFrom0to1( rp->getValue() ) ) );
             setModText( tree.getProperty( "mod", juce::String() ).toString() );
+            setKeepRecordings( static_cast<int>( tree.getProperty( "keepRecordings", 0 ) ) != 0 );
+            setRecordings( juce::StringArray::fromTokens( tree.getProperty( "recordings", juce::String() ).toString(), "|", "" ) );
             for ( int k = 0; k < 2; ++k )
             {   // Morph A - B's slots (plan I phase 6)
                 const juce::String at = "slot" + juce::String( k );
@@ -489,6 +500,21 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
                 m_map.m_glide = std::clamp( map[4].getFloatValue(), 0.2f, 30.0f );
             }
         }
+}
+
+void ZodiacalProcessor::setRecordings( const juce::StringArray &paths, bool again )
+{
+    std::vector<std::string> utf8;
+    for ( const juce::String &p : paths )
+        if ( p.isNotEmpty() ) utf8.push_back( p.toStdString() );
+    m_engine.setRecordings( utf8, again );
+}
+
+juce::StringArray ZodiacalProcessor::recordings() const
+{
+    juce::StringArray out;
+    for ( const std::string &p : m_engine.recordings() ) out.add( juce::String::fromUTF8( p.c_str() ) );
+    return out;
 }
 
 void ZodiacalProcessor::setModText( const juce::String &text )
@@ -565,6 +591,7 @@ void ZodiacalProcessor::applySound( const granular::MorphState &s, double second
         if ( std::fabs( to - p->getValue() ) > 1e-6f ) p->setValueNotifyingHost( to );
     }
     setModText( s.modText() );
+    leaveRecordings();
 }
 
 void ZodiacalProcessor::glideToPreset( int index, double seconds, bool keepKey )

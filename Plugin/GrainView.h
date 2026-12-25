@@ -42,6 +42,11 @@ public:
      * @param[in] on  true: the notes; false: the corpus
      */
     void showNotes( bool on );
+    /**
+     * @brief Takes a control into the map's top right corner (the player's recordings, OwnSounds); it goes with the map.
+     * @param[in] c  the control (outlives the view, or leaves it first)
+     */
+    void placeCorner( juce::Component &c );
 
 private:
     /** @brief Takes the new grains and the corpus, and repaints (30 times a second). */
@@ -70,6 +75,7 @@ private:
     juce::String                         m_line;       ///< the corpus and the engine, in words
     juce::String                         m_who;        ///< the notes sounding, by who plays them (plan E1)
     juce::String                         m_warn;       ///< what of the corpus is missing and what plays instead
+    juce::Component                     *m_corner = nullptr;   ///< the control in the map's corner (placeCorner)
     juce::Rectangle<int>                 m_mapArea;    ///< where the map is
     juce::Rectangle<int>                 m_cloudArea;  ///< where the cloud is
     static constexpr int                 RollCols = 240;   ///< the roll's columns: 16 s at 15 Hz
