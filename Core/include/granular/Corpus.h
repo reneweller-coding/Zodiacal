@@ -66,7 +66,7 @@ struct CorpusUnit
     float m_pitch;   ///< 0 .. 1: the share of its power one harmonic series explains (one note high; a
                      ///< chord, noise low)
     float m_pres;    ///< its share in 1.4-5.7 kHz, 0 (1e-4 and under) .. 1 (all of it), log axis
-    float m_spare;   ///< 0, for the next field
+    float m_level;   ///< its RMS, dB: with m_gain what a grain from here sounds at (25.12.2026, a strand's path)
 };
 static_assert( sizeof( CorpusUnit ) == 96, "six float4 on the GPU" );
 

@@ -70,6 +70,9 @@ enum RequestFlagE : std::int32_t
                         ///< running phase m_alignPhase (the cloud, 30.11.2026)
     REQ_STRAND = 32,    ///< a strand's grain (30.11.2026): m_stream is the strand's; chosen, it starts the strand there;
                         ///< following, it reads on where the strand's last grain goes on best (WSOLA, see m_hop)
+    REQ_PATH = 64,      ///< a strand's choice is weighed over the whole stretch it will read (25.12.2026): m_scan is
+                        ///< then the seconds of the clip it moves on by over its life, m_hop the share of its life that
+                        ///< is over when it begins
 };
 
 /** @brief A grain to be born (uploaded per block; 176 bytes). */
@@ -93,7 +96,8 @@ struct GrainRequest
     float         m_shape;          ///< the window's lean, -1 .. 1
     float         m_flat;           ///< the window's plateau, 0 .. 1
     float         m_sourceWidth;    ///< how much of the clip's own stereo it keeps
-    float         m_scan;           ///< REQ_FOLLOW: seconds of the clip to move on from the voice's anchor
+    float         m_scan;           ///< REQ_FOLLOW: seconds of the clip to move on from the voice's anchor (REQ_PATH:
+                                    ///< the whole way)
     float         m_spray;          ///< seconds of jitter round where it is read
     std::int32_t  m_slot;           ///< the slot it takes
     std::int32_t  m_stream;         ///< its voice (for REQ_FOLLOW)

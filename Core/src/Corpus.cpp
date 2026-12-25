@@ -506,6 +506,7 @@ void join( CorpusData &corpus, Loaded &l, const std::string &name, int midi, boo
         u.m_clip = index;
         if ( midi != OwnNote ) u.m_midi = midi;
         u.m_flags = ( u.m_flags & UNIT_SILENT ) | ( loop ? UNIT_LOOP : 0 );
+        u.m_level = l.m_units.m_unitDb[i];   // (the cache keeps it beside the units)
         corpus.m_units.push_back( u );
         corpus.m_unitDb.push_back( l.m_units.m_unitDb[i] );
     }

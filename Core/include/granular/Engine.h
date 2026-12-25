@@ -239,6 +239,22 @@ struct CorpusMap
     std::uint64_t      m_version = 0;   ///< changes with every new corpus
 };
 
+/** @brief A strand's choice, for the tools (Engine::logStrands; 25.12.2026): where it begins and how far it reads. */
+struct StrandChoice
+{
+    double m_at = 0.0;             ///< seconds of the timeline it began at
+    int    m_note = 0;             ///< its voice's note, MIDI
+    int    m_voice = 0;            ///< its voice
+    int    m_unit = -1;            ///< the unit it begins at
+    float  m_semis = 0.0f;         ///< its transposition, cents of its voice in it
+    float  m_begin = 0.0f;         ///< the share of its life over when it begins (a voice's first strands: staggered)
+    float  m_from = 0.0f;          ///< seconds of its clip from the unit to where its second grain reads on ...
+    float  m_way = 0.0f;           ///< ... and it moves on by from there over its life, negative backwards
+    float  m_life = 0.0f;          ///< seconds it lives from there
+    float  m_noise = 0.0f;         ///< the noisiness asked for
+    float  m_template[12] = {};    ///< the pitch classes asked for
+};
+
 /** @brief How the engine runs, for the panel and the tools. */
 struct EngineStats
 {
@@ -567,6 +583,20 @@ public:
      * @param[in] soloMask  bit k set: LayerE k soloed
      */
     void setLayerMix( unsigned muteMask, unsigned soloMask );
+    /**
+     * @brief How a strand is chosen (25.12.2026): by the whole stretch it will read (the rule), or by the one place it
+     *        begins at, as until 1.0.1. The environment's ZODIACAL_PATH=0 is the old choice from the start, for
+     *        listening against it. Any thread; the next strand takes it.
+     * @param[in] on  true: by the stretch
+     */
+    void setPathChoice( bool on ) { m_pathChoice.store( on, std::memory_order_relaxed ); }
+    /**
+     * @brief Writes down every strand chosen from here on (the tools; offline, between two process() calls).
+     * @param[in] to  receives them (null: none any more)
+     */
+    void logStrands( std::vector<StrandChoice> *to ) { m_strandLog = to; }
+    /** @return the corpus playing without its audio, null when none does (the tools) */
+    std::shared_ptr<const CorpusData> corpusInfo() const;
     /** @return the mute mask setLayerMix() was last given */
     unsigned layerMuteMask() const { return m_layerMute.load( std::memory_order_relaxed ); }
     /** @return the solo mask setLayerMix() was last given */
@@ -677,6 +707,7 @@ private:
         bool   m_octave = false;     ///< moved to its voice's register (REQ_OCTAVE)
         bool   m_choose = true;      ///< its next grain chooses (it begins)
         bool   m_reverse = false;    ///< it reads backwards (Reverse, 01.12.2026)
+        double m_read = 0.0;         ///< seconds of its clip it has moved on by, summed grain by grain (25.12.2026)
     };
     /** @brief One voice: a cloud of grains round a note. */
     struct Voice
@@ -1062,6 +1093,9 @@ private:
     // grains
     std::vector<GrainRequest>                 m_requests;     ///< this block's births
     std::vector<GrainDot>                     m_born;         ///< and what they are, for the panel
+    std::atomic<bool>                         m_pathChoice{ true };       ///< setPathChoice()
+    std::vector<StrandChoice>                *m_strandLog = nullptr;      ///< logStrands()
+    std::vector<std::pair<size_t, StrandChoice>> m_strandsBorn;           ///< this block's, with their request (the log)
     std::priority_queue<int, std::vector<int>, std::greater<int>> m_free;   ///< free slots, lowest first
     std::priority_queue<Life>                 m_lives;        ///< live grains by end
     std::vector<std::uint8_t>                 m_used;         ///< per slot: in use

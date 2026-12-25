@@ -53,6 +53,8 @@ constexpr float StrandLiftDb = 2.6f;           ///< their level over the grains'
                                                ///< 2.4 .. 4.3 dB under it as strands (they read on into a recording's
                                                ///< decays, where grains chose its stronger places), median 2.6 -- the
                                                ///< bank's levels were measured with the grains
+constexpr float StrandPathLiftDb = 1.3f;       ///< the same for strands chosen by their whole stretch (25.12.2026):
+                                               ///< they no longer read into decays
 constexpr const char *MyRecordings = "My recordings";   ///< what the panel calls the player's own files
 constexpr int    DotsKept = 8192;          ///< grains the panel can be shown
 constexpr int    DotsPerBlock = 256;       ///< grains of one block the panel is told about at most
@@ -265,6 +267,8 @@ Engine::Engine()
     m_cur = defaults;
     m_genLive[0].store( 0 );
     m_genLive[1].store( 0 );
+    const char *path = std::getenv( "ZODIACAL_PATH" );
+    m_pathChoice.store( path == nullptr || path[0] != '0' );
     defaultLocation( m_latitude, m_longitude );   // the night's place: the time zone's city
     m_loader = std::thread( [this] { loaderLoop(); } );
 }
@@ -2366,7 +2370,10 @@ void Engine::loaderLoop()
         if ( !own.empty() )
         {
             const std::vector<std::string> files = recordingFiles( own, &m_progress.m_cancel );
-            mine = loadRecordings( files, clips, static_cast<std::uint32_t>( seed ), key, &m_progress, threads );
+            // no more than the card holds, with room for the near colour's clips
+            const int most = static_cast<int>( static_cast<double>( bytesMost ) / 4.0 / ( ClipSeconds * RecordingRateMost ) );
+            mine = loadRecordings( files, std::clamp( clips, 1, std::max( 1, most - NearClips ) ),
+                                   static_cast<std::uint32_t>( seed ), key, &m_progress, threads );
             if ( mine.m_units.empty() )
                 mineWhy = files.empty() ? "no sound file is there any more (" + own.front() + ")"
                                         : "none of the " + std::to_string( files.size() ) + " files could be read";
@@ -2680,6 +2687,12 @@ CorpusStatus Engine::corpusStatus() const
     else if ( m_corpusInfo )
         s.m_state = CorpusStatus::StateE::READY;
     return s;
+}
+
+std::shared_ptr<const CorpusData> Engine::corpusInfo() const
+{
+    std::lock_guard<std::mutex> lock( m_loadMutex );
+    return m_corpusInfo;
 }
 
 std::string corpusNote( const CorpusStatus &s )
@@ -3143,8 +3156,9 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
             ( 0.5 + 0.5 * p[ParamIdE::COHERENCE] ) * fs;
         // a Hann window every hop sums to one in phase; the strands' sines squared add to strandCount / 2: the
         // power of the grains' cloud (the mean square of a Hann window, 3 / 8), lifted by what was measured
+        const bool  byPath = m_pathChoice.load( std::memory_order_relaxed );
         const float strandLevel = VoiceLevel * velGain * planeGain * guestGain * swell * v.m_env *
-                                  std::sqrt( 0.75f / strandsWant ) * dbToGain( StrandLiftDb );
+                                  std::sqrt( 0.75f / strandsWant ) * dbToGain( byPath ? StrandPathLiftDb : StrandLiftDb );
         const float variety = p[ParamIdE::VARIETY];
         const int   current = m_currentGen.load( std::memory_order_relaxed );
         bool begun = false;   // a strand of the voice sounds already
@@ -3240,12 +3254,39 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                     }
                     st.m_gen = r.m_gen;
                     st.m_choose = false;
+                    st.m_read = 0.0;
+                    const float left = static_cast<float>( ( st.m_life - age ) / fs );
+                    if ( byPath )
+                    {   // chosen by the whole stretch it will read, as Scan stands now
+                        r.m_flags |= REQ_PATH;
+                        r.m_scan = p[ParamIdE::SCAN] * left;
+                        r.m_hop = static_cast<float>( std::clamp( age / st.m_life, 0.0, 1.0 ) );
+                    }
+                    if ( m_strandLog != nullptr )
+                    {
+                        StrandChoice c;
+                        c.m_at = ( static_cast<double>( blockStart ) + tk ) / fs;
+                        c.m_note = v.m_note;
+                        c.m_voice = index;
+                        c.m_begin = static_cast<float>( age / st.m_life );
+                        const float dir = st.m_reverse ? -1.0f : 1.0f;
+                        c.m_from = byPath ? 0.0f : dir * static_cast<float>( age / fs ) * p[ParamIdE::SCAN];
+                        c.m_way = dir * p[ParamIdE::SCAN] * left;
+                        c.m_life = left;
+                        c.m_noise = r.m_noise;
+                        std::memcpy( c.m_template, tmpl, sizeof( tmpl ) );
+                        m_strandsBorn.push_back( { m_requests.size(), c } );
+                    }
                 }
                 else
-                {   // it reads on: its scan from where it began, its last grain hop samples back
+                {   // it reads on, its last grain hop samples back: its scan summed grain by grain (25.12.2026; until
+                    // then its age times Scan as it stood, which a Scan the matrix moves threw about the clip, and a
+                    // voice's first strands, begun in the middle of their life, jumped on at their second grain)
+                    st.m_read += hop / fs * static_cast<double>( p[ParamIdE::SCAN] );
                     r.m_flags |= REQ_FOLLOW;
                     r.m_gen = st.m_gen;
-                    r.m_scan = static_cast<float>( age / fs ) * p[ParamIdE::SCAN];
+                    r.m_scan = byPath ? static_cast<float>( st.m_read )
+                                      : static_cast<float>( age / fs ) * p[ParamIdE::SCAN];
                     r.m_hop = static_cast<float>( hop );
                 }
                 pushRequest( r, r.m_gen, index, pan, r.m_centre, r.m_length / fs, gain );
@@ -5405,6 +5446,7 @@ void Engine::renderBlock()
     // 3. The voices and the drops: this block's births.
     m_requests.clear();
     m_born.clear();
+    m_strandsBorn.clear();
     for ( float &w : m_globalWalk ) walk( w, m_cur[ParamIdE::SWARM_RATE] * 0.5f, static_cast<float>( dt ), m_rng );
     buildChord();
     const bool haveCorpus = !m_cardFailed.load( std::memory_order_relaxed ) && m_currentGen.load() >= 0 &&
@@ -5536,6 +5578,14 @@ void Engine::renderBlock()
                        std::memory_order_relaxed );
     m_liveView.store( static_cast<int>( m_lives.size() ), std::memory_order_relaxed );
 
+    if ( m_strandLog != nullptr && rendered )
+        for ( auto &[at, c] : m_strandsBorn )
+            if ( at < m_requests.size() )
+            {
+                c.m_unit = m_gpu.choices()[at].m_unit;
+                c.m_semis = m_gpu.choices()[at].m_semis;
+                m_strandLog->push_back( c );
+            }
     // what was chosen, for the panel
     if ( const GrainChoice *ch = m_gpu.choices(); rendered && ch != nullptr && !m_born.empty() )
     {

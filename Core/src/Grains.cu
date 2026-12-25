@@ -38,6 +38,15 @@ constexpr float AlignCoherence = 0.7f;      ///< how much of the in-phase sum's 
 constexpr int   WsolaProducts = 1024;   ///< products a candidate's likeness sums at most (a longer overlap in steps)
 constexpr float WsolaLeast = 0.004f;    ///< seconds of its clip a strand's grain may move by at least ...
 constexpr float WsolaMost = 0.02f;      ///< ... and at most (a period of its voice's pitch between)
+// a strand's choice (25.12.2026, pathCost). Set on 40 presets' palettes of 640 strands each, offline over the unit
+// cache (work/z1/sim.py): 8 points left a trace of what 16 and 32 do not, and one place a thread was as good as four
+constexpr int   PathPoints = 16;        ///< points along the stretch a strand would read
+constexpr float RubCost = 1.0f;         ///< cost of power on a foreign note a semitone from one of the chord's (a tone
+                                        ///< and a tritone less), beside ForeignCost
+constexpr float FallCost = 0.05f;       ///< cost of a dB the strand falls under where it begins, over its life ...
+constexpr float FallFree = 1.0f;        ///< ... past the first
+constexpr float EndCost = 0.5f;         ///< cost of a strand that has reached its clip's end all its life
+constexpr float PathRise = 4.0f;        ///< a place louder than the first counts this much more at most (6 dB)
 // Phase 7.2 (19.11.2026): harmony
 constexpr float ForeignCost = 1.5f;       ///< cost of a unit's power on notes its voice's template does not hold
 constexpr float ForeignEdge = 0.05f;      ///< a template weight under this is a foreign note
@@ -473,6 +482,89 @@ __device__ double bear( DevGrain &g, const GrainRequest &r, const DevClip &clip,
 }
 
 /**
+ * @brief What a strand that begins at a unit would hold over its whole life (25.12.2026). Until then a strand was chosen
+ *        by the one place it begins at and read on for a median of three seconds wherever its clip led: into other
+ *        notes, into the clip's decay, to its end. Here the stretch is looked at in PathPoints places, each weighted by
+ *        the strand's window there and by how loud it would sound: the misfit to the chord, the brightness and the
+ *        noise as chooseKernel weighs them, foreign notes that rub against the chord's, the strikes on the way, the
+ *        level falling away, the clip ending first.
+ * @param[in] r            the request (REQ_PATH)
+ * @param[in] tmpl         its template
+ * @param[in] rubs         per pitch class, how hard it rubs against the template's notes, 0 .. 1
+ * @param[in] units        its generation's units
+ * @param[in] clips        its clips
+ * @param[in] unit         the unit it would begin at
+ * @param[in] semis        its transposition, semitones
+ * @param[in] harmonic     the template counts
+ * @param[in] tonalAsk     the request asks for tone
+ * @param[in] foreignCost  the cost of foreign notes
+ * @return the cost, on chooseKernel's scale (the transposition's own not in it)
+ */
+__device__ float pathCost( const GrainRequest &r, const float *__restrict__ tmpl, const float *__restrict__ rubs,
+                           const float4 *__restrict__ units, const DevClip *__restrict__ clips, int unit, float semis,
+                           bool harmonic, bool tonalAsk, float foreignCost )
+{
+    const float    gain0 = __ldg( units + UnitWords * unit + 3 ).w;
+    const float    level0 = __ldg( units + UnitWords * unit + 5 ).w;
+    const DevClip &c = clips[__ldg( reinterpret_cast<const int4 *>( units ) + UnitWords * unit + 4 ).x];
+    const int      turn = ( __float2int_rn( semis ) % 12 + 12 ) % 12;
+    const float    moved = ( semis + r.m_cents * 0.01f ) * ( 1.0f / ( 12.0f * OctavesOfBright ) );
+    const float    from = static_cast<float>( unit - c.m_firstUnit );
+    const float    way = ( ( r.m_flags & REQ_REVERSE ) ? -r.m_scan : r.m_scan ) * c.m_rate / static_cast<float>( UnitHop );
+    float          fits = 0.0f, power = 0.0f, window = 0.0f, onsets = 0.0f, past = 0.0f;
+    for ( int p = 0; p < PathPoints; ++p )
+    {
+        const float x = ( static_cast<float>( p ) + 0.5f ) / static_cast<float>( PathPoints );
+        const float s = sinpif( r.m_hop + ( 1.0f - r.m_hop ) * x );   // the strand's own window (scheduleVoice)
+        const float w = s * s, at = from + way * x;
+        int         k = static_cast<int>( floorf( at + 0.5f ) );
+        if ( c.m_loop )
+            k = ( k % c.m_units + c.m_units ) % c.m_units;
+        else
+        {   // past its end it holds the last stretch
+            if ( at < 0.0f || at > static_cast<float>( c.m_units - 1 ) ) past += w;
+            k = min( c.m_units - 1, max( 0, k ) );
+        }
+        const float4 *u = units + UnitWords * ( c.m_firstUnit + k );
+        const float4  a = __ldg( u ), b = __ldg( u + 1 ), cc = __ldg( u + 2 ), d = __ldg( u + 3 ), pu = __ldg( u + 5 );
+        const float   chroma[12] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, cc.x, cc.y, cc.z, cc.w };
+        // how loud it stands there against its beginning: the follower takes the quieter gain of the two
+        const float lift = fminf( d.w, gain0 ) / fmaxf( gain0, 1e-9f );
+        const bool  silent = ( __ldg( reinterpret_cast<const int4 *>( u ) + 4 ).w & UNIT_SILENT ) != 0;
+        const float loud = silent ? 1e-5f : fminf( exp10f( 0.1f * ( pu.w - level0 ) ) * lift * lift, PathRise );
+        float       fit = 0.0f, foreign = 0.0f, rub = 0.0f;
+        if ( harmonic )
+        {
+#pragma unroll
+            for ( int j = 0; j < 12; ++j )
+            {
+                const int   note = ( j + turn ) % 12;
+                const float t = tmpl[note], share = chroma[j] * chroma[j];
+                fit += chroma[j] * t;
+                if ( t < ForeignEdge ) foreign += share;
+                rub += rubs[note] * share;
+            }
+        }
+        const float tonal = 1.0f - d.y;
+        const float fitEff = tonalAsk ? tonal * fit : tonal * fit + d.y * NoiseFit;
+        const float over = d.x + moved - r.m_bright;
+        const float misfit =
+            ( harmonic ? r.m_harmony * ( 1.0f - fitEff + tonal * ( foreignCost * foreign + RubCost * rub ) +
+                                         ( tonalAsk ? SalienceCost * ( 1.0f - pu.y ) : 0.0f ) )
+                       : 0.0f ) +
+            r.m_focus * 4.0f * ( over * over * ( over > 0.0f ? BrightOverCost : 1.0f ) + ( d.y - r.m_noise ) * ( d.y - r.m_noise ) );
+        fits += w * loud * misfit;
+        power += w * loud;
+        window += w;
+        onsets += w * ( d.z - r.m_onset ) * ( d.z - r.m_onset );
+    }
+    window = fmaxf( window, 1e-6f );
+    const float fall = -10.0f * log10f( fmaxf( power / window, 1e-6f ) );
+    return fits / fmaxf( power, 1e-9f ) + r.m_onsetWeight * onsets / window + FallCost * fmaxf( 0.0f, fall - FallFree ) +
+           EndCost * past / window;
+}
+
+/**
  * @brief Chooses every request's grain (one block per request) and writes it into its slot.
  * @param[in]     req      the requests (each names its generation)
  * @param[in]     units0   generation 0's units, six float4 each (UnitWords)
@@ -621,7 +713,7 @@ __global__ void __launch_bounds__( SelectThreads )
         stride = ( hi - lo + cap - 1 ) / cap;
         start = static_cast<int>( hash2( r.m_seed, 0x5EA4C4u ) % static_cast<unsigned int>( stride ) );
     }
-    float myScore = -1e30f, mySemis = 0.0f;
+    float myScore = -1e30f, mySemis = 0.0f, myMove = 0.0f, myDraw = 0.0f;
     int   myUnit = -1;
     for ( int i = lo + start + tid * stride; i < hi; i += SelectThreads * stride )
     {
@@ -636,7 +728,7 @@ __global__ void __launch_bounds__( SelectThreads )
         const float  salience = tonalAsk ? SalienceCost * ( 1.0f - pu.y ) : 0.0f;
         const float  timbre = r.m_focus * 4.0f * ( noise - r.m_noise ) * ( noise - r.m_noise ) +
                              r.m_onsetWeight * ( onsetU - r.m_onset ) * ( onsetU - r.m_onset );
-        float        bestCost = 1e30f, bestT = 0.0f;
+        float        bestCost = 1e30f, bestT = 0.0f, bestMove = 0.0f;
         for ( int t = -S; t <= S; ++t )
         {
             float fit = 0.0f, foreign = 0.0f;
@@ -671,16 +763,40 @@ __global__ void __launch_bounds__( SelectThreads )
             {
                 bestCost = cost;
                 bestT = semis;
+                bestMove = ShiftCost * fabsf( static_cast<float>( t ) ) + OctaveCost * fabsf( static_cast<float>( k ) );
             }
         }
         const float u = unit01( hash2( r.m_seed, static_cast<unsigned int>( i ) ) );
-        const float score = -( bestCost + timbre ) + temperature * ( -__logf( -__logf( u ) ) );
+        const float draw = temperature * ( -__logf( -__logf( u ) ) );
+        const float score = -( bestCost + timbre ) + draw;
         if ( score > myScore )
         {
             myScore = score;
             myUnit = i;
             mySemis = bestT;
+            myMove = bestMove;
+            myDraw = draw;
         }
+    }
+    if ( r.m_flags & REQ_PATH )
+    {   // a strand (25.12.2026): the threads' winners -- 256 places all over the palette -- against each other by the
+        // whole stretch each would read, with the dice they had
+        __shared__ float rubs[12];
+        if ( tid < 12 )
+        {
+            float rub = 0.0f;
+            for ( int k = 0; k < 12 && tmpl[tid] < ForeignEdge; ++k )
+            {
+                const int up = ( k - tid + 12 ) % 12, apart = min( up, 12 - up );
+                if ( tmpl[k] >= ForeignEdge )
+                    rub = fmaxf( rub, apart == 1 ? 1.0f : apart == 6 ? 0.5f : apart == 2 ? 0.3f : 0.0f );
+            }
+            rubs[tid] = rub;
+        }
+        __syncthreads();
+        if ( myUnit >= 0 )
+            myScore = myDraw - myMove -
+                      pathCost( r, tmpl, rubs, units, clips, myUnit, mySemis, harmonic, tonalAsk, foreignCost );
     }
     bestScore[tid] = myScore;
     bestUnit[tid] = myUnit;
