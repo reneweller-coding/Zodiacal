@@ -10,6 +10,7 @@
 #include "MapView.h"
 
 #include "Theme.h"
+#include "granular/Help.h"
 #include "granular/Presets.h"
 
 using granular::ParamIdE;
@@ -232,7 +233,7 @@ ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> g
                 c.m_slider = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>( proc.state(), key, *bar );
                 bar->setTextValueSuffix( d.m_unit[0] ? juce::String( " " ) + d.m_unit : juce::String() );
                 bar->setNumDecimalPlacesToDisplay( 3 );
-                bar->setTooltip( d.m_name );
+                bar->setTooltip( granular::paramHelp( id ) );
                 c.m_widget = std::move( bar );
                 addAndMakeVisible( *c.m_widget );
                 row.push_back( std::move( c ) );
@@ -270,6 +271,8 @@ ParamPageView::ParamPageView( ZodiacalProcessor &proc, std::vector<ParamGroup> g
                 c.m_label->setColour( juce::Label::textColourId, zodiacalui::colour::Dim );
                 addAndMakeVisible( *c.m_label );
             }
+            if ( auto *tip = dynamic_cast<juce::SettableTooltipClient *>( c.m_widget.get() ) )
+                tip->setTooltip( granular::paramHelp( id ) );
             addAndMakeVisible( *c.m_widget );
             row.push_back( std::move( c ) );
         }
@@ -659,8 +662,7 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     m_actions.m_reset = [this]( int id )
     {
         if ( id < 0 || id >= granular::NumParams ) return;
-        if ( auto *p = m_proc.state().getParameter( ZodiacalProcessor::paramId( static_cast<ParamIdE>( id ) ) ) )
-            p->setValueNotifyingHost( p->getDefaultValue() );
+        m_proc.setByHand( static_cast<ParamIdE>( id ), granular::paramDesc( static_cast<ParamIdE>( id ) ).m_def );
     };
     m_actions.m_describe = []( int id )
     {
@@ -692,30 +694,52 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     m_keyboard.setKeyWidth( 14.0f );
     m_keyboard.setColour( juce::MidiKeyboardComponent::keyDownOverlayColourId, zodiacalui::colour::Accent.withAlpha( 0.7f ) );
     addAndMakeVisible( m_keyboard );
+    makeGuide();   // what explains it all: over everything else (EditorGuide.cpp)
     showPage( 0 );
     setResizable( true, true );
-    setResizeLimits( 960, 700, 3000, 2000 );
+    setResizeLimits( MinWidth, MinHeight, 3000, 2000 );
     {
         const juce::Point<int> size = startSize();
         setSize( size.x, size.y );
     }
     // From here on the size the player drags the window to is kept; the pictures' size is not a choice.
     m_rememberSize = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isEmpty();
-    // ZODIACAL_SHOT=<file.png>[;page[;browser|mixer]]: a picture of the panel once the corpus plays, then the program
-    // ends (silent); "browser" opens the preset browser over it (21.11.2026), "mixer" pictures the mixer instead
+    // ZODIACAL_SHOT=<file.png>[;page[;browser|mixer|help|search|tour]]: a picture of the panel once the corpus plays,
+    // then the program ends (silent); "browser" opens the preset browser over it (21.11.2026), "mixer" pictures the
+    // mixer instead, "help", "search" and "tour" show those over it; the page "all": every page in one run, each into
+    // <file><page's name>.png (25.12.2026, Tools/manual/make_shots.py)
     if ( const auto shot = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ); shot.isNotEmpty() )
     {
         const juce::StringArray parts = juce::StringArray::fromTokens( shot, ";", "" );
         m_shot = juce::File( parts[0] );
+        m_shotPages = parts[1] == "all";
         showPage( parts[1].getIntValue() );
         if ( parts[2] == "browser" ) juce::MessageManager::callAsync( [this] { openBrowser(); } );
         if ( parts[2] == "mixer" ) juce::MessageManager::callAsync( [this] { toggleMixer(); } );
+        if ( parts[2] == "help" ) juce::MessageManager::callAsync( [this] { showHelp( true ); } );
+        if ( parts[2] == "tour" ) juce::MessageManager::callAsync( [this] { startTour(); } );
+        if ( parts[2] == "search" )
+            juce::MessageManager::callAsync(
+                [this]
+                {
+                    openPalette();
+                    m_palette.type( "cutoff" );
+                } );
+        if ( parts[2].isEmpty() && m_info != nullptr )   // the info line with something to say
+            if ( auto *p = dynamic_cast<ParamPageView *>( m_pages[static_cast<size_t>( m_page )].get() ) )
+                for ( int id = 0; id < granular::NumParams; ++id )
+                    if ( p->holds( id ) )
+                    {
+                        m_info->showControl( id );
+                        break;
+                    }
     }
     startTimerHz( 4 );
 }
 
 ZodiacalEditor::~ZodiacalEditor()
 {
+    frame::Settings::of( ZodiacalProcessor::App ).removeChangeListener( this );
     m_mixer.reset();   // it uses the editor's look and feel
     setLookAndFeel( nullptr );
 }
@@ -727,16 +751,6 @@ void ZodiacalEditor::setInspector( bool open )
     if ( m_dock != nullptr ) m_dock->setOpen( open );
     if ( open ) m_inspector->toFront( false );
     resized();
-}
-
-void ZodiacalEditor::reveal( int id )
-{
-    for ( size_t i = 0; i < m_pages.size(); ++i )
-        if ( auto *p = dynamic_cast<ParamPageView *>( m_pages[i].get() ); p != nullptr && p->holds( id ) )
-        {
-            showPage( static_cast<int>( i ) );
-            return;
-        }
 }
 
 void ZodiacalEditor::fillBank()
@@ -961,7 +975,8 @@ public:
                 f->m_label.setColour( juce::Label::textColourId, zodiacalui::colour::Dim );
                 f->m_slider.setSliderStyle( juce::Slider::LinearVertical );
                 f->m_slider.setTextBoxStyle( juce::Slider::TextBoxBelow, false, 52, 18 );
-                f->m_slider.setTooltip( granular::paramDesc( l.m_id ).m_name );
+                f->m_slider.setTooltip( juce::String( granular::paramDesc( l.m_id ).m_name ) + ": " +
+                                        granular::paramHelp( l.m_id ) );
                 f->m_attach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
                     proc.state(), ZodiacalProcessor::paramId( l.m_id ), f->m_slider );
                 addAndMakeVisible( f->m_label );
@@ -1268,7 +1283,7 @@ void ZodiacalEditor::showPage( int index )
         m_pages[i]->setVisible( static_cast<int>( i ) == index );
         m_tabs[static_cast<int>( i )]->setToggleState( static_cast<int>( i ) == index, juce::dontSendNotification );
     }
-    m_view.setVisible( !isBigPage( index ) );
+    m_view.setVisible( !isBigPage( index ) && frame::Settings::of( ZodiacalProcessor::App ).overview() );
     {   // the Harmony pages show the notes in the picture's left place (04.12.2026, plan C)
         const juce::String name = index >= 0 && index < m_tabs.size() ? m_tabs[index]->getButtonText() : juce::String();
         m_view.showNotes( name == "Conductor" || name == "Chords" );
@@ -1296,17 +1311,40 @@ void ZodiacalEditor::timerCallback()
         const juce::String t = r == RT::LEAD ? "Jam: lead" : r == RT::FOLLOW ? "Jam: follow" : "Jam: off";
         if ( m_jamButton.getButtonText() != t ) m_jamButton.setButtonText( t );
     }
+    followGuide();
     const std::string error = m_proc.engineError();
     m_error.setText( error.empty() ? juce::String() : "The GPU did not open: " + juce::String( error ), juce::dontSendNotification );
-    m_error.setVisible( !error.empty() );
+    if ( m_error.isVisible() == error.empty() )
+    {   // a line of its own over the picture (25.12.2026: in the header it had twelve pixels left at the window's size)
+        m_error.setVisible( !error.empty() );
+        resized();
+    }
     if ( m_shot != juce::File() && ++m_shotTicks >= 60 )   // 15 s: the palette read and the cloud grown
     {
-        juce::Component   *mix = m_mixer != nullptr ? m_mixer->getContentComponent() : nullptr;
-        juce::Component   &seen = mix != nullptr ? *mix : *this;
-        const juce::Image  img = seen.createComponentSnapshot( seen.getLocalBounds() );
-        juce::PNGImageFormat png;
-        m_shot.deleteFile();
-        if ( auto out = m_shot.createOutputStream() ) png.writeImageToStream( img, *out );
+        auto picture = []( juce::Component &seen, const juce::File &to )
+        {
+            const juce::Image    img = seen.createComponentSnapshot( seen.getLocalBounds() );
+            juce::PNGImageFormat png;
+            to.deleteFile();
+            if ( auto out = to.createOutputStream() ) png.writeImageToStream( img, *out );
+        };
+        if ( m_shotPages )
+        {   // every page a second on screen, then its picture beside the file named, the tab's name at its end
+            const int at = ( m_shotTicks - 60 ) / 4, tick = ( m_shotTicks - 60 ) % 4;
+            if ( at < m_tabs.size() )
+            {
+                if ( tick == 0 ) showPage( at );
+                if ( tick == 3 )
+                    picture( *this, m_shot.getSiblingFile( m_shot.getFileNameWithoutExtension() +
+                                                           m_tabs[at]->getButtonText() + ".png" ) );
+                return;
+            }
+        }
+        else
+        {
+            juce::Component *mix = m_mixer != nullptr ? m_mixer->getContentComponent() : nullptr;
+            picture( mix != nullptr ? *mix : *this, m_shot );
+        }
         m_shot = juce::File();
         juce::MessageManager::callAsync( [] { juce::JUCEApplicationBase::quit(); } );
     }
@@ -1314,7 +1352,8 @@ void ZodiacalEditor::timerCallback()
 
 void ZodiacalEditor::paint( juce::Graphics &g )
 {
-    m_backdrop.paint( g, getLocalBounds(), HeaderHeight + 8, zodiacalui::skin(), true );
+    m_backdrop.paint( g, getLocalBounds(), HeaderHeight + 8, zodiacalui::skin(),
+                      frame::Settings::of( ZodiacalProcessor::App ).backdrop() );
     zodiacalui::drawLogo( g, m_logoArea );
     // the headings over the tabs (04.12.2026), as Empyrean's strip writes them
     g.setFont( juce::FontOptions( 10.5f, juce::Font::bold ) );
@@ -1349,11 +1388,11 @@ void ZodiacalEditor::layoutTabs( juce::Rectangle<int> area )
 
 juce::Point<int> ZodiacalEditor::startSize() const
 {
-    const juce::Point<int> fallback( 1180, 880 );
+    const juce::Point<int> fallback( StartWidth, StartHeight );
     if ( juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isNotEmpty() ) return fallback;
     const frame::Settings &s = frame::Settings::of( ZodiacalProcessor::App );
     const int              w = s.value( "windowWidth" ).getIntValue(), h = s.value( "windowHeight" ).getIntValue();
-    if ( w < 960 || h < 700 || w > 3000 || h > 2000 ) return fallback;
+    if ( w < MinWidth || h < MinHeight || w > 3000 || h > 2000 ) return fallback;
     // Where any screen holds it: it may have been left on a larger one than the main one.
     for ( const auto &d : juce::Desktop::getInstance().getDisplays().displays )
         if ( w <= d.userBounds.getWidth() && h <= d.userBounds.getHeight() ) return { w, h };
@@ -1372,10 +1411,19 @@ void ZodiacalEditor::resized()
             s.setValue( "windowHeight", juce::String( getHeight() ), false );
         }
     }
-    auto r = getLocalBounds().reduced( 10, 8 );
+    auto full = getLocalBounds();
+    if ( m_info != nullptr ) m_info->setBounds( full.removeFromBottom( InfoHeight ) );   // along the bottom
+    if ( m_helpView != nullptr ) m_helpView->setBounds( getLocalBounds() );
+    m_palette.setBounds( getLocalBounds() );
+    m_tour.setBounds( getLocalBounds() );
+    auto r = full.reduced( 10, 8 );
     auto header = r.removeFromTop( HeaderHeight );
     m_logoArea = header.removeFromLeft( HeaderHeight ).toFloat().reduced( 4.0f );
-    m_title.setBounds( header.removeFromLeft( 170 ) );
+    // in a narrow window the name makes room for the presets' (the logo stays)
+    m_title.setVisible( getWidth() >= TitleFrom );
+    if ( m_title.isVisible() ) m_title.setBounds( header.removeFromLeft( 170 ) );
+    for ( frame::IconButton *b : { &m_settings, &m_help, &m_search, &m_redo, &m_undo } )
+        b->setBounds( header.removeFromRight( IconWidth ).withSizeKeepingCentre( IconWidth, IconWidth ).reduced( 1 ) );
     m_panic.setBounds( header.removeFromRight( 70 ).reduced( 2, 10 ) );
     m_mixButton.setBounds( header.removeFromRight( 56 ).reduced( 2, 10 ) );
     m_fill.setBounds( header.removeFromRight( 60 ).reduced( 2, 10 ) );
@@ -1388,7 +1436,7 @@ void ZodiacalEditor::resized()
     m_browse.setBounds( header.removeFromLeft( 72 ).reduced( 2, 10 ) );
     m_save.setBounds( header.removeFromLeft( 64 ).reduced( 2, 10 ) );
     if ( m_browser.isVisible() ) m_browser.setBounds( getLocalBounds() );
-    m_error.setBounds( header.reduced( 8, 10 ) );
+    if ( m_error.isVisible() ) m_error.setBounds( r.removeFromTop( ErrorHeight ) );
     r.removeFromTop( 6 );
     m_keyboard.setBounds( r.removeFromBottom( 64 ) );
     // the keys from C1 to C8 across the whole width (50 white keys)
@@ -1403,8 +1451,10 @@ void ZodiacalEditor::resized()
     for ( const auto &p : m_pages )
         if ( const auto *pp = dynamic_cast<const ParamPageView *>( p.get() ) )
             pageHeight = std::max( pageHeight, pp->heightFor( r.getWidth() ) );
-    // the map and the journeys take the picture's place as well, their tabs above them
-    const bool big = isBigPage( m_page );
+    // the map and the journeys take the picture's place as well, their tabs above them; without the picture (the
+    // settings' "Overview", 25.12.2026) every page does
+    const bool overview = frame::Settings::of( ZodiacalProcessor::App ).overview();
+    const bool big = isBigPage( m_page ) || !overview;
     auto       whole = r;
     auto       page = r.removeFromBottom( pageHeight );
     auto       tabs = big ? whole.removeFromTop( TabRowH ) : r.removeFromBottom( TabRowH );
@@ -1414,7 +1464,7 @@ void ZodiacalEditor::resized()
     m_view.setBounds( r );
     whole.removeFromTop( 6 );
     for ( size_t i = 0; i < m_pages.size(); ++i )
-        if ( isBigPage( static_cast<int>( i ) ) ) m_pages[i]->setBounds( whole );
+        if ( !overview || isBigPage( static_cast<int>( i ) ) ) m_pages[i]->setBounds( whole );
 }
 
 MorphPage::MorphPage( ZodiacalProcessor &proc, frame::LiveRings *live, const frame::ControlActions *actions )
@@ -1568,7 +1618,7 @@ void MatrixView::store()
         rows[r].m_via = static_cast<granular::ModSourceE>( std::max( 0, w.m_via.getSelectedId() - 1 ) );
     }
     m_shown = granular::modRowsToText( rows, granular::ModRows );
-    m_proc.setModText( m_shown );
+    m_proc.editModText( m_shown );   // by hand: an undo step
 }
 
 void MatrixView::timerCallback()

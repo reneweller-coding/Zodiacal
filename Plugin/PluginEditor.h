@@ -96,6 +96,14 @@ public:
      * @return true then
      */
     bool holds( int id ) const;
+    /** @return the page in words, for the help: every control with its range, its value and its sentence (EditorGuide.cpp) */
+    juce::String describe() const;
+    /**
+     * @brief The box a parameter's control is in.
+     * @param[in] id  the parameter
+     * @return the box's title, "" when the page has it not
+     */
+    juce::String groupOf( int id ) const;
 
 private:
     /** @brief The arcs move with their sources: a repaint while any row is on a knob here. */
@@ -229,7 +237,10 @@ public:
 };
 
 /** @brief The panel (see the file comment). */
-class ZodiacalEditor final : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer
+class ZodiacalEditor final : public juce::AudioProcessorEditor,
+                             public juce::DragAndDropContainer,
+                             private juce::Timer,
+                             private juce::ChangeListener
 {
 public:
     /**
@@ -245,8 +256,57 @@ public:
     void paint( juce::Graphics &g ) override;
     /** @brief Lays out everything. */
     void resized() override;
+    /**
+     * @brief The family's keys (frame::handleKey): Ctrl+Z, Ctrl+Y, Ctrl+K, Ctrl+S, Ctrl+O, F1, Esc, Shift+Esc for the
+     *        panic; in the standalone Space (Autoplay) and F11 too. In EditorGuide.cpp, as what follows.
+     * @param[in] key  the key
+     * @return true when it was one of them
+     */
+    bool keyPressed( const juce::KeyPress &key ) override;
 
 private:
+    /** @name What explains the panel (EditorGuide.cpp, 25.12.2026)
+     *  @{ */
+    /** @brief Makes the info line, the header's five signs, the palette and the tour; last in the constructor. */
+    void makeGuide();
+    /** @brief Four times a second: what undo and redo would do, and the first steps on the first start. */
+    void followGuide();
+    /** @brief The settings changed: the overview, the picture behind. */
+    void changeListenerCallback( juce::ChangeBroadcaster * ) override;
+    /**
+     * @brief A parameter for the info line: its name, its value, what moves it, its sentence.
+     * @param[in]  id    the parameter
+     * @param[out] name  receives its name
+     * @param[out] text  receives the rest
+     * @return false for an id that is no parameter
+     */
+    bool describeControl( int id, juce::String &name, juce::String &text );
+    /**
+     * @brief Shows the page a parameter's control is on and lights the control up (the search, the inspector's row).
+     * @param[in] id  the parameter
+     * @return false when no page has it
+     */
+    bool reveal( int id );
+    /**
+     * @brief Opens the help or shuts it: this page's controls, the keys, the manual's chapters.
+     * @param[in] on  open
+     */
+    void showHelp( bool on );
+    /** @brief The settings' menu under its sign. */
+    void showSettings();
+    /** @brief The first steps. */
+    void startTour();
+    /** @brief The search over everything (Ctrl+K). */
+    void openPalette();
+    /** @return what the search finds: actions, pages, knobs, the player's presets, journeys, the bank */
+    std::vector<frame::CommandPalette::Command> paletteCommands();
+    /** @brief Saves the player's preset playing; a factory preset asks for a name first. */
+    void quickSave();
+    /** @brief The standalone's window fills the screen, or no longer. */
+    void toggleFullScreen();
+    /** @return whether this is the standalone, not a plug-in in a host */
+    bool standalone() const;
+    /** @} */
     /** @brief Keeps the bank's menu on the program chosen and shows an engine error. */
     void timerCallback() override;
     /**
@@ -299,11 +359,6 @@ private:
      * @param[in] open  shown
      */
     void setInspector( bool open );
-    /**
-     * @brief The page that holds a parameter's control, shown (the inspector's row target clicked).
-     * @param[in] id  the parameter
-     */
-    void reveal( int id );
 
     ZodiacalProcessor                       &m_proc;          ///< the processor
     frame::LookAndFeel                       m_look;          ///< the family's look in Zodiacal's colours
@@ -342,6 +397,13 @@ private:
      *  Harmony, Space, Modulation, Journeys, as in Noctuary's Pages and Empyrean's strip. */
     std::vector<TabSection>                  m_sections;
     static constexpr int                     TabRowH = 46;    ///< the tab row with its headings, px
+    static constexpr int                     StartWidth = 1180, StartHeight = 880;   ///< the window at first, px
+    static constexpr int                     MinWidth = 960, MinHeight = 700;        ///< and at least, px
+    static constexpr int                     TitleFrom = 1120;   ///< the window's width from which the name is written
+    static constexpr int                     IconWidth = 28;     ///< one of the header's five signs, px
+    static constexpr int                     InfoHeight = 38;    ///< the info line: a line for the value, one for the words
+    static constexpr int                     ErrorHeight = 22;   ///< the engine's error over the picture, px
+    static constexpr int                     TourTicks = 6;      ///< timer ticks before the first steps (1.5 s)
     std::unique_ptr<MatrixView>              m_matrix;        ///< the matrix page
     std::vector<std::unique_ptr<juce::Component>> m_pages;    ///< the pages (parameter pages and the matrix)
     int                                      m_page = 0;      ///< the page shown
@@ -352,7 +414,19 @@ private:
     int                                      m_shownProgram = -1;   ///< the program the menu shows
     juce::File                               m_shot;          ///< ZODIACAL_SHOT: the picture to write, then quit
     int                                      m_shotTicks = 0; ///< timer ticks since the shot mode began
+    bool                                     m_shotPages = false;   ///< ... of every page
     bool m_rememberSize = false;   ///< resized() keeps the window's size for the next opening (not in the shot mode)
     frame::PresetBrowser m_browser{ zodiacalui::skin(), "Zodiacal" };   ///< the bank by name, group, star, never again
+    using IconE = frame::IconButton::IconE;                              ///< the signs of the header's buttons
+    frame::IconButton    m_undo{ IconE::UNDO, "Undo (Ctrl+Z)" };         ///< takes the last step back
+    frame::IconButton    m_redo{ IconE::REDO, "Redo (Ctrl+Y)" };         ///< makes it again
+    frame::IconButton    m_search{ IconE::SEARCH, "Search: any knob, preset, journey or action (Ctrl+K)" };   ///< palette
+    frame::IconButton    m_help{ IconE::HELP, "Help: this page's knobs and the manual (F1)" };                ///< help
+    frame::IconButton    m_settings{ IconE::SETTINGS, "Settings, the first steps, about" };                    ///< menu
+    std::unique_ptr<frame::HelpView> m_helpView;                         ///< the help, made when first opened
+    std::unique_ptr<frame::InfoLine> m_info;                             ///< what is under the mouse, along the bottom
+    frame::CommandPalette m_palette{ zodiacalui::skin() };               ///< the search (Ctrl+K)
+    frame::Tour           m_tour{ zodiacalui::skin() };                  ///< the first steps
+    int                   m_tourWait = 0;                                ///< timer ticks until them, -1 no longer
     juce::TooltipWindow  m_tips{ this, 700 };                            ///< the tooltips (the browser's marks, Fill)
 };

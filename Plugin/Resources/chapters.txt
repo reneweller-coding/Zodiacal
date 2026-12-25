@@ -1,0 +1,195 @@
+# The help's chapters (frame::HelpView) and the manual's (Tools/manual/make_manual.py):
+# "== Title | pages | boxes ==" starts a chapter -- the pages of the panel it is about, the boxes of the parameter table
+# (Core/src/Params.cpp) the manual prints under it --, blank lines part paragraphs, "[name]" on a line of its own is a
+# picture of the printed manual (docs/screenshots/<name>.png), four spaces keep a line as it stands.
+
+== The instrument | | ==
+Zodiacal is a granular synthesizer: its sound is made of short pieces of recordings, thousands at a time, each chosen and played on the graphics card. The recordings are Noctuary's sample library -- 8,328 bowls, choirs, organs, rains, radios, factories. For every piece the card searches all the recordings loaded for the place that fits the chord sounding, at the brightness and noisiness asked for, and moves it in pitch as little as possible. The zodiacal light is sunlight on the dust between the planets: a glow made of grains.
+
+It plays by itself or under your hands. The conductor is Noctuary's: a chord in just intonation that changes one voice at a time, minutes apart, in the spirit of Robert Rich's sleep concerts. Over it come motifs, sounds close to the ear, single drops; under it a ground, a sub and a soft bed.
+
+It comes as a standalone program, as a VST3 plug-in, with a program that renders whole nights into files (Zodiacal Journeys), and with a renderer for the command line (zodi_render).
+
+== First sound | | ==
+Start the program. The conductor is on, and the first chord arrives as soon as the first recordings are on the graphics card. If nothing comes, the red line under the header says why; the last chapter goes through the reasons.
+
+Choose another preset: open the box in the header, step with the arrows beside it, or press Browse. A preset with other recordings has to read them first; until they are there the old ones play on, and then the sound moves over.
+
+Turn three knobs. Distance (on Space) moves the music nearer or further away. Brightness (on Selection) asks for darker or brighter recordings. Density (on Grains) makes the cloud thicker or thinner. Ctrl+Z takes back whatever you did.
+
+Play. The keys along the bottom, or a MIDI keyboard, add notes to the conductor's in the tuning of the piece. To play alone, switch Autoplay off -- Space does it in the standalone.
+
+Let it go on by itself: open the page Journeys, choose one, press play. It walks through presets for hours, one gliding into the next.
+
+== The panel | | ==
+[Panel]
+
+The header holds the preset (its box, the arrows, Browse, Save), Autoplay, Jam, Fill, Mix, Panic and five signs: undo, redo, the search, the help, the settings. Fill lets the conductor fill its chord at once instead of one note after another. Panic makes everything silent at once: voices, grains, hall and echo; Shift+Esc is the same.
+
+The picture under it shows what plays. On the left are the loaded recordings cut into short units, brighter ones higher up, those that hold one clear note on the left, noise on the right; a unit lights up when it has just been chosen. On the right is every grain as it is born: across its place between left and right, up its pitch, faint when it is far off, in the colour of who plays it -- the legend says which. On the pages Conductor and Chords the left half shows the conductors' notes instead, the newest at the right.
+
+The pages stand in sections: Sound (Grains, Selection, Motion), Worlds (Sky, Near), Space (Space, Effects, Mix), Modulation (Modulation, LFOs, Sources, Morph), Harmony (Conductor, Chords, Cast) and Journeys (Journeys, Map).
+
+Along the bottom stand the sources of the modulation, the keyboard, and the info line: point at any control and it tells how the control stands, what moves it and what it does.
+
+On every knob a double click brings its default back, a right click opens its menu with everything that modulates it, and holding Ctrl while dragging turns it finely.
+
+== Finding your way | | ==
+Ctrl+K, or the magnifier in the header, opens the search. Type a few letters -- they may be scattered -- and every knob, preset, journey and action that fits is listed. A knob's page opens and the knob lights up; a number after its name sets it: "cutoff 800". Enter takes the first, the arrows choose.
+
+F1 opens this help. Its first topic lists every control of the page in front with its range, its value and what it does.
+
+Every knob turned, every preset chosen and every change to the matrix is a step that Ctrl+Z takes back and Ctrl+Y makes again; the arrows in the header say what it would be. A journey's step and the map's cursor move the whole sound and are no steps: undo begins anew behind them.
+
+The first start shows a short tour; the settings (the cog) bring it back. There, too: the picture behind the panel, the overview over the pages (without it the pages have its height), the window's size and, in the standalone, the full screen.
+
+== The library and the card | | ==
+Zodiacal has no recordings of its own. It reads Noctuary's sample library, about 100 GB and free. The setup of Noctuary fetches it when the sample library is ticked; whoever has Noctuary with its library needs nothing more. It is looked for in this order: the folder named by the environment variable ZODIACAL_LIBRARY, then the one named by AMBIENT_LIBRARY, then Documents\Noctuary, C:\ProgramData\Noctuary and the folder Noctuary under LocalAppData. The folder must hold Textures or FieldRecordings.
+
+It needs an NVIDIA GeForce RTX card of the 20 series or newer with a current driver. Everything you hear is computed there. It was developed and tried on an RTX 5090; on a smaller card turn Density down first, then Clips.
+
+A palette is read once and described: which notes each moment of a recording holds, how bright and how noisy it is. The description is kept (under LocalAppData\Zodiacal), so the same recordings load faster the next time. The first visit to a palette takes the longest.
+
+== Palettes and grains | Grains, Motion | Corpus, Grains, Voice, Motion, Drops ==
+The palette is the material: twenty-four families of the library, from Bowls & Bells and Choir & Chant to Water, Industrial and Deep Space. Clips says how many of its recordings are loaded, Draw which. The same palette with another Draw is another hand of the same cards, and often the shortest way to a sound of your own.
+
+A voice of the chord is woven from strands. A strand takes a place in a recording and reads on from there for some seconds, then fades over to another place. Density says how many strands a voice has, Length how long each lives. So a voice is never a loop: it is always several recordings, or several moments of one, passing over into one another.
+
+Three knobs on this page belong to an older kind of cloud, made of single grains: Length Jitter, Shape and Plateau. The voices play as unbroken strands and do not read them. They are kept because presets carry them. Burst and Pulse on the page Motion are heard only in the ground voice for the same reason.
+
+Voice gives every note its course: how it swells in, how it fades. Everything the chord plays takes it, the conductor's notes and yours.
+
+Swarm lets a voice wander as one body -- its place, brightness, density and pitch together --, and Width says how far apart its strands stand. Drops are single sounds that fall at moments of their own, with their strike, on a note of the chord: a few make a room, many make rain.
+
+== Choosing the sounds | Selection | Selection ==
+This page is where Zodiacal differs from a sampler. It does not say what plays, but what is looked for.
+
+Coherence decides between a mosaic and a recording. Low, the strands change often and take their places from everywhere; high, each stays with its recording and lets it run on. Scan says how fast: 1 as recorded, 0 frozen on one moment, below 0 backwards. The pitch stays the same.
+
+Harmony, Chord, Shift and Register weigh the fit. High Harmony keeps the cloud in tune; low lets noise and foreign notes in for their colour. With Shift at 0 only what already lies right is played, untouched.
+
+Brightness and Noise ask for a colour. They pick other recordings rather than filtering these, so turning them changes who plays; Focus says how strictly they are obeyed. Variety keeps the choice from always falling on the same few places, Calm keeps it off the strikes and clicks in the recordings.
+
+== Filter and resonance | Selection, Space | Filter, Resonance ==
+The filter works on the sum of the voices; the floor passes beside it. It has Noctuary's fifteen models behind the same knobs, five of them after the circuits of known instruments. It is off until its switch is on; many presets leave it off, because Brightness already chooses.
+
+Resonance, on the page Space, sends the clouds through resonators tuned to the notes sounding. Rain, wind and machines begin to sing the harmony and move with it. Ring says how narrow the resonators are, from a coloured breath to a struck glass.
+
+== Tuning | Conductor | Tuning, Pitch ==
+Every note comes from the scale: just scales whose chords stand still instead of beating, the harmonic series and its mirror, slendro, Bohlen-Pierce, or twelve equal steps. Purity goes from the piano's keys (0) to the scale's exact ratios (1); in between you can hear the beating lock in.
+
+The root is the piece's centre. The chords, the ground and the drops stand on it; the conductor may move it on. Tide lets the whole instrument lean by a few cents over minutes, like a tape machine over an evening. Transpose moves everything by a pure fourth, fifth or octave and glides there.
+
+== The conductors | Conductor, Chords | Conductor, Character, Voicing, Floor, Bed ==
+The conductor decides every few seconds whether a note should come, go or stay. In Free the notes come and go on timers of their own and the chord breathes. In Chords it holds a chord and exchanges one voice at a time, so that the harmony travels without ever jumping.
+
+It listens. A new note is weighed against everything that still sounds, the notes dying away as well, and in the ratios of the scale. Consonance says how much that counts. Wander and the knobs for the root let the centre itself move.
+
+Brain 2 is a second conductor further back, with a register and a clock of its own, on the first one's root or an interval from it.
+
+Frame binds both into one piece at a time over a pedal, and Form gives each piece a course: it sets out, rises and recedes. Pace makes everything more or less frequent; like the cast it is yours, and a factory preset leaves it alone.
+
+Character holds the finer habits: smooth steps, harmony by the overtone series, a key to come home to, surprise and memory. Voicing says which registers get how many voices and how thirds and sevenths are treated.
+
+Floor sets the bass for you. A ground voice of long, dark grains and a sine under it follow the root, at the level that suits what the rest holds. Turned down, the two stand at their own knobs. Bed is a carpet of up to three soft voices that lies under thin passages and is silent under full ones.
+
+== Figures and near events | Near | Figures, Near Events ==
+The clouds stand at a distance. This page puts something in front of them now and then.
+
+Figures are short motifs on loops of unequal length: they come round again and again and never meet the same way twice. Change lets a figure alter a note when it returns.
+
+Near events are rarer and closer. A Phrase is a held tone that slides on to others, like a flute or a bowed string; a Sequence is a slow ring of steps. Colour gives them the palette or recordings of their own. They come out of the distance, stay at the ear and leave again (Approach). Both keep clear of notes that would rub against the chord, and both rest when Autoplay is off.
+
+== The sky | Sky | Saturn Radio, Perseus, Starlight, Plasma ==
+Four voices that are computed, not recorded, after things astronomers have heard or made audible. Each takes its notes from the chord, and each is silent at 0.
+
+Saturn Radio: the chirps Cassini received from Saturn, in storms. Perseus: the groan of a cluster of galaxies, three dark voices that swell as a pressure wave passes. Starlight: a star as Kepler watched it, dipping whenever its planet passes. Plasma: the faint hum Voyager 1 hears between the stars.
+
+== Space | Space | Space, Near, Far, Room ==
+Distance is the first knob: how much of every voice is heard far off, through the hall. Depth spreads the voices of a chord over planes, some nearer and some further.
+
+The near plane has a small reverb, early reflections and a band widened by the Haas effect. The far plane is the hall: four kinds, up to very long decays, its highs taken off so that it lies behind the music. The room is a convolution with one of fourteen impulses and can run on into the hall.
+
+Far keeps the background out of the way: its lows stay dry beside the hall, it steps aside band by band for what plays in front, it can turn slowly and wrap round you. Turn Unmask up when a dense tail covers the notes.
+
+== Effects and the mix | Effects, Mix | Blur, Ensemble, Delay, Delay 2, Loop, Feedback, Patina, Master ==
+Blur wipes the attacks of the near sound into texture. The ensemble is a slow chorus. Two delays stand in a row, the second fed by the first, each side with its own time. The loop is Robert Rich's: what plays circles on a delay of many seconds, a little darker and softer each round, under what is played now.
+
+Feedback sends the finished mix back into the near sound and through everything again; it is held back by its own level. Patina is the age of the master tape.
+
+The master keeps the bass in the middle and brings width and tonal balance gently into the range of Robert Rich's calm recordings. A soft clip and a limiter stand at the end. Leveler rides the swings of the recordings, not those of the music.
+
+== Modulation | Modulation, LFOs, Sources | LFOs, Envelopes, Macros, Chaos, Fields, Clock ==
+Along the bottom every source is a chip with its last seconds drawn small. Drag a chip onto a knob and it moves that knob: an arc round the knob shows how far. Click a chip and the inspector opens with the source's own knobs and everything it moves. A right click on a knob lists what is on it and offers every source. The page Modulation shows all thirty-two rows of the matrix; Via lets a second source scale a row.
+
+The sources: eight LFOs and six envelopes, free or on a clock; eight macros for your own hands; the wheel, pressure, velocity and slow or per-note chance; two strange attractors, four oscillators that pull one another into step, a sheet of living cells, a small network that listens to the music, a pulse that slows down for ever; the beating of the lowest interval, the time of night, the conductor's gusts, the age of its root, a chord's change, a drop; and what the instrument hears of itself, its loudness, brightness, distance and roughness.
+
+Every factory preset moves on slow sources of its own. Take a row out, and undo brings it back.
+
+== Morph | Morph | Morph ==
+Two slots, A and B. Each takes the sound as it plays now, or a preset. Switch Morph on, and A - B stands anywhere between the two: the grains move over into the other palette one by one, the knobs glide. Send a slow LFO to A - B and one sound turns into the other and back all night. Choosing a preset switches the morph off.
+
+== Your hands | Grains | Expression ==
+Played notes take the preset's sound and its tuning. With MPE on, every finger has a bend, a pressure and a slide of its own; without it the wheel and the pressure move everything that sounds. Pressure can lift a note, ask for brighter recordings or draw the note toward you; the slide moves the filter.
+
+The modulation wheel, pressure, velocity and the slide need a target: some they have on this page, the rest through the matrix. MPE and the bend's range belong to your keyboard, not to a sound: no preset changes them.
+
+== The cast | Cast | Cast ==
+A preset need not play alone. The cast lends the sounds of up to three others to some of the conductors' notes: on a journey those of its other steps, otherwise neighbours on the map. Each piece gets its pair of sounds, and the notes that still sound keep theirs until they have rung out. The page shows who plays what.
+
+The cast is on from the start. Switch it off to hear a preset as it is. The page's five knobs are yours: a factory preset leaves them alone.
+
+== Presets | | ==
+[Browser]
+
+There are 12,288: forty-eight corners of the library, thirty-two ways a cloud can behave in each, eight moods of every one (As It Is, Deep, Far, Slow, Bright, Looping, Night, Wide). All are brought to the same loudness as they play.
+
+Browse finds them by name, corner and mood. A star marks a favourite. The ring beside it says "never again": the arrows and the journeys then pass the preset by, while the menu and the map still reach it.
+
+Save keeps the whole sound, every knob and the matrix, as a file in Documents\Zodiacal\Presets. Your presets come first in the menu and in the browser. Ctrl+S saves the one playing again, Ctrl+O loads a file from anywhere. A few knobs are the listener's rather than the sound's -- the cast, Vary, Form, Pace, Spread, the clock, MPE and the morph --, and choosing a preset leaves them as they are.
+
+== The map | Map | ==
+Every preset is a point: from dark to bright across, from still to moving upward, its colour its mood. Click, and the instrument plays the blend of the presets round the cursor; drag, and it moves on through them. Radius says how many presets take part, Glide how slowly the sound follows. The wheel zooms, dragging with the right button moves the view, a double click shows everything again.
+
+A route is a walk over the map that plays itself: choose one, press play. Speed makes it faster or slower, Loop starts it again.
+
+== Journeys | Journeys | ==
+A journey is a row of presets, each held for minutes and glided into the next: the knobs move, and the grains pass over into the new recordings one by one. There are 235, from about two hours to more than six, and every one goes round until you stop it.
+
+The timeline shows the steps, each as wide as it is long, its glide a ramp; click a step to go there. How long each step really lasts is drawn anew every time, within its range, so that no night repeats.
+
+A step never moves the root by a semitone or a tritone. Presets marked "never again" are passed by. A preset you choose in between plays until the next step takes over; Stop, or playing the map, ends the journey.
+
+== Zodiacal Journeys: a night in a file | | ==
+Zodiacal Journeys is a program of its own that renders journeys into WAV, FLAC, Ogg Vorbis or MP3, as the instrument would play them, faster than real time. Choose one or several, the number of passes (a journey that goes round can be rendered up to eight times over), a seed, a folder, and press Render. The same seed gives the same night with the same length; another seed another one. A cue sheet names the steps, for players that can jump between them.
+
+Your own journeys are text files in Documents\Zodiacal\Journeys that end in .journey; the program lists them as "Yours". A line for each preset: its name, how long it stays, how long the glide into it takes. Times are minutes:seconds or hours:minutes:seconds, one or a range.
+
+    journey My Night
+    cyclic on
+    Cloud Bowl    | 8:00-15:00 | 1:30-3:00
+    Cloud Choir   | 10:00      | 2:00
+    Cloud Magnetar | 0:20:00   | 4:00
+
+The renderer for the command line does the same for scripts:
+
+    zodi_render --journey "My Night.journey" --seed 7 --out night.wav
+
+== The mixer | | ==
+[Mixer]
+
+Mix in the header opens a window with the layers side by side: the conductor, Brain 2, the keys, the figures, the drops, the bed, the floor and the sky. Each has its levels as faders, a Mute and a Solo. Mute wins over Solo. They fade in a tenth of a second, and echoes and halls ring out.
+
+Mute and Solo are for listening. They are no part of the sound: no preset, project or undo step holds them. The faders are the same knobs as on the pages.
+
+== The family jam | | ==
+Noctuary, Empyrean and Zodiacal can play together over the network of the house. One leads, the others follow: they keep their root on the leader's, and with "Hear leader" their conductors also weigh the notes the leader sounds, so that nothing rubs. Press Jam in the header and choose; it is off until you do.
+
+== When there is no sound | | ==
+The red line under the header names the reason when the engine could not start: no NVIDIA card, a driver too old, or another fault of the card.
+
+The line of text over the grains tells what the recordings do. "Noctuary's library was not found": Zodiacal starts and stays silent; the chapter on the library names the places it is looked for. "Reading the palette": the recordings are on their way, longest on the first visit; so nothing new is heard for a while after a change of palette. Otherwise it counts the clips and the grains that sound.
+
+Mute or Solo is set in the mixer: they stay set when its window is closed. Or Autoplay is off and no key is held. After a panic the conductor begins again one note at a time; Fill brings its whole chord at once.
+
+Crackling or gaps mean the card or the processor does not keep up. Raise the size of the audio buffer, lower Density, close what else uses the card.
