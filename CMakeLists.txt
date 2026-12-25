@@ -65,6 +65,8 @@ add_library(GranularCore STATIC
     Core/src/PresetMap.cpp
     Core/src/Route.cpp
     Core/src/Journeys.cpp
+    Core/src/JourneyWalk.cpp
+    Core/src/Help.cpp
     Core/src/Cast.cpp
     Core/src/Engine.cpp
     Core/filter/src/Filter.cpp)

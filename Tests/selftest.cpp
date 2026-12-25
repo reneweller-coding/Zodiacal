@@ -10,15 +10,17 @@
 #include "granular/Corpus.h"
 #include "granular/Engine.h"
 #include "granular/Grains.h"
+#include "granular/Help.h"
+#include "granular/JourneyWalk.h"
 #include "granular/Loudness.h"
 #include "granular/Modulation.h"
 #include "granular/Presets.h"
-#include "granular/Journey.h"
 #include "granular/PresetMap.h"
 #include "granular/Route.h"
 #include "TestRate.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -201,6 +203,48 @@ void testParams()
                names.count( "Depth" ) == 0 && names.count( "Feedback" ) == 1 && names.count( "Density" ) == 1,
            "every parameter has a host name of its own (" + std::to_string( NumParams - static_cast<int>( names.size() ) ) +
                " listed more than once)" );
+}
+
+/**
+ * @brief The sentences behind the knobs (Help.h, 25.12.2026): every parameter has one, none is its name again, none two
+ *        parameters of different kinds share.
+ *
+ * A sentence here is at least twenty letters and ends as one; the members of a family (the eight LFOs, the envelopes,
+ * the macros) say the same but for their number.
+ */
+void testHelp()
+{
+    auto letters = []( const std::string &s )
+    {
+        std::string out;
+        for ( const char c : s )
+            if ( std::isalnum( static_cast<unsigned char>( c ) ) )
+                out += static_cast<char>( std::tolower( static_cast<unsigned char>( c ) ) );
+        return out;
+    };
+    std::string                        missing, copies, open, doubles;
+    std::map<std::string, std::string> seen;
+    for ( int i = 0; i < NumParams; ++i )
+    {
+        const auto        id = static_cast<ParamIdE>( i );
+        const ParamDesc  &d = paramDesc( id );
+        const std::string text = paramHelp( id ), key = std::string( " " ) + d.m_key;
+        if ( text.size() < 20 )
+        {
+            missing += key;
+            continue;
+        }
+        const std::string plain = letters( text );
+        if ( plain == letters( d.m_name ) || plain == letters( hostName( id ) ) ||
+             plain == letters( std::string( d.m_group ) + d.m_name ) )
+            copies += key;
+        if ( text.back() != '.' && text.back() != ')' ) open += key;
+        if ( !seen.emplace( text, d.m_key ).second ) doubles += key;
+    }
+    check( missing.empty(), "every parameter has its sentence" + missing );
+    check( copies.empty(), "none is only its name" + copies );
+    check( open.empty(), "each ends as a sentence" + open );
+    check( doubles.empty(), "no two parameters share one" + doubles );
 }
 
 /** @brief The catalogue and the palettes. */
@@ -2069,6 +2113,77 @@ void testNeverAgain()
 }
 
 /**
+ * @brief What a journey's step does to the sound (JourneyWalk.h, 25.12.2026), without the card: the first step keeps its
+ *        own key, every later one stands in the key by journeyKey, judged against the Root it is told; the guests are the
+ *        journey's other steps without those marked "never again"; a step the bank does not know changes nothing, the
+ *        next counts on; a journey's length is the sum of its dwells.
+ */
+void testJourneyWalk()
+{
+    // two presets whose keys lie a tritone apart, one whose key is free to come, all from the bank
+    auto rootOf = []( int i )
+    {
+        ParamValues v;
+        presetValues( i, v );
+        return static_cast<int>( v[ParamIdE::ROOT] );
+    };
+    int far = -1, near = -1;
+    for ( int i = 1; i < numPresets() && ( far < 0 || near < 0 ); ++i )
+    {
+        const int d = ( rootOf( i ) - rootOf( 0 ) + 12 ) % 12;
+        if ( d == 6 && far < 0 ) far = i;
+        if ( d == 5 && near < 0 ) near = i;
+    }
+    check( far > 0 && near > 0, "journey walk: the bank has the keys the test needs" );
+    if ( far < 0 || near < 0 ) return;
+    Journey j;
+    for ( const std::string &name : { std::string( factoryPreset( 0 ).m_name ), std::string( factoryPreset( far ).m_name ),
+                                      std::string( "no such preset" ), std::string( factoryPreset( near ).m_name ) } )
+    {
+        JourneyStep s;
+        s.m_preset = name;
+        s.m_dwellLo = 10.0;
+        s.m_dwellHi = 30.0;
+        s.m_fadeLo = s.m_fadeHi = 4.0;
+        j.m_steps.push_back( s );
+    }
+    JourneyWalk w;
+    w.setNeverAgain( { factoryPreset( near ).m_name } );
+    w.start( j, 3 );
+    JourneyMove m;
+    const bool  first = w.advance( 0.0, 11, m );
+    check( first && m.m_preset == 0 && static_cast<int>( m.m_sound.m_values[ParamIdE::ROOT] ) == rootOf( 0 ),
+           "journey walk: the first step comes at once, in its own key" );
+    check( m.m_guests.size() == 1 && m.m_guests[0].m_name == factoryPreset( far ).m_name,
+           "journey walk: its guests are the other steps, without the one never wanted again" );
+    check( !w.advance( 0.01, rootOf( 0 ), m ), "journey walk: and it stays" );
+    const double left = w.player().remaining();
+    const bool   second = w.advance( left + 0.001, rootOf( 0 ), m );
+    check( second && m.m_preset == far && m.m_glide == 4.0 &&
+               static_cast<int>( m.m_sound.m_values[ParamIdE::ROOT] ) == ( rootOf( 0 ) + 7 ) % 12,
+           "journey walk: a step a tritone away plays a fifth from the key before" );
+    const bool third = w.advance( 1000.0, rootOf( 0 ), m );
+    check( third && m.m_preset == -1 && m.m_index == 2 && m.m_guests.empty(),
+           "journey walk: a preset the bank does not have asks for nothing" );
+    const bool round = w.advance( 1000.0, rootOf( 0 ), m );
+    check( round && m.m_preset == 0 && w.player().passes() == 1,
+           "journey walk: the step marked never again is passed by, the journey goes round" );
+    // the length: walked here step by step with the same dice
+    JourneyWalk again;
+    again.start( j, 9 );
+    double sum = 0.0;
+    again.advance( 0.0, 0, m );
+    for ( int k = 0; k < 8; ++k )
+    {
+        sum += again.player().remaining();
+        again.advance( again.player().remaining(), 0, m );
+    }
+    const double length = journeyLength( j, 9, 2, {} );
+    check( std::fabs( length - sum ) < 1e-6 && length > 80.0 && length < 240.0,
+           "journey walk: two passes last what their eight dwells do (" + std::to_string( length ) + " s)" );
+}
+
+/**
  * @brief The cast (27.11.2026, PLAN_MOTION M1-M3).
  *
  * Without the card: CastDirector -- a new piece changes at least one of its two sounds, B is always a guest, A is home
@@ -2655,7 +2770,7 @@ int main( int argc, char **argv )
         { "PitchRest", testPitchRest },   { "NeverAgain", testNeverAgain }, { "Jam", testJam },
         { "HeardBeforeMaster", testHeardBeforeMaster }, { "Cast", testCast }, { "Envelope", testEnvelope },
         { "Filter", testFilter }, { "LfoClock", testLfoClock }, { "Tuning", testTuning }, { "Mpe", testMpe }, { "Morph", testMorph },
-        { "LayerMix", testLayerMix }
+        { "LayerMix", testLayerMix }, { "Help", testHelp }, { "JourneyWalk", testJourneyWalk }
     };
     for ( const auto &t : tests )
         if ( std::strstr( t.m_name, only ) ) t.m_run();
