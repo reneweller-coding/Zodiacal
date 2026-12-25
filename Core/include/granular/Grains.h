@@ -177,7 +177,7 @@ public:
      *                       them (null: every layer at one)
      * @param[in]  layerTo   and at its end; the grains are scaled on the line between. All ones -- the mixer at rest
      *                       -- run the kernel as before, to the bit
-     * @return false when the GPU failed
+     * @return false when the GPU failed (failure() says why, dead() whether it is gone for good)
      */
     bool render( const GrainRequest *requests, int count, int highWater, float *out, const float *layerFrom = nullptr,
                  const float *layerTo = nullptr );
@@ -186,6 +186,10 @@ public:
      * @return the choices, as many as that render's requests
      */
     const GrainChoice *choices() const;
+    /** @return what CUDA said when a render() failed, empty while none has */
+    std::string failure() const;
+    /** @return whether the card stays gone (a driver reset, the card lost): only a new process gets it back */
+    bool dead() const;
     /** @brief Forgets every live grain and every voice's last place (a panic). */
     void clearGrains();
     /** @return the GPU's time for the last block, ms */

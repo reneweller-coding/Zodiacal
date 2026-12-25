@@ -912,6 +912,8 @@ struct GrainEngine::Impl
     size_t         m_maxUnits = 0;              ///< units a generation can hold
     int            m_lastCount = 0;             ///< requests of the last block
     float          m_gpuMs = 0.0f;              ///< the last block's time
+    std::string    m_failure;                   ///< what CUDA said when a block failed
+    bool           m_dead = false;              ///< and said again when asked once more
 
     /**
      * @brief Copies host memory to the device through the pinned staging buffer on the copy stream.
@@ -1128,7 +1130,16 @@ bool GrainEngine::render( const GrainRequest *requests, int count, int highWater
         cudaMemcpyAsync( d.m_hOut, d.m_dOut, sizeof( float ) * OutChannels * n, cudaMemcpyDeviceToHost, d.m_stream );
     }
     cudaEventRecord( d.m_evStop, d.m_stream );
-    if ( cudaEventSynchronize( d.m_evStop ) != cudaSuccess || cudaGetLastError() != cudaSuccess ) return false;
+    cudaError_t       e = cudaEventSynchronize( d.m_evStop );
+    const cudaError_t before = cudaGetLastError();   // what an earlier call of the block ran into
+    if ( e == cudaSuccess ) e = before;
+    if ( e != cudaSuccess )
+    {   // a driver reset or a lost card answers every further call with an error (25.12.2026); anything else passes
+        d.m_failure = cudaGetErrorString( e );
+        d.m_dead = cudaStreamSynchronize( d.m_stream ) != cudaSuccess;
+        cudaGetLastError();
+        return false;
+    }
     cudaEventElapsedTime( &d.m_gpuMs, d.m_evStart, d.m_evStop );
     if ( blocks > 0 )
         std::memcpy( out, d.m_hOut, sizeof( float ) * OutChannels * n );
@@ -1140,6 +1151,16 @@ bool GrainEngine::render( const GrainRequest *requests, int count, int highWater
 const GrainChoice *GrainEngine::choices() const
 {
     return m ? m->m_hChoice : nullptr;
+}
+
+std::string GrainEngine::failure() const
+{
+    return m ? m->m_failure : std::string();
+}
+
+bool GrainEngine::dead() const
+{
+    return m && m->m_dead;
 }
 
 void GrainEngine::clearGrains()

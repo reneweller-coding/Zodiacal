@@ -124,6 +124,9 @@ constexpr float  BrightPerOctave = 0.08f;   ///< the brightness asked for falls 
 constexpr float  DarkPerOctave = 0.07f;     ///< and this much an octave under C4 (25.11.2026: low notes too bright)
 constexpr int    OctaveUpBelow = 72;        ///< a voice's grains may be moved an octave up only under C5
 constexpr double CorpusFade = 1.5;        ///< seconds a new corpus fades in at least (a glide's rest when longer)
+constexpr int    CardMisses = 4;          ///< blocks in a row the card may miss before it counts as gone
+constexpr float  DryFall = 0.97f;         ///< a callback not filled: the last sample falls by this a sample (5 ms) ...
+constexpr float  DryRise = 1.0f / 256.0f; ///< ... and what comes after it rises by this
 
 /**
  * @brief Whether the grains start on their voice's running phase (Grains.cu alignStart, 30.11.2026); the environment's
@@ -277,6 +280,11 @@ Engine::~Engine()
 bool Engine::prepare( const EngineConfig &config, std::string *error )
 {
     release();
+    if ( const std::string gone = cardError(); !gone.empty() )
+    {   // the card failed in this process: only a new one gets it back
+        if ( error ) *error = gone;
+        return false;
+    }
     m_cfg = config;
     GrainConfig g;
     g.sampleRate = config.m_sampleRate;
@@ -298,6 +306,14 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_requests.reserve( static_cast<size_t>( config.m_maxRequests ) );
     m_born.reserve( static_cast<size_t>( config.m_maxRequests ) );
     m_gpuOut.assign( static_cast<size_t>( OutChannels * n ), 0.0f );
+    m_keep.assign( static_cast<size_t>( OutChannels * KeepFrames ), 0.0f );
+    m_keepAt = 0;
+    m_cardMisses = 0;
+    m_failAsked.store( false );
+    const char *failAfter = std::getenv( "ZODIACAL_CARD_FAIL" );
+    m_failAt = failAfter != nullptr ? static_cast<std::int64_t>( std::atof( failAfter ) * config.m_sampleRate ) : -1;
+    m_lastOut[0] = m_lastOut[1] = 0.0f;
+    m_dryGain = 1.0f;
     for ( auto &v : m_fx ) v.assign( static_cast<size_t>( n ), 0.0f );
     for ( auto &v : m_fx2 ) v.assign( static_cast<size_t>( n ), 0.0f );
     m_free = {};
@@ -547,6 +563,64 @@ void Engine::release()
     m_prepared = false;
 }
 
+std::string Engine::cardError() const
+{
+    std::lock_guard<std::mutex> lock( m_loadMutex );
+    return m_cardError;
+}
+
+/**
+ * @brief The card has failed (render thread): the sound ends over CardFadeSec -- at once when the worker hung on the
+ *        card so long that the ring ran dry -- and the loader keeps off it.
+ * @param[in] now  the timeline sample the failed block starts at
+ * @param[in] why  what CUDA said
+ */
+void Engine::cardGone( std::int64_t now, const std::string &why )
+{
+    const bool heard = !m_realtime || now + m_cfg.m_gpuBlock > m_outPos.load( std::memory_order_relaxed );
+    m_cardEnd = now;
+    m_silentFrom.store( heard ? now + static_cast<std::int64_t>( CardFadeSec * m_cfg.m_sampleRate ) : now );
+    m_cardFailed.store( true );
+    {
+        std::lock_guard<std::mutex> lock( m_loadMutex );
+        m_cardError = why.empty() ? "no reason given" : why;
+        m_deviceOpen = false;
+        m_cardOff.store( true );
+        m_progress.m_cancel.store( true );
+    }
+    m_loadCv.notify_all();
+}
+
+/**
+ * @brief Keeps the card's output of a block, for endCard().
+ * @param[in] n  samples in the block (a power of two, less than KeepFrames)
+ */
+void Engine::keepCard( int n )
+{
+    for ( int c = 0; c < OutChannels; ++c )
+        std::copy_n( m_gpuOut.data() + c * n, n, m_keep.data() + c * KeepFrames + m_keepAt );
+    m_keepAt = ( m_keepAt + n ) & ( KeepFrames - 1 );
+}
+
+/**
+ * @brief What the grains' buses hold once the card has failed: its last output read backwards from where it broke off,
+ *        fading -- no step, and the hall rings on from it.
+ * @param[in] now  the timeline sample the block starts at
+ * @param[in] n    samples in the block
+ */
+void Engine::endCard( std::int64_t now, int n )
+{
+    for ( int i = 0; i < n; ++i )
+    {
+        const std::int64_t k = now - m_cardEnd + i;   // samples since it failed
+        const float        w =
+            k < KeepFrames ? 0.5f + 0.5f * std::cos( Pi * static_cast<float>( k ) / static_cast<float>( KeepFrames ) ) : 0.0f;
+        const int at = static_cast<int>( ( m_keepAt - 1 - k ) & ( KeepFrames - 1 ) );
+        for ( int c = 0; c < OutChannels; ++c )
+            m_gpuOut[static_cast<size_t>( c * n + i )] = w * m_keep[static_cast<size_t>( c * KeepFrames + at )];
+    }
+}
+
 /**
  * @brief The card for an upload, once nobody else is at it: release() waits until leaveCard().
  * @param[in] device  the device the corpus was read for
@@ -650,6 +724,7 @@ void Engine::workerLoop()
     {
         const std::int64_t out = m_outPos.load( std::memory_order_acquire );
         std::int64_t       r = m_renderPos.load( std::memory_order_relaxed );
+        if ( r >= m_silentFrom.load( std::memory_order_relaxed ) ) break;   // the card is gone and the sound has ended
         if ( r < out )
         {
             r = out;
@@ -736,6 +811,14 @@ void Engine::process( float *L, float *R, int n )
     {
         const int          len = std::min( n - done, m_cfg.m_maxHostBlock );
         const std::int64_t out = m_outPos.load( std::memory_order_relaxed );
+        if ( out >= m_silentFrom.load( std::memory_order_acquire ) )
+        {   // the card is gone (cardError): silence, and no underrun
+            std::fill( L + done, L + done + len, 0.0f );
+            std::fill( R + done, R + done + len, 0.0f );
+            m_outPos.store( out + len, std::memory_order_release );
+            done += len;
+            continue;
+        }
         if ( !m_realtime )
             while ( m_renderPos.load( std::memory_order_relaxed ) < out + len ) renderBlock();
         const std::int64_t have = m_renderPos.load( std::memory_order_acquire ) - out;
@@ -746,10 +829,25 @@ void Engine::process( float *L, float *R, int n )
             L[done + i] = m_ring[at];
             R[done + i] = m_ring[at + 1];
         }
-        if ( take < len )
+        for ( int i = 0; m_dryGain < 1.0f && i < take; ++i )
+        {   // back after a callback not filled
+            m_dryGain = std::min( 1.0f, m_dryGain + DryRise );
+            L[done + i] *= m_dryGain;
+            R[done + i] *= m_dryGain;
+        }
+        if ( take > 0 )
         {
-            std::fill( L + done + take, L + done + len, 0.0f );
-            std::fill( R + done + take, R + done + len, 0.0f );
+            m_lastOut[0] = L[done + take - 1];
+            m_lastOut[1] = R[done + take - 1];
+        }
+        if ( take < len )
+        {   // the last sample falls away instead of breaking off (25.12.2026: a card that hangs empties the ring first)
+            for ( int i = take; i < len; ++i )
+            {
+                L[done + i] = m_lastOut[0] *= DryFall;
+                R[done + i] = m_lastOut[1] *= DryFall;
+            }
+            m_dryGain = 0.0f;
             m_underruns.fetch_add( 1, std::memory_order_relaxed );
         }
         m_outPos.store( out + len, std::memory_order_release );
@@ -2221,8 +2319,9 @@ void Engine::loaderLoop()
                            [this]
                            {
                                return m_loaderQuit ||
-                                      ( m_deviceOpen && ( ( m_wantRoom >= 0 && m_wantRoom != m_readyRoom ) ||
-                                                          ( !m_wantKey.empty() && m_wantKey != m_readyKey ) ) );
+                                      ( m_deviceOpen &&
+                                        ( ( m_wantRoom >= 0 && m_wantRoom != m_readyRoom ) ||
+                                          ( !m_external && !m_wantKey.empty() && m_wantKey != m_readyKey ) ) );
                            } );
             if ( m_loaderQuit ) return;
             device = m_device.load();
@@ -2445,6 +2544,7 @@ bool Engine::waitCorpus( double seconds )
             const bool                   roomReady = m_wantRoom < 0 || m_readyRoom == m_wantRoom;
             if ( roomReady && ( m_external || ( m_readyKey == m_wantKey && m_loadingKey.empty() ) ) )
                 return m_external || m_readyGen.load() >= 0 || m_currentGen.load() >= 0;
+            if ( !m_cardError.empty() ) return false;
             m_loadCv.wait_for( lock, std::chrono::milliseconds( 50 ) );
         }
         if ( std::chrono::steady_clock::now() > end ) return false;
@@ -5042,7 +5142,7 @@ void Engine::renderBlock()
     {
         for ( auto &v : m_voices ) v = Voice{};
         m_pending.clear();
-        m_gpu.clearGrains();
+        if ( !m_cardFailed.load( std::memory_order_relaxed ) ) m_gpu.clearGrains();
         while ( !m_lives.empty() ) m_lives.pop();
         std::vector<int> all( m_used.size() );
         for ( size_t i = 0; i < all.size(); ++i ) all[i] = static_cast<int>( i );
@@ -5123,7 +5223,7 @@ void Engine::renderBlock()
             {
                 std::lock_guard<std::mutex> lock( m_loadMutex );
                 const bool                  roomReady = m_wantRoom < 0 || m_readyRoom == m_wantRoom;
-                if ( m_external || m_library.empty() ||
+                if ( m_external || m_library.empty() || !m_deviceOpen ||
                      ( roomReady && m_loadingKey.empty() && m_readyKey == m_wantKey ) )
                     break;
                 if ( m_loaderWaits.load() ) break;   // it waits for this thread's grains to end: render on
@@ -5261,7 +5361,8 @@ void Engine::renderBlock()
     m_born.clear();
     for ( float &w : m_globalWalk ) walk( w, m_cur[ParamIdE::SWARM_RATE] * 0.5f, static_cast<float>( dt ), m_rng );
     buildChord();
-    const bool haveCorpus = m_currentGen.load() >= 0 && m_gpu.units( m_currentGen.load() ) > 0;
+    const bool haveCorpus = !m_cardFailed.load( std::memory_order_relaxed ) && m_currentGen.load() >= 0 &&
+                            m_gpu.units( m_currentGen.load() ) > 0;
     for ( int i = 0; i < MaxVoices; ++i )
     {
         Voice &v = m_voices[static_cast<size_t>( i )];
@@ -5351,8 +5452,10 @@ void Engine::renderBlock()
     }
 
     // 4. The GPU (the grains' layers by the mixer; the floor's and the sky's are scaled in mixDown).
-    bool rendered = false;
-    if ( layersAtOne( 0, LAYER_FLOOR ) )
+    bool       rendered = false;
+    const bool failNow = m_failAsked.load( std::memory_order_relaxed ) || ( m_failAt >= 0 && now >= m_failAt );
+    const bool toCard = !failNow && !m_cardFailed.load( std::memory_order_relaxed );
+    if ( toCard && layersAtOne( 0, LAYER_FLOOR ) )
         rendered = m_gpu.render( m_requests.data(), static_cast<int>( m_requests.size() ), m_highWater, m_gpuOut.data() );
     else
     {
@@ -5366,7 +5469,21 @@ void Engine::renderBlock()
         rendered = m_gpu.render( m_requests.data(), static_cast<int>( m_requests.size() ), m_highWater, m_gpuOut.data(),
                                  from, to );
     }
-    if ( !rendered ) std::fill( m_gpuOut.begin(), m_gpuOut.end(), 0.0f );
+    if ( rendered )
+    {
+        m_cardMisses = 0;
+        keepCard( n );
+    }
+    else
+    {
+        if ( !m_cardFailed.load( std::memory_order_relaxed ) &&
+             ( failNow || m_gpu.dead() || ++m_cardMisses >= CardMisses ) )
+            cardGone( now, failNow ? std::string( "a failure asked for by a test" ) : m_gpu.failure() );
+        if ( m_cardFailed.load( std::memory_order_relaxed ) )
+            endCard( now, n );
+        else
+            std::fill( m_gpuOut.begin(), m_gpuOut.end(), 0.0f );
+    }
     m_gpuMs.store( 0.98f * m_gpuMs.load( std::memory_order_relaxed ) + 0.02f * m_gpu.lastGpuMs(), std::memory_order_relaxed );
     m_birthRate.store( 0.995f * m_birthRate.load( std::memory_order_relaxed ) +
                            0.005f * static_cast<float>( m_requests.size() / dt ),
@@ -5374,7 +5491,7 @@ void Engine::renderBlock()
     m_liveView.store( static_cast<int>( m_lives.size() ), std::memory_order_relaxed );
 
     // what was chosen, for the panel
-    if ( const GrainChoice *ch = m_gpu.choices(); ch != nullptr && !m_born.empty() )
+    if ( const GrainChoice *ch = m_gpu.choices(); rendered && ch != nullptr && !m_born.empty() )
     {
         std::shared_ptr<const CorpusData> info;
         {
@@ -5497,11 +5614,15 @@ void Engine::renderBlock()
             m_heardFlux = sum > 1e-12 ? static_cast<float>( moved / sum ) : 0.0f;
         }
     }
+    const bool  ending = m_cardFailed.load( std::memory_order_relaxed );   // the whole mix with it: sub, sky, tails
+    const float fade = CardFadeSec * static_cast<float>( fs );
     for ( int i = 0; i < n; ++i )
     {
         const size_t at = static_cast<size_t>( ( now + i ) & m_ringMask ) * 2;
-        m_ring[at] = outL[i];
-        m_ring[at + 1] = outR[i];
+        const float  g =
+            ending ? 0.5f + 0.5f * std::cos( Pi * std::min( 1.0f, static_cast<float>( now + i - m_cardEnd ) / fade ) ) : 1.0f;
+        m_ring[at] = g * outL[i];
+        m_ring[at + 1] = g * outR[i];
     }
     m_nowView.store( static_cast<double>( now + n ) / fs, std::memory_order_relaxed );
     m_renderPos.store( now + n, std::memory_order_release );

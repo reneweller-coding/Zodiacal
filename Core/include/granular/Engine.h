@@ -289,6 +289,18 @@ public:
     int latencySamples() const;
     /** @return the card's name */
     std::string deviceName() const { return m_gpu.deviceName(); }
+    /**
+     * @brief Why the graphics card stopped while the engine played (25.12.2026): a driver reset or a lost card ends the
+     *        sound over CardFadeSec, the engine then stays silent and does not touch the card again. CUDA does not come
+     *        back within a process, so prepare() refuses from then on: the program has to be started again. Any thread
+     *        but the audio thread.
+     * @return CUDA's words, empty while all is well
+     */
+    std::string cardError() const;
+    /** @brief The next block as if the card had failed (the tests; $ZODIACAL_CARD_FAIL=<seconds> does it to a program). */
+    void failCard() { m_failAsked.store( true ); }
+    /** @brief How long the sound takes to end when the card fails, seconds. */
+    static constexpr float CardFadeSec = 4.0f;
 
     /**
      * @brief Sets a parameter (any thread).
@@ -717,6 +729,9 @@ private:
 
     void startWorker();
     void stopWorker();
+    void cardGone( std::int64_t now, const std::string &why );
+    void keepCard( int n );
+    void endCard( std::int64_t now, int n );
     void workerLoop();
     void loaderLoop();
     bool takeCard( std::uint32_t device, bool made );
@@ -807,6 +822,20 @@ private:
     std::thread               m_worker;               ///< the worker
     std::atomic<bool>         m_running{ false };     ///< the worker runs
     std::atomic<int>          m_underruns{ 0 };       ///< callbacks not filled
+    float                     m_lastOut[2] = {};      ///< process(): the last sample handed out, left and right ...
+    float                     m_dryGain = 1.0f;       ///< ... and its way back in after a callback not filled
+
+    // the card failing (25.12.2026)
+    static constexpr int      KeepFrames = 4096;      ///< samples of the card's output kept (a power of two): 85 ms
+    std::atomic<bool>         m_cardFailed{ false };  ///< it has: nothing goes to the card any more
+    std::string               m_cardError;            ///< cardError() (under m_loadMutex)
+    std::atomic<bool>         m_failAsked{ false };   ///< failCard()
+    std::int64_t              m_failAt = -1;          ///< $ZODIACAL_CARD_FAIL as a timeline sample, -1 none
+    int                       m_cardMisses = 0;       ///< blocks in a row the card did not render
+    std::int64_t              m_cardEnd = 0;          ///< the timeline sample it failed at
+    std::atomic<std::int64_t> m_silentFrom{ INT64_MAX };   ///< from this timeline sample on there is silence
+    std::vector<float>        m_keep;                 ///< its last output, OutChannels rings of KeepFrames
+    int                       m_keepAt = 0;           ///< where they are written
 
     // events
     static constexpr std::uint32_t QueueSize = 4096;   ///< events in flight (a power of two)
