@@ -8,6 +8,8 @@
 #   Tools/render   zodi_render: the instrument offline, a preset or a chord into a WAV, and its loudness
 #   Tools/corpus   make_catalog.py: Noctuary's catalogue as Core/src/Catalog.inc
 #   Tools/presets  make_presets.py: the factory bank as Core/src/Presets.inc
+#   Tools/renderapp  Zodiacal Journeys: the journeys rendered into files, a small program (needs JUCE)
+#   Tools/manual   make_manual.py: docs/manual from the same texts as the panel's help
 #   Tests/         granular_selftest
 #   Plugin/        JUCE VST3 + Standalone
 #
@@ -133,6 +135,9 @@ endif()
 if(GRANULAR_BUILD_PLUGIN)
     family_juce(${GRANULAR_JUCE_TAG})
     add_subdirectory(Plugin)
+    # Zodiacal Journeys: the journeys rendered into WAV, FLAC, Ogg Vorbis or MP3, faster than real time (25.12.2026), on
+    # the family's render app (Tools/renderapp/RenderKit.h).
+    add_subdirectory(Tools/renderapp)
     if(GRANULAR_BUILD_TOOLS)
         set(GRANULAR_PLUGINVAL "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/pluginval/pluginval.exe")
         if(NOT EXISTS "${GRANULAR_PLUGINVAL}")

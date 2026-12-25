@@ -18,12 +18,19 @@
  *     zodi_render --preset 0 --cast auto     the cast (27.11.2026): guests by the preset map's rule (its 3rd, 8th and
  *         16th nearest); --cast "Name;Name;Name" by hand; --cast off (the default) none; --cast-only 2 every
  *         conductor's note on guest 2 (0 home), for the level check; --trace then shows each voice's sound
- *     zodi_render --list | --library
+ *     zodi_render --journey "Bells - Night" --out night.wav   a journey as the instrument plays it (25.12.2026,
+ *         JourneyWalk.h): a built-in one by its name or number, or a .journey file; --seed fixes its dwells, --passes N
+ *         goes round a cyclic one N times, --seconds renders only its beginning, --cast off plays it without guests,
+ *         --never "Name;Name" passes those presets by. Zodiacal Journeys (Tools/renderapp) writes FLAC and MP3 too.
+ *     zodi_render --list | --library | --list-journeys
+ *     zodi_render --dump-params   every parameter as JSON, its sentence with it (Tools/manual/make_manual.py)
  * @author Rene Weller
  */
 #include "granular/Cast.h"
 #include "granular/Catalog.h"
 #include "granular/Engine.h"
+#include "granular/Help.h"
+#include "granular/JourneyWalk.h"
 #include "granular/Loudness.h"
 #include "granular/Presets.h"
 
@@ -49,6 +56,78 @@ using namespace granular;
 
 namespace
 {
+/** @brief A 24-bit stereo WAV written as it is rendered: a journey lasts hours. */
+class WavFile
+{
+public:
+    /** @brief What a WAV's 32-bit sizes can hold, frames (about four hours at 48 kHz). */
+    static constexpr std::uint64_t MaxFrames = ( 0xFFFFFFFFull - 36 ) / 6;
+    /**
+     * @brief Opens the file.
+     * @param[in] path  the file
+     * @param[in] rate  sample rate
+     */
+    WavFile( const std::string &path, int rate ) : m_out( path, std::ios::binary ), m_rate( rate ) { header(); }
+    /**
+     * @brief Writes more of it.
+     * @param[in] L  left
+     * @param[in] R  right
+     * @param[in] n  samples
+     */
+    void add( const float *L, const float *R, size_t n )
+    {
+        m_bytes.resize( n * 6 );
+        for ( size_t i = 0; i < n; ++i )
+            for ( size_t c = 0; c < 2; ++c )
+            {
+                const float    x = std::max( -1.0f, std::min( 1.0f, c == 0 ? L[i] : R[i] ) );
+                const int32_t  v = static_cast<int32_t>( std::lrint( x * 8388607.0f ) );
+                unsigned char *p = &m_bytes[( i * 2 + c ) * 3];
+                p[0] = static_cast<unsigned char>( v & 0xFF );
+                p[1] = static_cast<unsigned char>( ( v >> 8 ) & 0xFF );
+                p[2] = static_cast<unsigned char>( ( v >> 16 ) & 0xFF );
+            }
+        m_out.write( reinterpret_cast<const char *>( m_bytes.data() ), static_cast<std::streamsize>( m_bytes.size() ) );
+        m_frames += n;
+    }
+    /**
+     * @brief Writes the sizes into the header.
+     * @return true when all of it was written
+     */
+    bool close()
+    {
+        m_out.seekp( 0 );
+        header();
+        m_out.close();
+        return !m_out.fail();
+    }
+
+private:
+    /** @brief The 44 bytes before the samples, for the frames written so far. */
+    void header()
+    {
+        const auto data = static_cast<std::uint32_t>( m_frames * 6 );
+        auto       u32 = [this]( std::uint32_t v ) { m_out.write( reinterpret_cast<const char *>( &v ), 4 ); };
+        auto       u16 = [this]( std::uint16_t v ) { m_out.write( reinterpret_cast<const char *>( &v ), 2 ); };
+        m_out.write( "RIFF", 4 );
+        u32( 36 + data );
+        m_out.write( "WAVEfmt ", 8 );
+        u32( 16 );
+        u16( 1 );
+        u16( 2 );
+        u32( static_cast<std::uint32_t>( m_rate ) );
+        u32( static_cast<std::uint32_t>( m_rate ) * 6 );
+        u16( 6 );
+        u16( 24 );
+        m_out.write( "data", 4 );
+        u32( data );
+    }
+    std::ofstream              m_out;          ///< the file
+    int                        m_rate;         ///< its sample rate
+    std::uint64_t              m_frames = 0;   ///< frames written
+    std::vector<unsigned char> m_bytes;        ///< the samples as bytes
+};
+
 /**
  * @brief Writes a 24-bit stereo WAV.
  * @param[in] path  the file
@@ -59,36 +138,9 @@ namespace
  */
 bool writeWav( const std::string &path, const std::vector<float> &L, const std::vector<float> &R, int rate )
 {
-    std::ofstream o( path, std::ios::binary );
-    if ( !o ) return false;
-    const std::uint32_t frames = static_cast<std::uint32_t>( L.size() ), data = frames * 6;
-    auto u32 = [&o]( std::uint32_t v ) { o.write( reinterpret_cast<const char *>( &v ), 4 ); };
-    auto u16 = [&o]( std::uint16_t v ) { o.write( reinterpret_cast<const char *>( &v ), 2 ); };
-    o.write( "RIFF", 4 );
-    u32( 36 + data );
-    o.write( "WAVEfmt ", 8 );
-    u32( 16 );
-    u16( 1 );
-    u16( 2 );
-    u32( static_cast<std::uint32_t>( rate ) );
-    u32( static_cast<std::uint32_t>( rate ) * 6 );
-    u16( 6 );
-    u16( 24 );
-    o.write( "data", 4 );
-    u32( data );
-    std::vector<unsigned char> buf( static_cast<size_t>( data ) );
-    for ( std::uint32_t i = 0; i < frames; ++i )
-        for ( int c = 0; c < 2; ++c )
-        {
-            const float   x = std::max( -1.0f, std::min( 1.0f, c == 0 ? L[i] : R[i] ) );
-            const int32_t v = static_cast<int32_t>( std::lrint( x * 8388607.0f ) );
-            unsigned char *p = &buf[( static_cast<size_t>( i ) * 2 + c ) * 3];
-            p[0] = static_cast<unsigned char>( v & 0xFF );
-            p[1] = static_cast<unsigned char>( ( v >> 8 ) & 0xFF );
-            p[2] = static_cast<unsigned char>( ( v >> 16 ) & 0xFF );
-        }
-    o.write( reinterpret_cast<const char *>( buf.data() ), static_cast<std::streamsize>( buf.size() ) );
-    return static_cast<bool>( o );
+    WavFile w( path, rate );
+    w.add( L.data(), R.data(), L.size() );
+    return w.close();
 }
 
 /** @brief What a stretch sounds like, for the preset map (make_map.py). */
@@ -251,7 +303,25 @@ struct Options
     std::string                                      m_cast = "off";   ///< --cast: auto, off or names by ";"
     int                                              m_castOnly = -1;  ///< --cast-only: every conductor's note on it
     int                                              m_home = -1;      ///< the preset's index (for --cast auto)
+    std::string                                      m_journey;           ///< --journey: its name, number or file
+    int                                              m_passes = 1;        ///< --passes: a cyclic journey's rounds
+    std::string                                      m_never;             ///< --never: presets passed by, by ";"
+    bool                                             m_haveSeconds = false;   ///< --seconds was given
 };
+
+/**
+ * @brief The names in a list parted by semicolons.
+ * @param[in] text  the list
+ * @return them
+ */
+std::vector<std::string> names( const std::string &text )
+{
+    std::vector<std::string> out;
+    std::stringstream        ss( text );
+    for ( std::string n; std::getline( ss, n, ';' ); )
+        if ( !n.empty() ) out.push_back( n );
+    return out;
+}
 
 /**
  * @brief The guests --cast names.
@@ -265,9 +335,9 @@ std::vector<CastGuest> castFor( const Options &o )
         n = mapCastPool( o.m_home, idx );
     else if ( o.m_cast != "off" && !o.m_cast.empty() )
     {
-        std::stringstream ss( o.m_cast );
-        for ( std::string name; std::getline( ss, name, ';' ) && n < MaxGuests; )
+        for ( const std::string &name : names( o.m_cast ) )
         {
+            if ( n >= MaxGuests ) break;
             const int i = findPreset( name );
             if ( i >= 0 )
                 idx[n++] = i;
@@ -400,6 +470,125 @@ bool valuesFor( const Options &o, ParamValues &out )
     parseValues( text, out );
     return true;
 }
+
+/**
+ * @brief The journey --journey names: a built-in one by its name or number, else a file.
+ * @param[in]  what  the name, the number or the path
+ * @param[out] j     receives it
+ * @return true when there is one
+ */
+bool findJourney( const std::string &what, Journey &j )
+{
+    char      *end = nullptr;
+    const long number = std::strtol( what.c_str(), &end, 10 );
+    if ( !what.empty() && *end == 0 && number >= 0 && number < numBuiltinJourneys() )
+        return j.parse( builtinJourneyText( static_cast<int>( number ) ) );
+    for ( int i = 0; i < numBuiltinJourneys(); ++i )
+        if ( j.parse( builtinJourneyText( i ) ) && j.m_name == what ) return true;
+    return j.load( what.c_str() ) && !j.m_steps.empty();
+}
+
+/**
+ * @brief Renders a journey, as the instrument plays it (JourneyRender), straight into its file.
+ * @param[in] o  the options
+ * @return the program's exit code
+ */
+int renderJourney( const Options &o )
+{
+    Journey j;
+    if ( !findJourney( o.m_journey, j ) )
+    {
+        std::fprintf( stderr, "no journey \"%s\" (--list-journeys names them)\n", o.m_journey.c_str() );
+        return 1;
+    }
+    JourneyRenderSetup setup;
+    setup.m_seed = o.m_seed;
+    setup.m_passes = o.m_passes;
+    setup.m_cast = o.m_cast != "off";
+    setup.m_never = names( o.m_never );
+    std::string   why;
+    JourneyRender r( j, setup, why );
+    if ( !r.ok() )
+    {
+        std::fprintf( stderr, "%s\n", why.c_str() );
+        return 1;
+    }
+    const double seconds = o.m_haveSeconds ? std::min( o.m_seconds, r.seconds() ) : r.seconds();
+    const auto   frames = static_cast<std::uint64_t>( seconds * DefaultSampleRate );
+    if ( !o.m_out.empty() && frames > WavFile::MaxFrames )
+    {
+        std::fprintf( stderr, "%s lasts %s, more than a WAV file holds (four hours): --seconds, or Zodiacal Journeys\n",
+                      j.m_name.c_str(), Journey::timeText( seconds ).c_str() );
+        return 1;
+    }
+    std::unique_ptr<WavFile> out;
+    if ( !o.m_out.empty() ) out = std::make_unique<WavFile>( o.m_out, static_cast<int>( DefaultSampleRate ) );
+    auto tell = [&]( double at )
+    {
+        const JourneyMove &m = r.move();
+        std::string        with;
+        for ( const CastGuest &g : m.m_guests ) with += ( with.empty() ? "  with " : ", " ) + g.m_name;
+        std::printf( "%9s  %3d  %-28s key %2.0f  glide %5.1f s%s\n", Journey::timeText( at ).c_str(), m.m_index + 1,
+                     m.m_step.m_preset.c_str(), m.m_sound.m_values[ParamIdE::ROOT], at > 0.0 ? m.m_glide : 0.0,
+                     with.c_str() );
+        std::fflush( stdout );
+    };
+    std::printf( "%s: %zu steps, %s\n", j.m_name.c_str(), j.m_steps.size(), Journey::timeText( seconds ).c_str() );
+    tell( 0.0 );
+    std::vector<float> l( static_cast<size_t>( setup.m_maxBlock ) ), rr( static_cast<size_t>( setup.m_maxBlock ) );
+    for ( std::uint64_t done = 0; done < frames; )
+    {
+        const int n = static_cast<int>( std::min<std::uint64_t>( setup.m_maxBlock, frames - done ) );
+        if ( r.render( l.data(), rr.data(), n ) ) tell( static_cast<double>( done ) / DefaultSampleRate );
+        if ( out ) out->add( l.data(), rr.data(), static_cast<size_t>( n ) );
+        done += static_cast<std::uint64_t>( n );
+    }
+    if ( out && !out->close() )
+    {
+        std::fprintf( stderr, "could not write %s\n", o.m_out.c_str() );
+        return 1;
+    }
+    return 0;
+}
+
+/**
+ * @brief A text as a JSON string.
+ * @param[in] text  the text (ASCII or UTF-8)
+ * @return it in quotes
+ */
+std::string json( const char *text )
+{
+    std::string s = "\"";
+    for ( const char *p = text; *p; ++p )
+    {
+        if ( *p == '"' || *p == '\\' ) s += '\\';
+        s += *p;
+    }
+    return s + "\"";
+}
+
+/** @brief Every parameter as JSON: what the manual's tables are made of. */
+void dumpParams()
+{
+    std::printf( "[\n" );
+    for ( int i = 0; i < NumParams; ++i )
+    {
+        const auto       id = static_cast<ParamIdE>( i );
+        const ParamDesc &d = paramDesc( id );
+        const char      *kind = d.m_kind == ParamKindE::CHOICE   ? "choice"
+                                : d.m_kind == ParamKindE::TOGGLE ? "switch"
+                                : d.m_integer                    ? "whole"
+                                                                 : "number";
+        std::printf( "  { \"key\": %s, \"name\": %s, \"host\": %s, \"section\": %s, \"kind\": \"%s\", \"min\": %g, "
+                     "\"max\": %g, \"default\": %g, \"unit\": %s, \"kept\": %s, \"target\": %s, \"choices\": [",
+                     json( d.m_key ).c_str(), json( d.m_name ).c_str(), json( hostName( id ) ).c_str(),
+                     json( d.m_group ).c_str(), kind, d.m_min, d.m_max, d.m_def, json( d.m_unit ).c_str(),
+                     keptByPresets( id ) ? "true" : "false", isModTarget( id ) ? "true" : "false" );
+        for ( int k = 0; k < d.m_numChoices; ++k ) std::printf( "%s%s", k ? ", " : "", json( d.m_choices[k] ).c_str() );
+        std::printf( "], \"help\": %s }%s\n", json( paramHelp( id ) ).c_str(), i + 1 < NumParams ? "," : "" );
+    }
+    std::printf( "]\n" );
+}
 }   // namespace
 
 /**
@@ -411,6 +600,7 @@ bool valuesFor( const Options &o, ParamValues &out )
 int main( int argc, char **argv )
 {
     Options o;
+    bool    castNamed = false;   // --cast was given
     for ( int i = 1; i < argc; ++i )
     {
         const std::string a = argv[i];
@@ -422,7 +612,20 @@ int main( int argc, char **argv )
             const size_t      eq = kv.find( '=' );
             if ( eq != std::string::npos ) o.m_sets.push_back( { kv.substr( 0, eq ), kv.substr( eq + 1 ) } );
         }
-        else if ( a == "--seconds" ) o.m_seconds = std::atof( next().c_str() );
+        else if ( a == "--seconds" )
+        {
+            o.m_seconds = std::atof( next().c_str() );
+            o.m_haveSeconds = true;
+        }
+        else if ( a == "--journey" )
+        {
+            o.m_journey = next();
+            if ( o.m_cast == "off" && !castNamed ) o.m_cast = "auto";   // a journey has its cast unless told otherwise
+        }
+        else if ( a == "--passes" )
+            o.m_passes = std::max( 1, std::atoi( next().c_str() ) );
+        else if ( a == "--never" )
+            o.m_never = next();
         else if ( a == "--warmup" ) o.m_warmup = std::atof( next().c_str() );
         else if ( a == "--out" ) o.m_out = next();
         else if ( a == "--seed" ) o.m_seed = std::strtoull( next().c_str(), nullptr, 0 );
@@ -442,7 +645,10 @@ int main( int argc, char **argv )
             o.m_traceEvery = std::max( 0.1, std::atof( next().c_str() ) );
         }
         else if ( a == "--cast" )
+        {
             o.m_cast = next();
+            castNamed = true;
+        }
         else if ( a == "--cast-only" )
             o.m_castOnly = std::atoi( next().c_str() );
         else if ( a == "--no-ceiling" )
@@ -462,6 +668,19 @@ int main( int argc, char **argv )
             for ( int p = 0; p < numPresets(); ++p ) std::printf( "%3d  %-28s %s\n", p, factoryPreset( p ).m_name, factoryPreset( p ).m_group );
             return 0;
         }
+        else if ( a == "--list-journeys" )
+        {
+            for ( int k = 0; k < numBuiltinJourneys(); ++k )
+                if ( Journey j; j.parse( builtinJourneyText( k ) ) )
+                    std::printf( "%3d  %-34s %2zu steps, about %s\n", k, j.m_name.c_str(), j.m_steps.size(),
+                                 Journey::timeText( j.meanLength() ).c_str() );
+            return 0;
+        }
+        else if ( a == "--dump-params" )
+        {
+            dumpParams();
+            return 0;
+        }
         else if ( a == "--library" )
         {
             const std::string lib = findLibrary();
@@ -476,6 +695,8 @@ int main( int argc, char **argv )
             return 2;
         }
     }
+
+    if ( !o.m_journey.empty() ) return renderJourney( o );
 
     if ( !o.m_bank.empty() )
     {                                              // every preset as played, resumable: what the file has is kept
