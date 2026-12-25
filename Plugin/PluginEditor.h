@@ -304,8 +304,6 @@ private:
     void showHelp( bool on );
     /** @brief The settings' menu under its sign. */
     void showSettings();
-    /** @brief The panel with the settings' menu open and "Night and listening" beside it (the shot mode). @return it */
-    juce::Image settingsPicture();
     /** @brief The first steps. */
     void startTour();
     /** @brief The search over everything (Ctrl+K). */
@@ -373,7 +371,8 @@ private:
     void setInspector( bool open );
 
     ZodiacalProcessor                       &m_proc;          ///< the processor
-    zodiacalui::Look                         m_look;          ///< the family's look in Zodiacal's colours
+    /// the look, the menus' too; first, so it outlives every component that uses it
+    juce::SharedResourcePointer<frame::HouseLook<zodiacalui::Look>> m_house;
     frame::Backdrop                          m_backdrop;      ///< the picture behind
     juce::Rectangle<float>                   m_logoArea;      ///< where the logo is drawn
     juce::Label                              m_title;         ///< the name

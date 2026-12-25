@@ -483,6 +483,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     }
     for ( auto &b : m_floorBuf ) b.assign( static_cast<size_t>( n ), 0.0f );
     for ( auto &b : m_skyBuf ) b.assign( static_cast<size_t>( n ), 0.0f );
+    for ( auto &b : m_scoreWas ) b.assign( static_cast<size_t>( n ), 0.0f );
     {   // the layers' mixer (18.12.2026): a prepared engine starts where Mute and Solo stand, without a fade
         const unsigned mute = m_layerMute.load( std::memory_order_relaxed ),
                        solo = m_layerSolo.load( std::memory_order_relaxed );
@@ -2030,6 +2031,7 @@ void Engine::startNearVoice( const NearNote &e )
     v = Voice{};
     v.m_note = e.m_note;
     v.m_source = NearSource;
+    v.m_kind = e.m_ghost ? 3 : m_near.kind();
     v.m_vel = std::clamp( e.m_velocity, 0.0f, 1.0f );
     v.m_age = ++m_voiceClock;
     v.m_plane = 0;
@@ -2844,6 +2846,86 @@ EngineStats Engine::stats() const
     return s;
 }
 
+/**
+ * @brief The end of a block for a visualiser: the notes as they were heard in it, and the meters.
+ * @param[in] n  samples in the block
+ */
+void Engine::scoreStep( int n )
+{
+    for ( ScoreMeter *m : { &m_scoreGrains, &m_scoreFloor, &m_scoreSky } ) m->close( n, m_cfg.m_sampleRate );
+    m_scoreGroundHz.store( static_cast<float>( m_cur[ParamIdE::SUB] > 0.0f && m_subHz > 0.0 ? m_subHz
+                                               : m_groundNote >= 0                          ? frequencyOf( m_groundNote )
+                                                                                            : 0.0 ),
+                           std::memory_order_relaxed );
+    size_t at = 0;
+    auto   put = [this, &at]( bool on, float hz, float gain, std::uint32_t born, int layer, int kind )
+    {
+        ScoreView &s = m_scoreView[at++];
+        s.m_gain.store( gain, std::memory_order_relaxed );
+        s.m_born.store( born, std::memory_order_relaxed );
+        s.m_layer.store( layer, std::memory_order_relaxed );
+        s.m_kind.store( kind, std::memory_order_relaxed );
+        s.m_hz.store( on ? hz : 0.0f, std::memory_order_relaxed );
+    };
+    auto voice = [&put]( const Voice &v, int layer )
+    { put( v.m_note >= 0 && v.m_env > 0.0f, v.m_heardHz, v.m_heardGain, v.m_age, layer, v.m_kind ); };
+    for ( const Voice &v : m_voices )
+        voice( v, v.m_source == GRAIN_CONDUCTOR ? LAYER_CONDUCTOR
+                  : v.m_source == GRAIN_SECOND  ? LAYER_SECOND
+                                                : LAYER_PLAYED );
+    for ( const Voice &v : m_figVoices ) voice( v, LAYER_FIGURES );
+    for ( const Voice &v : m_bed ) voice( v, LAYER_BED );
+    const std::int64_t now = m_renderPos.load( std::memory_order_relaxed );
+    for ( const ScoreDrop &d : m_scoreDrops )
+    {   // a drop is struck and dies away over its grain
+        const double all = static_cast<double>( d.m_to - d.m_from );
+        const float  left = all > 0.0 ? static_cast<float>( static_cast<double>( d.m_to - now ) / all ) : 0.0f;
+        put( left > 0.0f && now + n >= d.m_from, d.m_hz, d.m_gain * std::clamp( left, 0.0f, 1.0f ), d.m_born,
+             LAYER_DROPS, 0 );
+    }
+}
+
+int Engine::scoreNotes( ScoreNote *out, int most ) const
+{
+    static const char *const Near[] = { "bell", "lead", "seq", "bell" };   // by the event's kind, as in Noctuary
+    int                      n = 0;
+    std::uint32_t            slot = 0;
+    for ( const ScoreView &s : m_scoreView )
+    {
+        const float hz = s.m_hz.load( std::memory_order_relaxed );
+        const int   layer = s.m_layer.load( std::memory_order_relaxed );
+        ++slot;
+        if ( hz <= 0.0f || layer == LAYER_BED || n >= most ) continue;
+        out[n++] = { slot, s.m_born.load( std::memory_order_relaxed ), static_cast<double>( hz ),
+                     s.m_gain.load( std::memory_order_relaxed ),
+                     layer == LAYER_FIGURES  ? Near[std::clamp( s.m_kind.load( std::memory_order_relaxed ), 0, 3 )]
+                     : layer == LAYER_DROPS  ? "bell"
+                     : layer == LAYER_PLAYED ? "keys"
+                                             : "pad" };
+    }
+    const float hz = m_scoreGroundHz.load( std::memory_order_relaxed );
+    if ( n < most && hz > 0.0f )   // the floor: one drone that glides, as loud as it is measured
+        out[n++] = { 0u, 0u, static_cast<double>( hz ), 2.0f * std::sqrt( m_scoreFloor.layer( "" ).m_power ),
+                     "foundation" };
+    return n;
+}
+
+void Engine::scoreLayers( ScoreLayer *out ) const
+{
+    static const char *const Names[NumLayers] = { "Conductor pad", "Second pad", "Played pad", "Near voices",
+                                                  "Drops",         "Bed pad",    "Foundation", "Sky" };
+    static_assert( static_cast<int>( NumLayers ) == ScoreLayers, "a layer of the protocol for every one of the mixer's" );
+    ScoreShares shares;
+    for ( const ScoreView &s : m_scoreView )
+        if ( const float hz = s.m_hz.load( std::memory_order_relaxed ); hz > 0.0f )
+            shares.add( s.m_layer.load( std::memory_order_relaxed ), s.m_gain.load( std::memory_order_relaxed ),
+                        static_cast<double>( hz ) );
+    const ScoreLayer grains = m_scoreGrains.layer( "" );
+    for ( int k = 0; k < LAYER_FLOOR; ++k ) out[k] = shares.of( k, grains, Names[k] );
+    out[LAYER_FLOOR] = m_scoreFloor.layer( Names[LAYER_FLOOR] );
+    out[LAYER_SKY] = m_scoreSky.layer( Names[LAYER_SKY] );
+}
+
 int Engine::sounding( int *notes, float *gains, int *sounds ) const
 {
     int n = 0;
@@ -3167,6 +3249,8 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     const double pitchHz =
         ConcertA * std::exp2( ( static_cast<double>( v.m_note ) - 69.0 + 0.01 * ( tune + centsOff + ( figure ? v.m_bend : 0.0f ) ) ) /
                            12.0 );
+    v.m_heardHz = static_cast<float>( pitchHz );
+    v.m_heardGain = level * std::sqrt( overlap ) / VoiceLevel;
     auto cloud = [&]( GrainRequest &q )
     {
         // not the ground's nor the bed's (01.12.2026): their few long grains have no noise to lose; on one phase the
@@ -3619,6 +3703,13 @@ void Engine::scheduleDrops( int n )
     r.m_flags = REQ_OCTAVE;
     r.m_gen = birthGen();
     pushRequest( r, r.m_gen, DropStream, pan, r.m_centre, len, gain );
+    {   // for a visualiser (ScoreNotes.h)
+        const std::int64_t from = m_renderPos.load( std::memory_order_relaxed ) + onset;
+        m_scoreDrops[m_scoreDropCount % ScoreDrops] = { static_cast<float>( frequencyOf( note ) ), gain / VoiceLevel,
+                                                        from, from + static_cast<std::int64_t>( len * fs ),
+                                                        m_scoreDropCount };
+        ++m_scoreDropCount;
+    }
     m_dropNote = note;   // the chord masks hold its partials open while it sounds
     m_dropLeft = static_cast<double>( onset ) + static_cast<double>( len * fs );
 }
@@ -4244,6 +4335,23 @@ void Engine::mixDown( int n )
         gr[i] = dr[i] + fr[i] + gpu[7 * n + i];
     }
     const float *clearL = gpu + 6 * n, *clearR = gpu + 7 * n;   // the near voices (Phase 7.3)
+    // a visualiser is told what sounds (ScoreNotes.h): what a stage adds to the planes is what they are after it, less
+    // what they were
+    const bool   score = m_scoreOn.load( std::memory_order_relaxed );
+    float *const planes[4] = { nl, nr, fl, fr };
+    auto         keepPlanes = [this, &planes, n]
+    {
+        for ( int c = 0; c < 4; ++c ) std::copy_n( planes[c], n, m_scoreWas[c].data() );
+    };
+    auto joined = [this, &planes, n]( ScoreMeter &meter )
+    {
+        for ( int c = 0; c < 4; ++c ) meter.addChange( planes[c], m_scoreWas[c].data(), n );
+    };
+    if ( score )
+    {
+        for ( int c : { 0, 1, 2, 3, 6, 7 } ) m_scoreGrains.add( gpu + c * n, n );
+        keepPlanes();
+    }
     {   // four sounds of space (02.12.2026, Sky.h: Saturn's radio, the Perseus groan, a star's light, the plasma):
         // into the near and far planes, before the effects, as the grains are
         SkyParams sp;
@@ -4278,6 +4386,7 @@ void Engine::mixDown( int n )
                     dst[c][i] += ramp( m_layerFrom[LAYER_SKY], m_layerGain[LAYER_SKY], i ) * sky[c][i];
         }
     }
+    if ( score ) joined( m_scoreSky );
 
     // The feedback loop's return (Noctuary's): what the last block wrote into the ring comes back into the near plane,
     // before the blur, the ensemble, the delays and the reverbs -- "after the reverb back before the filter". Throttled
@@ -4905,6 +5014,7 @@ void Engine::mixDown( int n )
         const float hold = std::exp( -1.0f / ( 0.5f * fs ) );
         const float att = 1.0f - std::exp( -1.0f / ( 0.005f * fs ) ), rel = 1.0f - std::exp( -1.0f / ( 0.5f * fs ) );
         const bool  floorAtOne = layersAtOne( LAYER_FLOOR, LAYER_FLOOR + 1 );
+        if ( score ) keepPlanes();
         for ( int i = 0; i < n; ++i )
         {
             const float l = keep * ( ground * gL[i] + sub * sL[i] ) + floor * oL[i];
@@ -4925,6 +5035,7 @@ void Engine::mixDown( int n )
                 nr[i] += r * m_floorLim * gm;
             }
         }
+        if ( score ) joined( m_scoreFloor );
     }
     // the tonal balance, on everything with the floor in it
     m_balance.set( cur( ParamIdE::BALANCE ) );
@@ -5707,6 +5818,7 @@ void Engine::renderBlock()
 
     // 5. The mix: the planes, the space, the floor, the master (mixDown).
     mixDown( n );
+    if ( m_scoreOn.load( std::memory_order_relaxed ) ) scoreStep( n );
     const float *outL = m_fx[0].data(), *outR = m_fx[1].data();
     {   // what the instrument hears of itself, for the Loudness and Heard Brightness sources; its loudness as before
         // the Master as set (Phase 7.4, 21.11.2026): the Master is the bank's level and the player's volume -- heard

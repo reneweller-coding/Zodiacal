@@ -11,6 +11,7 @@
 #include "Frame.h"
 #include "Jam.h"
 #include "NightDesk.h"
+#include "ScoreCues.h"
 #include "Relaunch.h"
 #include "granular/Engine.h"
 #include "granular/JourneyWalk.h"
@@ -326,6 +327,8 @@ public:
     void setJamHear( bool on );
     /** @brief The family jam's line for the panel. @return who leads, who follows, what is heard */
     juce::String jamStatus() const { return m_jam.status(); }
+    /** @brief The score cues for a visualiser (ScoreCues.h). @return their state for the settings' menu */
+    juce::String cueStatus() const { return m_cues != nullptr ? m_cues->status() : juce::String( "off" ); }
 
     /**
      * @brief The output's peaks since the last look, per side (the mixer's meter); they reset as they are read.
@@ -444,6 +447,8 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     /** @brief tick() by the computer's clock, ten times a second. */
     void timerCallback() override;
+    /** @brief What the instrument plays, for the visualiser. @param[out] now  receives it */
+    void fillScore( frame::ScoreCues::Now &now );
     /**
      * @brief Sets a sound's parameters and matrix and lets the engine glide there.
      * @param[in] s        the sound
@@ -541,6 +546,8 @@ private:
     bool                    m_restoring = false;    ///< an undo is setting the values: its gestures are no steps
     bool                    m_matrixOpen = false;   ///< editModText() has a step open
     double                  m_matrixAt = 0.0;       ///< when the matrix was last changed by hand (ms)
+
+    std::unique_ptr<frame::ScoreCues> m_cues;   ///< the score cues for a visualiser: last, it asks all the others
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( ZodiacalProcessor )
 };

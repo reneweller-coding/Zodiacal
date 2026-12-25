@@ -320,10 +320,10 @@ void ZodiacalEditor::showSettings()
                      std::max( MinHeight, juce::roundToInt( static_cast<float>( StartHeight ) * k ) ) );
     };
     m.m_headset = false;   // no hands from a headset here
+    m.m_cueStatus = [this] { return m_proc.cueStatus(); };   // notes and layers for a visualiser (ScoreCues.h)
     m.m_keys = keysInWords();   // the family's list names keys that do nothing here (Ctrl+E, MIDI learn)
     m.m_moreItems = [this]( juce::PopupMenu &menu )
     {
-        menu.setLookAndFeel( &m_look );
         m_proc.desk().fillMenu( menu );   // the sleep timer, the night's curve, quiet listening, the tape, the list
         if ( standalone() )
         {   // a failed card is dead for this process: only a new one plays again (Relaunch.h)
@@ -344,39 +344,6 @@ void ZodiacalEditor::showSettings()
                ( error.empty() ? juce::String() : "The engine is not running: " + juce::String( error ) );
     };
     m.show( m_settings );
-}
-
-juce::Image ZodiacalEditor::settingsPicture()
-{
-    juce::Image img = createComponentSnapshot( getLocalBounds() );
-    // the window of the menu opened last, drawn into the picture; it goes with the program
-    auto draw = [&img]( juce::Point<int> topRight )
-    {
-        auto &desk = juce::Desktop::getInstance();
-        for ( int i = desk.getNumComponents() - 1; i >= 0; --i )
-        {
-            juce::Component *menu = desk.getComponent( i );
-            if ( menu->getName() != "menu" ) continue;   // JUCE's name for it; its four shadows are windows too
-            const juce::Point<int> at( topRight.x - menu->getWidth(), topRight.y );
-            juce::Graphics         g( img );
-            g.drawImageAt( menu->createComponentSnapshot( menu->getLocalBounds() ), at.x, at.y );
-            return at;
-        }
-        return topRight;
-    };
-    showSettings();
-    const juce::Point<int> at = draw( { m_settings.getRight(), m_settings.getBottom() + 4 } );
-    juce::PopupMenu        menu;
-    m_proc.desk().fillMenu( menu );
-    juce::PopupMenu::MenuItemIterator it( menu );
-    if ( it.next() && it.getItem().subMenu != nullptr )
-    {   // "Night and listening", open beside it
-        juce::PopupMenu night( *it.getItem().subMenu );
-        night.setLookAndFeel( &getLookAndFeel() );
-        night.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &m_settings ) );
-        draw( { at.x - 4, at.y } );
-    }
-    return img;
 }
 
 void ZodiacalEditor::startTour()

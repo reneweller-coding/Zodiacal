@@ -1,5 +1,14 @@
 # Zodiacal: release notes
 
+## 1.2.0: the pictures see each note
+
+**KaleidoscopeEnhanced plays along** (Settings, Score cues for a visualiser; as in Noctuary). On the same computer it is
+told the key, a scene for every new preset, every note -- when it begins, glides, swells and ends, how loud it is and what
+plays it -- and the mixer's eight layers, how loud and how bright each is. Off until you switch it on; the sound is the same
+either way. A rendering with `--cues` writes the notes into a file beside them, `name.notes.tsv`.
+
+**The menus look like the instrument**: the panel's colours and type instead of the toolkit's grey.
+
 ## 1.1.0 (25.12.2026): an instrument that explains itself, a night's listening, your own recordings
 
 **Zodiacal explains itself.** Every one of its 311 knobs says in a sentence or two what it does to the sound and when to

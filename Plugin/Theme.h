@@ -44,19 +44,11 @@ void drawLogo( juce::Graphics &g, juce::Rectangle<float> r );
 /** @return the skin */
 const frame::Skin &skin();
 
-/** @brief The family's look in Zodiacal's colours, its menus on a full ground: nothing under them shines through. */
-class Look final : public frame::LookAndFeel
+/** @brief The family's look in Zodiacal's colours. */
+struct Look final : frame::LookAndFeel
 {
-public:
     /** @brief The look, drawing with skin(). */
-    Look();
-    /**
-     * @brief The ground of a menu and its hairline.
-     * @param[in,out] g       the graphics context
-     * @param[in]     width   the menu's width
-     * @param[in]     height  its height
-     */
-    void drawPopupMenuBackground( juce::Graphics &g, int width, int height ) override;
+    Look() : frame::LookAndFeel( zodiacalui::skin() ) {}   // named in full: the base has a skin() too
 };
 
 }   // namespace zodiacalui

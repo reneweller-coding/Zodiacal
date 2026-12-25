@@ -52,6 +52,7 @@
 #include "granular/Near.h"
 #include "granular/Oversample.h"
 #include "granular/Params.h"
+#include "granular/ScoreNotes.h"
 #include "granular/Constants.h"
 #include "granular/Tuning.h"
 
@@ -472,6 +473,31 @@ public:
      */
     int sounding( int *notes, float *gains, int *sounds = nullptr ) const;
     /**
+     * @brief Listens to the layers of the sound for scoreNotes() and scoreLayers(), or stops. Any thread. It changes not
+     *        a sample; while it is off it costs nothing.
+     * @param[in] on  whether to listen
+     */
+    void setScoreMeters( bool on )
+    {
+        if ( on && !m_scoreOn.load( std::memory_order_relaxed ) )   // what sounded when it last listened is long over
+            for ( ScoreView &s : m_scoreView ) s.m_hz.store( 0.0f, std::memory_order_relaxed );
+        m_scoreOn.store( on, std::memory_order_relaxed );
+    }
+    /**
+     * @brief The notes that sound, for a visualiser (25.12.2026, ScoreNotes.h): the voices', the figures' and near
+     *        events', the drops and the floor's. The bed sounds the chord's own notes, so it is a layer only. Any thread.
+     * @param[out] out   receives them
+     * @param[in]  most  room in out
+     * @return how many were written
+     */
+    int scoreNotes( ScoreNote *out, int most ) const;
+    /**
+     * @brief The mixer's eight layers as they stand, for the same: the grains as they came from the card, shared out by
+     *        their notes, the floor and the sky each by itself.
+     * @param[out] out  receives ScoreLayers entries, a LayerE each
+     */
+    void scoreLayers( ScoreLayer *out ) const;
+    /**
      * @brief The cast's pool (27.11.2026, PLAN_MOTION M1/M8): up to MaxGuests guests, from the next block on. A guest's
      *        place is given to another preset only while no voice plays it (the request waits otherwise); its clips
      *        load behind home's. An empty pool: no guests, and the instrument plays as before. Any thread but the
@@ -770,6 +796,9 @@ private:
         std::uint32_t m_tmplHash = 0;    ///< its template's hash (a new chord makes it choose anew)
         int           m_anchorGen = -1;   ///< the generation its anchor chose from
         std::uint32_t m_age = 0;         ///< when it began (for stealing the oldest)
+        float         m_heardHz = 0.0f;     ///< the pitch it sounded at in the last block (scoreNotes)
+        float         m_heardGain = 0.0f;   ///< ... and how loud, 1 a voice at full
+        int           m_kind = 1;           ///< a figure's voice: 0 a near Note, 1 a tune, 2 a sequence step, 3 its ghost
     };
     /** @brief A grain's life, for freeing its slot. */
     struct Life
@@ -1363,6 +1392,37 @@ private:
     float m_layerFrom[NumLayers] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };   ///< at the block's start
     std::atomic<float> m_layerView[NumLayers] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };   ///< layerGain()
     std::vector<float> m_skyBuf[4];   ///< the sky alone while the mixer fades it (near L R, far L R)
+
+    // what sounds, for a visualiser (25.12.2026, ScoreNotes.h)
+    static constexpr int ScoreDrops = 4;   ///< drops told about at once
+    /** @brief A note as scoreNotes() shows it, written once a block. */
+    struct ScoreView
+    {
+        std::atomic<float>         m_hz{ 0.0f };     ///< its pitch, 0 silent
+        std::atomic<float>         m_gain{ 0.0f };   ///< how loud
+        std::atomic<std::uint32_t> m_born{ 0 };      ///< which of its slot's notes
+        std::atomic<int>           m_layer{ 0 };     ///< its LayerE
+        std::atomic<int>           m_kind{ 1 };      ///< a figure's: Voice::m_kind
+    };
+    /** @brief A drop that sounds. */
+    struct ScoreDrop
+    {
+        float         m_hz = 0.0f;     ///< its pitch
+        float         m_gain = 0.0f;   ///< its level
+        std::int64_t  m_from = 0;      ///< the timeline sample it began at
+        std::int64_t  m_to = 0;        ///< ... and ends at
+        std::uint32_t m_born = 0;      ///< its number
+    };
+    void scoreStep( int n );
+    std::atomic<bool> m_scoreOn{ false };        ///< a visualiser listens (setScoreMeters)
+    ScoreMeter        m_scoreGrains;             ///< all the grains but the floor's
+    ScoreMeter        m_scoreFloor;              ///< the floor
+    ScoreMeter        m_scoreSky;                ///< the sky
+    std::vector<float> m_scoreWas[4];            ///< the planes before a part joined them (near, far; left, right)
+    std::atomic<float> m_scoreGroundHz{ 0.0f };   ///< the floor's pitch, 0 none
+    ScoreDrop         m_scoreDrops[ScoreDrops];  ///< the last drops
+    std::uint32_t     m_scoreDropCount = 0;      ///< drops so far
+    ScoreView         m_scoreView[MaxVoices + FigureVoices + BedVoices + ScoreDrops];   ///< the notes
     /**
      * @param[in] first  the first layer
      * @param[in] last   one past the last

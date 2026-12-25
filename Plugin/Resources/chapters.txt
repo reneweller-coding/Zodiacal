@@ -208,6 +208,11 @@ Mute and Solo are for listening. They are no part of the sound: no preset, proje
 == The family jam | | ==
 Noctuary, Empyrean and Zodiacal can play together over the network of the house. One leads, the others follow: they keep their root on the leader's, and with "Hear leader" their conductors also weigh the notes the leader sounds, so that nothing rubs. Press Jam in the header and choose; it is off until you do.
 
+== Pictures to the music | | ==
+KaleidoscopeEnhanced, a visualiser of its own, can be told what Zodiacal plays. Settings, Score cues for a visualiser: from then on it is told, on the same computer, the key, a new scene for every new preset, every note -- when it begins, glides, swells and ends, how loud it is and what plays it -- and the layers of the sound, how loud and how bright each is: the mixer's eight. So a soft bell over a drone is seen as well as heard. It is off until you switch it on, and the sound is the same either way.
+
+The line in the menu says how much has been sent, and to which port: 9000, where Kaleidoscope listens. A rendering with --cues track.cues.tsv writes the notes beside the cues, into track.notes.tsv, for a film made afterwards.
+
 == When there is no sound | | ==
 The red line under the header names the reason when the engine could not start -- no NVIDIA card, a driver too old, or another fault of the card -- and when the card has stopped while playing.
 

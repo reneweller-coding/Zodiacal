@@ -89,6 +89,10 @@ on an RTX 5090 only; on a smaller card lower Density.
 - **Family jam** (after Noctuary and Empyrean): **Jam** in the header -- lead the other instruments of the family on
   the network, or follow one: a follower keeps its root on the leader's, and with "Hear leader" (on by default) its
   conductors weigh the notes the leader sounds too. Off by default; off, nothing changes.
+- **Score cues for a visualiser** (Settings, off by default):
+  [KaleidoscopeEnhanced](https://github.com/reneweller-coding/KaleidoscopeEnhanced) on the same computer is told the key,
+  the scenes, every note and the mixer's eight layers, and its pictures answer them. The renderer's `--cues` writes the
+  same into files.
 - **Cast** (27.11.2026): up to three guest presets -- a journey's other steps, or the preset's neighbours on the map --
   lend their clips and grain shape to some of the conductors' notes: the first conductor's and the low register's to
   one sound, the second's and the high register's to another, recast with every piece the harmonic frame plays.
@@ -123,7 +127,7 @@ steps. For scripts:
 
 ```
 ZodiacalJourneys --list
-ZodiacalJourneys --render "Whole Night: Voices" --format flac --seed 7 --out night.flac --cues night.txt
+ZodiacalJourneys --render "Whole Night: Voices" --format flac --seed 7 --out night.flac --cues night.cues.tsv
 zodi_render --journey "Whole Night: Voices" --seed 7 --out night.wav
 ```
 

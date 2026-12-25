@@ -512,7 +512,7 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
       m_live( [&proc]( int id ) { return proc.engine().playedNorm( static_cast<granular::ParamIdE>( id ) ); } ),
       m_keyboard( proc.keys(), juce::MidiKeyboardComponent::horizontalKeyboard )
 {
-    setLookAndFeel( &m_look );
+    setLookAndFeel( &m_house->m_look );
     m_title.setText( "ZODIACAL", juce::dontSendNotification );
     m_title.setFont( juce::FontOptions( "Segoe UI Light", 26.0f, juce::Font::plain ).withKerningFactor( 0.3f ) );
     m_title.setColour( juce::Label::textColourId, zodiacalui::colour::Accent );
@@ -671,7 +671,6 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
     };
     m_actions.m_more = [this]( juce::PopupMenu &m, int id )
     {
-        m.setLookAndFeel( &m_look );   // a menu does not take the look of what it belongs to
         knobmod::addMenuItems( m_proc, m, id );
     };
     m_dock = std::make_unique<ModDock>( m_proc );
@@ -1183,7 +1182,7 @@ public:
 
 void ZodiacalEditor::toggleMixer()
 {
-    if ( m_mixer == nullptr ) m_mixer = std::make_unique<MixerWindow>( m_proc, m_look );
+    if ( m_mixer == nullptr ) m_mixer = std::make_unique<MixerWindow>( m_proc, m_house->m_look );
     m_mixer->setVisible( !m_mixer->isVisible() );
     if ( m_mixer->isVisible() ) m_mixer->toFront( true );
 }
@@ -1191,7 +1190,6 @@ void ZodiacalEditor::toggleMixer()
 void ZodiacalEditor::showSaveMenu()
 {
     juce::PopupMenu    m;
-    m.setLookAndFeel( &m_look );
     const juce::String own = m_proc.currentUserPreset();
     const juce::File   ownFile = m_proc.currentUserFile();
     m.addItem( own.isNotEmpty() ? "Save \"" + own + "\"" : juce::String( "Save" ), own.isNotEmpty(), false,
@@ -1271,7 +1269,6 @@ void ZodiacalEditor::showJamMenu()
     const frame::Settings &s = frame::Settings::of( ZodiacalProcessor::App );
     const RT               role = s.jamRole();
     juce::PopupMenu        m;
-    m.setLookAndFeel( &m_look );
     m.addSectionHeader( "Family jam: " + m_proc.jamStatus() );
     m.addItem( "Off", true, role == RT::OFF, [this] { m_proc.setJamRole( RT::OFF ); } );
     m.addItem( "Lead: the others follow this root and hear its notes", true, role == RT::LEAD,
@@ -1357,7 +1354,7 @@ void ZodiacalEditor::timerCallback()
             }
         }
         else if ( m_shotWhat == "settings" )
-            write( settingsPicture(), m_shot );
+            write( frame::settingsPicture( *this, m_settings, [this] { showSettings(); }, m_proc.desk() ), m_shot );
         else
         {
             if ( m_shotWhat == "say" && m_proc.desk().m_onSay )
@@ -1558,7 +1555,6 @@ void MorphPage::choosePreset( int slot )
 {
     juce::Component::SafePointer<MorphPage> self( this );
     juce::PopupMenu                         m = bankMenu();
-    m.setLookAndFeel( &getLookAndFeel() );
     m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &m_slots[slot & 1].m_fromPreset ),
                      [self, slot]( int id )
                      {

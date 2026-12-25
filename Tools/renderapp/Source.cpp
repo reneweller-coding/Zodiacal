@@ -13,6 +13,7 @@
  * @author Rene Weller
  */
 #include "RenderKit.h"
+#include "granular/Engine.h"
 #include "granular/JourneyWalk.h"
 #include "granular/Params.h"
 
@@ -133,6 +134,13 @@ public:
             if ( k + 1 < per * passes && !p.advance( p.remaining(), st, fade ) ) break;
         }
         if ( m_fade > 0.0 ) sheet.section( std::max( 0.0, seconds() - m_fade ), "Outro", 0.2 );
+    }
+
+    void listen() override { m_render->engine().setScoreMeters( true ); }
+    int sounding( granular::ScoreNote *notes, int most, granular::ScoreLayer *layers ) override
+    {
+        m_render->engine().scoreLayers( layers );
+        return m_render->engine().scoreNotes( notes, most );
     }
 
 private:

@@ -87,6 +87,9 @@ ZodiacalProcessor::ZodiacalProcessor()
         m_cameBack = m_back != nullptr;
     }
     startTimerHz( 10 );
+    m_cues = std::make_unique<frame::ScoreCues>( frame::ScoreCues::Host{
+        App, "/phos", [this]( frame::ScoreCues::Now &now ) { fillScore( now ); },
+        [this]( bool on ) { m_engine.setScoreMeters( on ); } } );
 }
 
 void ZodiacalProcessor::openDesk()
@@ -97,7 +100,6 @@ void ZodiacalProcessor::openDesk()
     h.m_playing = [this] { return m_userPreset.isNotEmpty() ? m_userPreset : getProgramName( m_program ); };
     h.m_journeyRuns = [this] { return m_journey.running(); };
     h.m_nightLeft = [this] { return nightLeft(); };
-    h.m_goesRound = false;   // the built-in ones are nights with a morning (25.12.2026)
     h.m_journeyRound = [this] { return m_journey.player().journey().m_cyclic; };
     h.m_roundChanged = [this] { m_journey.setCyclic( m_desk->goesRound( false ) ); };
     h.m_sleep = [this]
@@ -243,8 +245,19 @@ int ZodiacalProcessor::stepPreset( int dir )
     return ( ( from + dir ) % n + n ) % n;   // every one marked: the next in the bank, as before
 }
 
+void ZodiacalProcessor::fillScore( frame::ScoreCues::Now &now )
+{
+    now.m_root = ( ( m_engine.conductorRoot() % 12 ) + 12 ) % 12;
+    const int scale = juce::roundToInt( m_raw[static_cast<size_t>( ParamIdE::SCALE )]->load() );
+    now.m_tuning = granular::ScaleNames[std::clamp( scale, 0, granular::NumScaleChoices - 1 )];
+    now.m_scene = m_userPreset.isNotEmpty() ? m_userPreset : getProgramName( m_program );
+    now.m_count = m_engine.scoreNotes( now.m_notes, granular::ScoreHeardMost );
+    m_engine.scoreLayers( now.m_layers );
+}
+
 ZodiacalProcessor::~ZodiacalProcessor()
 {
+    m_cues.reset();   // first: it asks the engine
     stopTimer();
     for ( auto *p : getParameters() ) p->removeListener( this );
 }
@@ -363,6 +376,7 @@ void ZodiacalProcessor::processBlock( juce::AudioBuffer<float> &buffer, juce::Mi
     if ( buffer.getNumChannels() >= 2 )
     {
         m_engine.process( buffer.getWritePointer( 0 ), buffer.getWritePointer( 1 ), n );
+        m_cues->alive();   // a visualiser is told what sounds only while something does
         // last of all: the tape, quiet listening, the night's curve, the sleep timer
         m_desk->process( buffer.getWritePointer( 0 ), buffer.getWritePointer( 1 ), n );
     }
