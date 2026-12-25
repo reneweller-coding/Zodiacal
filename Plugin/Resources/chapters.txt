@@ -11,7 +11,7 @@ It plays by itself or under your hands. The conductor is Noctuary's: a chord in 
 It comes as a standalone program, as a VST3 plug-in, with a program that renders whole nights into files (Zodiacal Journeys), and with a renderer for the command line (zodi_render).
 
 == First sound | | ==
-Start the program. The conductor is on, and the first chord arrives as soon as the first recordings are on the graphics card. If nothing comes, the red line under the header says why; the last chapter goes through the reasons.
+Start the program. The conductor is on, and the first chord arrives as soon as the first recordings are on the graphics card. If nothing comes, the red line under the header says why; the chapter "When there is no sound" goes through the reasons.
 
 Choose another preset: open the box in the header, step with the arrows beside it, or press Browse. A preset with other recordings has to read them first; until they are there the old ones play on, and then the sound moves over.
 

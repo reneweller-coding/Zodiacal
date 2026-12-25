@@ -31,7 +31,7 @@ CSS = """
 body { font: 10.5pt/1.55 "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #15171c; background: #fff; margin: 0 auto; max-width: 190mm; }
 h1 { font-size: 26pt; margin: 0 0 2mm 0; letter-spacing: 1.5pt; color: #8a5a1c; }
 h2 { font-size: 16pt; margin: 0 0 3mm 0; padding-bottom: 2mm; border-bottom: 1px solid #e0d6c6; color: #8a5a1c; }
-h3 { font-size: 10.5pt; margin: 5mm 0 1mm 0; color: #4b5a7a; letter-spacing: 0.6pt; text-transform: uppercase; }
+h3 { font-size: 10.5pt; margin: 5mm 0 1mm 0; color: #4b5a7a; letter-spacing: 0.6pt; text-transform: uppercase; break-after: avoid; }
 p { margin: 0 0 3.2mm 0; }
 pre { font: 9pt/1.45 Consolas, monospace; background: #f6f2ea; padding: 2.5mm 4mm; margin: 0 0 3.2mm 0; border-radius: 3px; }
 .cover { page-break-after: always; text-align: center; padding-top: 22mm; }
@@ -49,12 +49,17 @@ table { border-collapse: collapse; width: 100%; font-size: 9pt; line-height: 1.4
 th { text-align: left; color: #555b66; font-weight: 600; border-bottom: 1px solid #bfb39d; padding: 1mm 1.5mm; }
 td { border-bottom: 1px solid #eee7da; padding: 1mm 1.5mm; vertical-align: top; }
 tr { break-inside: avoid; }
+thead { display: table-header-group; break-inside: avoid; }
+tbody tr:first-child { break-before: avoid; }
+.whole { break-inside: avoid; }
 td.name { width: 27mm; font-weight: 600; }
 td.range { width: 36mm; color: #555b66; }
 """
 
 # The families whose members are alike: the key's beginning -> how many there are (Core/src/Params.cpp).
 FAMILIES = {"lfo": 8, "env": 6, "macro": 8}
+# The longest box a page break may not go through, in rows.
+WHOLE = 10
 
 APPENDIX_MIDI = [
     ("Notes", "play beside the conductor; velocity changes the level as Velocity says and is a source of the matrix"),
@@ -129,8 +134,13 @@ def pages():
 
 
 def number(x):
-    """A number as a table shows it: short."""
-    return "%.4g" % x
+    """A number as a table shows it: short, a large whole one written out."""
+    return "%d" % x if abs(x) >= 1000 and x == int(x) else "%.4g" % x
+
+
+def prose(s):
+    """A text as HTML, the sources' " -- " as a dash."""
+    return re.sub(r"(?<=\s)--(?=[\s,.;:)])", "\u2013", html.escape(s))
 
 
 def range_text(p):
@@ -159,13 +169,15 @@ def rows(params):
             name = re.sub(r"\b1\b", "1 .. %d" % FAMILIES[m.group(1)], name)
             text = text.replace(of + " 1", of + " N")
         out.append("<tr><td class='name'>%s</td><td class='range'>%s</td><td>%s</td></tr>"
-                   % (html.escape(name), html.escape(range_text(p)), html.escape(text)))
+                   % (html.escape(name), html.escape(range_text(p)), prose(text)))
     return "".join(out)
 
 
 def table(box, params):
-    """One box's parameters as a table."""
-    return "<h3>%s</h3><table><tr><th>Knob</th><th>Range</th><th>What it does</th></tr>%s</table>" % (html.escape(box), rows(params))
+    """One box's parameters as a table: a small one stays on one page, a long one repeats its head on the next."""
+    body = rows(params)
+    return ("<div%s><h3>%s</h3><table><thead><tr><th>Knob</th><th>Range</th><th>What it does</th></tr></thead><tbody>%s"
+            "</tbody></table></div>" % (" class='whole'" if body.count("<tr>") <= WHOLE else "", html.escape(box), body))
 
 
 def bank():
@@ -270,7 +282,7 @@ def main():
     for i, c in enumerate(chs):
         parts.append("<div class='chapter' id='c%d'><h2>%s</h2>" % (i, html.escape(c["title"])))
         for kind, text in c["parts"]:
-            parts.append(shot(text) if kind == "picture" else "<%s>%s</%s>" % (kind, html.escape(text), kind))
+            parts.append(shot(text) if kind == "picture" else "<%s>%s</%s>" % (kind, prose(text) if kind == "p" else html.escape(text), kind))
         for page in c["pages"]:
             parts.append(shot("page-" + page))
         for b in c["boxes"]:
@@ -282,7 +294,7 @@ def main():
     parts.append("<div class='chapter' id='c%d'><h2>MIDI</h2><table><tr><th>Message</th><th>What it does</th></tr>%s</table></div>"
                  % (n, pairs(APPENDIX_MIDI)))
     parts.append("<div class='chapter' id='c%d'><h2>The bank's corners</h2><p>%s presets: each corner of the library with %d of them, "
-                 "in the moods %s. The browser in the program lists them all.</p><table><tr><th>Corner</th><th>Some of its presets</th></tr>%s</table></div>"
+                 "in the moods %s. The browser in the program lists them all.</p><table><thead><tr><th>Corner</th><th>Some of its presets</th></tr></thead><tbody>%s</tbody></table></div>"
                  % (n + 1, format(count, ","), count // max(1, len(corners)), html.escape(", ".join(moods)),
                     pairs([(k, ", ".join(v[:6]) + ", ...") for k, v in corners.items()])))
     parts.append("<div class='chapter' id='c%d'><h2>What it needs</h2><table>%s</table></div>" % (n + 2, pairs(APPENDIX_NEEDS)))
