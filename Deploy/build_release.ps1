@@ -10,8 +10,10 @@
       2. run the tests (ctest: the self-test, the shared files in sync, the music audit, pluginval at strictness 10), unless
          -SkipTests; then pluginval twice more with seeds of its own (a parameter missing from the state can pass
          one seed by coincidence)
-      3. the pictures of the README, with the release's standalone (ZODIACAL_SHOT); there is no manual yet
-      4. stage what is installed under dist\stage, and nothing else (the instrument and zodi_render)
+      3. the pictures and the manual: Tools\manual\make_shots.py with the release's standalone (ZODIACAL_SHOT),
+         make_manual.py with its zodi_render
+      4. stage what is installed under dist\stage, and nothing else (the instrument, zodi_render, Zodiacal Journeys,
+         the manual)
       5. check the stage: every file there, the binaries without a DLL dependency on the MSVC or the CUDA runtime
          (nvcuda.dll, the driver's, is loaded at run time and is the only thing the card needs)
       6. SHA256SUMS.txt, the portable zip, and the setup with Inno Setup (ISCC), unless -NoSetup
@@ -50,6 +52,7 @@ $render = Join-Path $build "Release\zodi_render.exe"
 $art = Join-Path $build "Plugin\$($product)_artefacts\Release"
 $standalone = Join-Path $art "Standalone\$product.exe"
 $vst3 = Join-Path $art "VST3\$product.vst3"
+$journeys = Join-Path $build "Tools\renderapp\ZodiacalJourneys_artefacts\Release\ZodiacalJourneys.exe"
 
 # 2. Tests, and pluginval with two more seeds.
 if (-not $SkipTests) {
@@ -69,17 +72,13 @@ if (-not $SkipTests) {
     }
 }
 
-# 3. The pictures of the README, from this build (docs\screenshots), silent: the program ends by itself.
-New-Item -ItemType Directory -Force (Join-Path $root "docs\screenshots") | Out-Null
-foreach ($shot in @("Panel.png;0", "Browser.png;0;browser", "Mixer.png;0;mixer")) {
-    $png = Join-Path $root ("docs\screenshots\" + ($shot -split ";")[0])
-    if (Test-Path $png) { Remove-Item $png }
-    $env:ZODIACAL_SHOT = (Join-Path $root "docs\screenshots\") + $shot
-    $p = Start-Process -FilePath $standalone -PassThru
-    if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "the picture $shot was not taken in three minutes" }
-    if (-not (Test-Path $png)) { throw "no picture $png" }
-}
-Remove-Item Env:ZODIACAL_SHOT
+# 3. The pictures (docs\screenshots) and the manual, from this build; silent, the program ends by itself.
+& python (Join-Path $root "Tools\manual\make_shots.py") $standalone
+if ($LASTEXITCODE -ne 0) { throw "screenshots failed" }
+& python (Join-Path $root "Tools\manual\make_manual.py") --render $render
+if ($LASTEXITCODE -ne 0) { throw "manual failed" }
+$manual = Join-Path $root "docs\manual\$product-Manual.pdf"
+if (-not (Test-Path $manual)) { throw "no manual PDF (Edge or Chrome prints it)" }
 
 # 4. Stage.
 $stage = Join-Path $root "dist\stage"
@@ -88,16 +87,18 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item $standalone $stage
 Copy-Item -Recurse $vst3 $stage
 Copy-Item $render $stage
+Copy-Item $journeys $stage
+Copy-Item $manual $stage
 Copy-Item (Join-Path $deploy "zodiacal.ico") $stage
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $stage "LICENSE.txt")
 Copy-Item (Join-Path $root "README.md") (Join-Path $stage "README.txt")
 
 # 5. Check: the files, and no dependency on the dynamic MSVC runtime or on a CUDA runtime DLL.
-$expected = @("$product.exe", "zodi_render.exe", "$product.vst3", "zodiacal.ico", "LICENSE.txt", "README.txt")
+$expected = @("$product.exe", "zodi_render.exe", "ZodiacalJourneys.exe", "$product.vst3", "$product-Manual.pdf", "zodiacal.ico", "LICENSE.txt", "README.txt")
 foreach ($f in $expected) { if (-not (Test-Path (Join-Path $stage $f))) { throw "missing in the stage: $f" } }
 $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($dumpbin) {
-    $binaries = @((Join-Path $stage "$product.exe"), (Join-Path $stage "zodi_render.exe")) +
+    $binaries = @((Join-Path $stage "$product.exe"), (Join-Path $stage "zodi_render.exe"), (Join-Path $stage "ZodiacalJourneys.exe")) +
                 @(Get-ChildItem -Recurse (Join-Path $stage "$product.vst3") -Filter *.vst3 -File | ForEach-Object { $_.FullName })
     foreach ($b in $binaries) {
         $deps = & $dumpbin.FullName /DEPENDENTS $b | Select-String -Pattern "(?i)((vcruntime|msvcp)\d+.*|cudart\w*|cublas\w*|nvrtc\w*)\.dll"

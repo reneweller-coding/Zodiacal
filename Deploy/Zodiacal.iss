@@ -55,12 +55,16 @@ Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 en.CompStandalone=Standalone application
 en.CompVst3=VST3 plug-in (for a DAW)
 en.CompRender=Offline renderer (zodi_render, command line)
+en.CompJourneys=Zodiacal Journeys (journeys into WAV, FLAC, Ogg Vorbis or MP3)
+en.CompManual=Manual (PDF)
 en.TaskDesktop=Create a desktop shortcut
 en.NoAvx2=This processor reports no AVX2 support.%n%n{#AppName} is built for AVX2, which every x86-64 processor since 2013 has. Without it, it will not start.%n%nInstall anyway?
 en.NoCuda=No NVIDIA driver with CUDA was found on this computer.%n%n{#AppName} computes its grains on an NVIDIA GeForce RTX card (20 series or newer). Without one it starts, but stays silent.%n%nInstall anyway?
 de.CompStandalone=Eigenstaendiges Programm
 de.CompVst3=VST3-Plugin (fuer eine DAW)
 de.CompRender=Offline-Renderer (zodi_render, Kommandozeile)
+de.CompJourneys=Zodiacal Journeys (Journeys als WAV, FLAC, Ogg Vorbis oder MP3)
+de.CompManual=Handbuch (PDF)
 de.TaskDesktop=Verknuepfung auf dem Desktop anlegen
 de.NoAvx2=Dieser Prozessor meldet keine AVX2-Unterstuetzung.%n%n{#AppName} ist fuer AVX2 gebaut, das jeder x86-64-Prozessor seit 2013 hat. Ohne AVX2 startet es nicht.%n%nTrotzdem installieren?
 de.NoCuda=Auf diesem Computer wurde kein NVIDIA-Treiber mit CUDA gefunden.%n%n{#AppName} berechnet seine Klangkoerner auf einer NVIDIA-GeForce-RTX-Karte (Serie 20 oder neuer). Ohne eine solche startet es, bleibt aber stumm.%n%nTrotzdem installieren?
@@ -76,6 +80,8 @@ Name: "custom"; Description: "Custom"; Flags: iscustom
 Name: "standalone"; Description: "{cm:CompStandalone}"; Types: full custom; Flags: fixed
 Name: "vst3";       Description: "{cm:CompVst3}";       Types: full custom
 Name: "render";     Description: "{cm:CompRender}";     Types: full custom
+Name: "journeys";   Description: "{cm:CompJourneys}";   Types: full custom
+Name: "manual";     Description: "{cm:CompManual}";     Types: full custom
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked; Components: standalone
@@ -84,6 +90,7 @@ Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:Add
 ; Before a single file is copied: what this installer itself put there, so an update leaves nothing stale
 ; behind (the lesson Noctuary paid for).
 Type: filesandordirs; Name: "{autocf}\VST3\{#AppName}.vst3"
+Type: files;          Name: "{app}\{#AppName}-Manual.pdf"
 
 [Files]
 Source: "{#Stage}\{#AppName}.exe";          DestDir: "{app}";  Flags: ignoreversion; Components: standalone
@@ -92,10 +99,14 @@ Source: "{#Stage}\README.txt";              DestDir: "{app}";  Flags: ignorevers
 Source: "{#Stage}\LICENSE.txt";             DestDir: "{app}";  Flags: ignoreversion; Components: standalone
 Source: "{#Stage}\SHA256SUMS.txt";          DestDir: "{app}";  Flags: ignoreversion; Components: standalone
 Source: "{#Stage}\zodi_render.exe";      DestDir: "{app}";  Flags: ignoreversion; Components: render
+Source: "{#Stage}\ZodiacalJourneys.exe"; DestDir: "{app}";  Flags: ignoreversion; Components: journeys
+Source: "{#Stage}\{#AppName}-Manual.pdf";   DestDir: "{app}";  Flags: ignoreversion; Components: manual
 Source: "{#Stage}\{#AppName}.vst3\*";       DestDir: "{autocf}\VST3\{#AppName}.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: vst3
 
 [Icons]
 Name: "{autoprograms}\{#AppName}";          Filename: "{app}\{#AppName}.exe"; IconFilename: "{app}\zodiacal.ico"
+Name: "{autoprograms}\{#AppName} Manual";   Filename: "{app}\{#AppName}-Manual.pdf"; Components: manual
+Name: "{autoprograms}\{#AppName} Journeys"; Filename: "{app}\ZodiacalJourneys.exe"; IconFilename: "{app}\zodiacal.ico"; Components: journeys
 Name: "{autodesktop}\{#AppName}";           Filename: "{app}\{#AppName}.exe"; IconFilename: "{app}\zodiacal.ico"; Tasks: desktopicon
 
 [Run]

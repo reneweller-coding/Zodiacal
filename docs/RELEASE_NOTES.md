@@ -1,5 +1,27 @@
 # Zodiacal: release notes
 
+## 1.1.0 (not released yet)
+
+**Zodiacal explains itself.** Every one of its 316 knobs says in a sentence or two what it does to the sound and when to
+turn it: along the bottom of the window as you point at it, with its value and what moves it. F1 opens the help, the page
+in front knob by knob and the whole manual in chapters. A short tour shows the first steps.
+
+**A manual**, as PDF beside the program and as a page: from the first sound to every knob.
+
+**Undo.** Ctrl+Z takes back a knob, a preset or a row of the matrix, Ctrl+Y makes it again. A journey's step and the map
+are no steps; undo begins anew behind them.
+
+**Search.** Ctrl+K finds any knob, preset, journey or action. A knob's page opens and it lights up; "cutoff 800" sets it.
+
+**Settings**, behind the cog: the picture behind the panel, the overview over the pages, the window's size, full screen.
+
+**Zodiacal Journeys**, a program of its own, renders the journeys into WAV, FLAC, Ogg Vorbis or MP3, with a cue sheet, as
+the instrument would play them: step, glide, key, cast and near events come from the same function in both. Your own
+journeys are text files in Documents\Zodiacal\Journeys. zodi_render does the same with `--journey`.
+
+An error of the graphics card now has a line of its own under the header. In a window of the usual size there was no room
+for it and it could not be read.
+
 ## 1.0.1 (24.12.2026): a steadier bass, near figures clear of the chord
 
 **The near figures keep clear of the chord.** They no longer begin a close second -- half a tone to two and a half --

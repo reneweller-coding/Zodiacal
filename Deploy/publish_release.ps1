@@ -30,9 +30,11 @@ $Repo = "reneweller-coding/Zodiacal"
 # published under, and what the release text says about it.
 $Assets = @(
     @{ From = "dist\Zodiacal-{v}-Setup.exe"; As = "Zodiacal-{v}-Setup.exe";
-       Says = "installs the standalone, the VST3 and the renderer; the MSVC and the CUDA runtime are linked in" },
+       Says = "installs the standalone, the VST3, the renderer, Zodiacal Journeys and the manual; the MSVC and the CUDA runtime are linked in" },
     @{ From = "dist\Zodiacal-{v}-portable.zip"; As = "Zodiacal-{v}-portable.zip";
-       Says = "the same in one archive, nothing to install" }
+       Says = "the same in one archive, nothing to install" },
+    @{ From = "docs\manual\Zodiacal-Manual.pdf"; As = "Zodiacal-Manual.pdf";
+       Says = "every page of the panel as a picture, every knob with what it does" }
 )
 # Below the downloads.
 $Footer = @'
