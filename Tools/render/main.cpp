@@ -380,7 +380,8 @@ bool strandHeld( const CorpusData &c, const StrandChoice &s, StrandHeld &out )
     if ( s.m_unit < 0 || s.m_unit >= static_cast<int>( c.m_units.size() ) ) return false;
     const CorpusUnit &first = c.m_units[static_cast<size_t>( s.m_unit )];
     const CorpusClip &clip = c.m_clips[static_cast<size_t>( first.m_clip )];
-    const int         turn = ( static_cast<int>( std::lround( s.m_semis ) ) % 12 + 12 ) % 12;
+    const int         moved = static_cast<int>( std::lround( s.m_semis + 0.01f * ( first.m_tune - s.m_cents ) ) );
+    const int         turn = ( moved % 12 + 12 ) % 12;
     const double      perUnit = clip.m_rate / UnitHop;
     double            power = 0.0, foreign = 0.0, rub = 0.0, window = 0.0, past = 0.0, held = 0.0;
     const auto        level = [&]( size_t i )
@@ -409,7 +410,7 @@ bool strandHeld( const CorpusData &c, const StrandChoice &s, StrandHeld &out )
         for ( int j = 0; j < 12; ++j )
         {
             const int    note = ( j + turn ) % 12;
-            const double share = p * unit.m_chroma[j] * unit.m_chroma[j];
+            const double share = p * ( 1.0 - unit.m_noise ) * unit.m_chroma[j] * unit.m_chroma[j];   // noise is no note
             if ( s.m_template[note] >= 0.05f ) continue;
             foreign += share;
             if ( s.m_template[( note + 1 ) % 12] >= 0.05f || s.m_template[( note + 11 ) % 12] >= 0.05f ) rub += share;

@@ -246,7 +246,9 @@ struct StrandChoice
     int    m_note = 0;             ///< its voice's note, MIDI
     int    m_voice = 0;            ///< its voice
     int    m_unit = -1;            ///< the unit it begins at
-    float  m_semis = 0.0f;         ///< its transposition, cents of its voice in it
+    float  m_semis = 0.0f;         ///< its transposition, cents of its voice in it ...
+    float  m_cents = 0.0f;         ///< ... and those cents (a tuning, the detune): without them, and with the unit's own
+                                   ///< tune, it is the whole number of semitones its pitch classes moved by
     float  m_begin = 0.0f;         ///< the share of its life over when it begins (a voice's first strands: staggered)
     float  m_from = 0.0f;          ///< seconds of its clip from the unit to where its second grain reads on ...
     float  m_way = 0.0f;           ///< ... and it moves on by from there over its life, negative backwards

@@ -54,7 +54,7 @@ constexpr float StrandLiftDb = 2.6f;           ///< their level over the grains'
                                                ///< 2.4 .. 4.3 dB under it as strands (they read on into a recording's
                                                ///< decays, where grains chose its stronger places), median 2.6 -- the
                                                ///< bank's levels were measured with the grains
-constexpr float StrandPathLiftDb = 1.3f;       ///< the same for strands chosen by their whole stretch (25.12.2026):
+constexpr float StrandPathLiftDb = 1.9f;       ///< the same for strands chosen by their whole stretch (25.12.2026):
                                                ///< they no longer read into decays
 constexpr const char *MyRecordings = "My recordings";   ///< what the panel calls the player's own files
 constexpr int    DotsKept = 8192;          ///< grains the panel can be shown
@@ -3318,6 +3318,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
                         c.m_way = dir * p[ParamIdE::SCAN] * left;
                         c.m_life = left;
                         c.m_noise = r.m_noise;
+                        c.m_cents = r.m_cents;
                         std::memcpy( c.m_template, tmpl, sizeof( tmpl ) );
                         m_strandsBorn.push_back( { m_requests.size(), c } );
                     }

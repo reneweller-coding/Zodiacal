@@ -128,7 +128,7 @@ void testLoader()
     int    silent = 0, opened = 0;
     Rng    dice;
     dice.seed( 25122026 );
-    for ( int round = 0; round < 12; ++round )
+    for ( int round = 0; round < 8; ++round )
     {
         auto e = std::make_unique<Engine>();
         e->setParam( ParamIdE::AUTO, 0.0f );

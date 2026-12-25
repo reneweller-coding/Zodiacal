@@ -39,7 +39,7 @@ constexpr int   WsolaProducts = 1024;   ///< products a candidate's likeness sum
 constexpr float WsolaLeast = 0.004f;    ///< seconds of its clip a strand's grain may move by at least ...
 constexpr float WsolaMost = 0.02f;      ///< ... and at most (a period of its voice's pitch between)
 // a strand's choice (25.12.2026, pathCost). Set on 40 presets' palettes of 640 strands each, offline over the unit
-// cache (work/z1/sim.py): 8 points left a trace of what 16 and 32 do not, and one place a thread was as good as four
+// cache: 8 points left a trace of what 16 and 32 do not, and one place a thread was as good as four
 constexpr int   PathPoints = 16;        ///< points along the stretch a strand would read
 constexpr float RubCost = 1.0f;         ///< cost of power on a foreign note a semitone from one of the chord's (a tone
                                         ///< and a tritone less), beside ForeignCost
@@ -47,6 +47,10 @@ constexpr float FallCost = 0.05f;       ///< cost of a dB the strand falls under
 constexpr float FallFree = 1.0f;        ///< ... past the first
 constexpr float EndCost = 0.5f;         ///< cost of a strand that has reached its clip's end all its life
 constexpr float PathRise = 4.0f;        ///< a place louder than the first counts this much more at most (6 dB)
+constexpr float PathDice = 3.0f;        ///< the dice among the 256 stretches against the dice among the places: the
+                                        ///< stretches' costs lie further apart, and at one a palette narrowed to three
+                                        ///< quarters of its clips; at three it stays as wide as it was, and a stretch
+                                        ///< that leaves the chord wins in one of a hundred
 // Phase 7.2 (19.11.2026): harmony
 constexpr float ForeignCost = 1.5f;       ///< cost of a unit's power on notes its voice's template does not hold
 constexpr float ForeignEdge = 0.05f;      ///< a template weight under this is a foreign note
@@ -795,7 +799,7 @@ __global__ void __launch_bounds__( SelectThreads )
         }
         __syncthreads();
         if ( myUnit >= 0 )
-            myScore = myDraw - myMove -
+            myScore = PathDice * myDraw - myMove -
                       pathCost( r, tmpl, rubs, units, clips, myUnit, mySemis, harmonic, tonalAsk, foreignCost );
     }
     bestScore[tid] = myScore;
