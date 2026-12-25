@@ -10,6 +10,12 @@
 #include "granular/Cast.h"
 #include "granular/Presets.h"
 
+#if JucePlugin_Build_Standalone
+    #include <juce_audio_utils/juce_audio_utils.h>
+
+    #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>   // needs the one before
+#endif
+
 using granular::ParamDesc;
 using granular::ParamIdE;
 using granular::ParamKindE;
@@ -65,6 +71,15 @@ ZodiacalProcessor::ZodiacalProcessor()
     m_jam.setHear( frame::Settings::of( App ).jamHear() );   // "Hear leader" (plan E3): on by default
     for ( auto *p : getParameters() ) p->addListener( this );   // undo: the panel's gestures (parameterGestureChanged)
     forgetSteps();                                              // the first preset is where it begins
+#if JucePlugin_Build_Standalone
+    if ( auto *holder = juce::StandalonePluginHolder::getInstance();
+         testRun() && holder != nullptr && holder->settings != nullptr )
+    {   // JUCE saves the session and the window's place on closing: a test's or a picture's run gets a copy of the
+        // settings, without the player's last session (as in Noctuary)
+        holder->settings.setOwned( new juce::PropertySet( *holder->settings ) );
+        holder->settings->removeValue( "filterState" );
+    }
+#endif
     if ( wrapperType == wrapperType_Standalone && ( !testRun() || failCardAt() > 0.0 ) )
     {   // the process before this one lost its card and left a note: wait until it is gone, before the card is opened
         auto back = std::make_unique<frame::Relaunch>();

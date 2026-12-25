@@ -431,7 +431,7 @@ private:
     int                                      m_shotTicks = 0; ///< timer ticks since the shot mode began
     bool                                     m_shotPages = false;   ///< ... of every page
     juce::String                             m_shotWhat;            ///< ... with what over the panel
-    bool m_rememberSize = false;   ///< resized() keeps the window's size for the next opening (not in the shot mode)
+    bool m_rememberSize = false;   ///< resized() keeps the window's size for the next opening (not in a test's run)
     frame::PresetBrowser m_browser{ zodiacalui::skin(), "Zodiacal" };   ///< the bank by name, group, star, never again
     using IconE = frame::IconButton::IconE;                              ///< the signs of the header's buttons
     frame::IconButton    m_undo{ IconE::UNDO, "Undo (Ctrl+Z)" };         ///< takes the last step back

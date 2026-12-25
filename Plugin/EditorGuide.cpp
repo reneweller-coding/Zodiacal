@@ -172,13 +172,12 @@ void ZodiacalEditor::followGuide()
     m_redo.setEnabled( redo.isNotEmpty() );
     m_undo.setTooltip( undo.isEmpty() ? juce::String( "Nothing to undo (Ctrl+Z)" ) : "Undo: " + undo + " (Ctrl+Z)" );
     m_redo.setTooltip( redo.isEmpty() ? juce::String( "Nothing to redo (Ctrl+Y)" ) : "Redo: " + redo + " (Ctrl+Y)" );
-    // the first steps, once, on the first start (not in a test's run: the shot mode, GRANULAR_MUTE)
+    // the first steps, once, on the first start (not in a test's run)
     if ( m_tourWait >= 0 && ++m_tourWait > TourTicks )
     {
         m_tourWait = -1;
-        const bool test =
-            !m_rememberSize || juce::SystemStats::getEnvironmentVariable( "GRANULAR_MUTE", {} ).isNotEmpty();
-        if ( !test && standalone() && frame::Settings::of( ZodiacalProcessor::App ).value( "tourDone" ).isEmpty() )
+        if ( !ZodiacalProcessor::testRun() && standalone() &&
+             frame::Settings::of( ZodiacalProcessor::App ).value( "tourDone" ).isEmpty() )
             startTour();
     }
 }

@@ -278,6 +278,12 @@ public:
     frame::NightDesk &desk() { return *m_desk; }
     /** @brief How long the journey under way still lasts. @return seconds; negative without one, or when it goes round */
     double nightLeft() const;
+    /**
+     * @brief Whether this is a test's run (GRANULAR_MUTE) or one for a picture (ZODIACAL_SHOT): it writes neither the
+     *        player's settings nor the lists, starts no other process and takes no note left for the next one.
+     * @return true then
+     */
+    static bool testRun();
     /** @brief What is about to be done about a failed card, for the panel. @return "" when nothing is */
     juce::String relaunchText() const;
     /** @return the journey's player (its step, what is left of it) */
@@ -507,12 +513,6 @@ private:
     bool                    m_leaving = false;    ///< a new process has been started, this one ends
     /** @brief Makes the desk and tells it what plays here. */
     void openDesk();
-    /**
-     * @brief Whether this is a test's run (GRANULAR_MUTE) or one for a picture (ZODIACAL_SHOT): it neither writes the
-     *        player's lists nor starts another process, nor takes a note left for the next one.
-     * @return true then
-     */
-    static bool testRun();
     /**
      * @brief GRANULAR_FAIL_CARD=seconds: the card seems to fail after so long, to see what the panel does then and the
      *        restart that follows (in a silent run as well). Not once more in the process that took over.

@@ -707,8 +707,8 @@ ZodiacalEditor::ZodiacalEditor( ZodiacalProcessor &proc )
         const juce::Point<int> size = startSize();
         setSize( size.x, size.y );
     }
-    // From here on the size the player drags the window to is kept; the pictures' size is not a choice.
-    m_rememberSize = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isEmpty();
+    // From here on the size the player drags the window to is kept; a picture's or a test's size is not a choice.
+    m_rememberSize = !ZodiacalProcessor::testRun();
     // ZODIACAL_SHOT=<file.png>[;page[;browser|mixer|help|search|tour|settings|say[;folder]]]: a picture of the panel
     // once the corpus plays, then the program ends (silent); "browser" opens the preset browser over it (21.11.2026),
     // "mixer" pictures the mixer instead, "help", "search", "tour" and "settings" show those over it, "say" the line a
