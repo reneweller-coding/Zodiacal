@@ -20,7 +20,8 @@
  *         conductor's note on guest 2 (0 home), for the level check; --trace then shows each voice's sound
  *     zodi_render --preset 0 --strands       what the strands held over their lives (25.12.2026): power on foreign
  *         notes, the level's fall, strikes, the clip's end; --strand-log file.csv writes one line a strand.
- *         ZODIACAL_PATH=0 in the environment chooses them as until 1.0.1
+ *         ZODIACAL_PATH=0 in the environment chooses them as until 1.0.1; --path-dice W: what chance counts among
+ *         the stretches (Engine::setPathDice)
  *     zodi_render --preset 0 --recordings "D:/Field"   your own recordings in place of the palette (repeatable)
  *     zodi_render --journey "Glass & Ice - Night" --out night.wav   a journey as the instrument plays it
  *         (25.12.2026, JourneyWalk.h): a built-in one by its name or number, or a .journey file; --seed fixes its dwells, --passes N
@@ -310,6 +311,7 @@ struct Options
     int                                              m_home = -1;      ///< the preset's index (for --cast auto)
     bool                                             m_strands = false;   ///< --strands: what the strands held
     std::string                                      m_strandLog;         ///< --strand-log: one line a strand
+    double                                           m_pathDice = -1.0;   ///< --path-dice: below 0 the instrument's
     std::vector<std::string>                         m_recordings;        ///< --recordings: files or folders
     std::string                                      m_journey;           ///< --journey: its name, number or file
     int                                              m_passes = 1;        ///< --passes: a cyclic journey's rounds
@@ -494,6 +496,7 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
     if ( o.m_arrive >= 0 ) engine->setArriveMask( o.m_arrive );
     std::vector<StrandChoice> strands;
     if ( o.m_strands ) engine->logStrands( &strands );
+    if ( o.m_pathDice >= 0.0 ) engine->setPathDice( static_cast<float>( o.m_pathDice ) );
     if ( !o.m_recordings.empty() ) engine->setRecordings( o.m_recordings );
     const std::vector<CastGuest> guests = castFor( o );
     if ( !guests.empty() )
@@ -799,6 +802,8 @@ int main( int argc, char **argv )
             o.m_strands = true;
             o.m_strandLog = next();
         }
+        else if ( a == "--path-dice" )
+            o.m_pathDice = std::atof( next().c_str() );
         else if ( a == "--recordings" )
             o.m_recordings.push_back( next() );
         else if ( a == "--no-ceiling" )

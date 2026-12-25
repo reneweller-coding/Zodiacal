@@ -113,11 +113,19 @@ struct GrainRequest
     float         m_alignHz;        ///< REQ_ALIGN: its voice's pitch as heard (the note, its tuning and swarm), Hz
     float         m_alignPhase;     ///< REQ_ALIGN: the voice's running phase of m_alignHz at the onset, cycles
                                     ///< modulo eight (three octaves down still know where they are)
-    float         m_alignOverlap;   ///< REQ_ALIGN: how many of the voice's grains overlap (their level in phase)
+    float         m_alignOverlap;   ///< REQ_ALIGN: how many of the voice's grains overlap (their level in phase);
+                                    ///< REQ_PATH: what the dice count among the stretches (StrandPathDice)
     float         m_hop;            ///< REQ_STRAND following: samples since its strand's last grain began; m_alignHz
                                     ///< then holds its voice's pitch (the span it may move by to fit)
 };
 static_assert( sizeof( GrainRequest ) == 176, "one request is 176 bytes" );
+
+/** @brief The dice among the 256 stretches a strand may read against the dice among the places (25.12.2026): the
+ *         stretches' costs lie further apart, and the smaller this is, the fewer of a palette's clips are heard. Eight
+ *         held, tonal presets rendered for a minute each, against the choice until 1.0.1: at 3 the strands come from
+ *         0.66 as many clips (the effective number), at 6 from 0.75, at 10 from 0.81; but at 10 1.6 % of them read past
+ *         their clip's end and 0.6 % die away by more than 6 dB, at 6 0.7 and 0.1 % (11.5 and 11.4 % before). */
+constexpr float StrandPathDice = 6.0f;
 
 /** @brief What the GPU chose for a request (read back for the panel). */
 struct GrainChoice

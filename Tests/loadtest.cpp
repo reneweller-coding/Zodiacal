@@ -302,7 +302,8 @@ void testCardFails()
                    "the sound fades away: " + std::to_string( before ) + ", " + std::to_string( half ) + ", " +
                        std::to_string( end ) + " dB" );
             std::string why;
-            check( !e->cardError().empty() && !e->prepare( cfg, &why ) && why == e->cardError(),
+            const bool refused = !e->cardError().empty() && !e->prepare( cfg, &why ) && why == e->cardError();
+            check( refused,
                    "the card is not opened again by this engine, and it says so: " + why );
         }
     }

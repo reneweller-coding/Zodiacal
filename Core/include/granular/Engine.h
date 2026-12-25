@@ -601,6 +601,12 @@ public:
      */
     void setPathChoice( bool on ) { m_pathChoice.store( on, std::memory_order_relaxed ); }
     /**
+     * @brief What the dice count when a strand is chosen by its stretch (zodi_render --path-dice, to measure it; the
+     *        instrument leaves it at StrandPathDice). Any thread; the next strand takes it.
+     * @param[in] weight  0: the best stretch always; larger: more of the palette's clips, more strands with a fault
+     */
+    void setPathDice( float weight ) { m_pathDice.store( weight, std::memory_order_relaxed ); }
+    /**
      * @brief Writes down every strand chosen from here on (the tools; offline, between two process() calls).
      * @param[in] to  receives them (null: none any more)
      */
@@ -1104,6 +1110,7 @@ private:
     std::vector<GrainRequest>                 m_requests;     ///< this block's births
     std::vector<GrainDot>                     m_born;         ///< and what they are, for the panel
     std::atomic<bool>                         m_pathChoice{ true };       ///< setPathChoice()
+    std::atomic<float>                        m_pathDice{ StrandPathDice };   ///< setPathDice()
     std::vector<StrandChoice>                *m_strandLog = nullptr;      ///< logStrands()
     std::vector<std::pair<size_t, StrandChoice>> m_strandsBorn;           ///< this block's, with their request (the log)
     std::priority_queue<int, std::vector<int>, std::greater<int>> m_free;   ///< free slots, lowest first
