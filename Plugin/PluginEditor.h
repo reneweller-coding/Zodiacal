@@ -408,8 +408,10 @@ private:
      *  Harmony, Space, Modulation, Journeys, as in Noctuary's Pages and Empyrean's strip. */
     std::vector<TabSection>                  m_sections;
     static constexpr int                     TabRowH = 46;    ///< the tab row with its headings, px
-    static constexpr int                     StartWidth = 1180, StartHeight = 880;   ///< the window at first, px
-    static constexpr int                     MinWidth = 960, MinHeight = 700;        ///< and at least, px
+    static constexpr int                     StartWidth = 1180;    ///< the window's width at first, px
+    static constexpr int                     StartHeight = 880;    ///< the window's height at first, px
+    static constexpr int                     MinWidth = 960;       ///< the window's width at least, px
+    static constexpr int                     MinHeight = 700;      ///< the window's height at least, px
     static constexpr int                     TitleFrom = 1120;   ///< the window's width from which the name is written
     static constexpr int                     IconWidth = 28;     ///< one of the header's five signs, px
     static constexpr int                     InfoHeight = 38;    ///< the info line: a line for the value, one for the words
