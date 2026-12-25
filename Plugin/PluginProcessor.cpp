@@ -65,10 +65,11 @@ ZodiacalProcessor::ZodiacalProcessor()
     m_jam.setHear( frame::Settings::of( App ).jamHear() );   // "Hear leader" (plan E3): on by default
     for ( auto *p : getParameters() ) p->addListener( this );   // undo: the panel's gestures (parameterGestureChanged)
     forgetSteps();                                              // the first preset is where it begins
-    if ( wrapperType == wrapperType_Standalone )
+    if ( wrapperType == wrapperType_Standalone && ( !testRun() || failCardAt() > 0.0 ) )
     {   // the process before this one lost its card and left a note: wait until it is gone, before the card is opened
         auto back = std::make_unique<frame::Relaunch>();
         if ( frame::Relaunch::take( App, *back ) ) m_back = std::move( back );
+        m_cameBack = m_back != nullptr;
     }
     startTimerHz( 10 );
 }
@@ -110,10 +111,36 @@ void ZodiacalProcessor::openDesk()
         frame::PresetBrowser::setVerdict( App, BankKey, name, verdict );
         setNeverAgain( frame::PresetBrowser::neverAgain( App, BankKey ) );
     };
-    // not in a test's run (GRANULAR_MUTE) or for a picture (ZODIACAL_SHOT): the player's lists stay as they are
-    const bool test = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isNotEmpty() ||
-                      juce::SystemStats::getEnvironmentVariable( "GRANULAR_MUTE", {} ).isNotEmpty();
-    m_desk = std::make_unique<frame::NightDesk>( std::move( h ), !test );
+    m_desk = std::make_unique<frame::NightDesk>( std::move( h ), !testRun() );   // the player's lists stay as they are
+}
+
+bool ZodiacalProcessor::testRun()
+{
+    static const bool test = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isNotEmpty() ||
+                             juce::SystemStats::getEnvironmentVariable( "GRANULAR_MUTE", {} ).isNotEmpty();
+    return test;
+}
+
+double ZodiacalProcessor::failCardAt()
+{
+    return juce::SystemStats::getEnvironmentVariable( "GRANULAR_FAIL_CARD", {} ).getDoubleValue();
+}
+
+void ZodiacalProcessor::logTick()
+{
+    static const juce::String to = juce::SystemStats::getEnvironmentVariable( "GRANULAR_LOG", {} );
+    if ( to.isEmpty() ) return;
+    m_logPeak = std::max( { m_logPeak, m_peak[0].load(), m_peak[1].load() } );   // (the panel's meter takes them away)
+    if ( ++m_logTicks < 10 ) return;
+    const granular::CorpusStatus s = m_engine.corpusStatus();
+    const std::string            gone = m_engine.cardError();
+    juce::File( to ).appendText( juce::Time::getCurrentTime().formatted( "%H:%M:%S" ) + ( m_cameBack ? " back" : " first" ) +
+                                 ", " + ( m_userPreset.isNotEmpty() ? m_userPreset : getProgramName( m_program ) ) +
+                                 ( m_journey.running() ? ", step " + juce::String( m_journey.player().step() ) : "" ) +
+                                 ", palette " + juce::String( s.m_palette ) + ", meter " + juce::String( m_logPeak, 6 ) +
+                                 ", card: " + juce::String( gone.empty() ? "fine" : gone ) + " " + relaunchText() + "\n" );
+    m_logTicks = 0;
+    m_logPeak = 0.0f;
 }
 
 double ZodiacalProcessor::nightLeft() const
@@ -141,7 +168,9 @@ void ZodiacalProcessor::relaunchTick()
                          std::clamp( back->m_step, 0, static_cast<int>( j.m_steps.size() ) - 1 ) );
         return;
     }
-    if ( m_leaving || wrapperType != wrapperType_Standalone || m_cardLostAt < 0.0 || m_engine.cardError().empty() ) return;
+    if ( m_leaving || ( testRun() && failCardAt() <= 0.0 ) || wrapperType != wrapperType_Standalone || m_cardLostAt < 0.0 ||
+         m_engine.cardError().empty() )
+        return;
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     if ( m_cardLostAt == 0.0 )
         m_cardLostAt = frame::Settings::of( App ).value( "relaunch", "1" ).getIntValue() != 0 && frame::Relaunch::allowed( App )
@@ -218,6 +247,7 @@ void ZodiacalProcessor::prepareToPlay( double sampleRate, int samplesPerBlock )
         const std::lock_guard<std::mutex> lock( m_errorLock );
         m_error = m_engine.prepared() ? std::string() : error;
     }
+    if ( const double at = failCardAt(); at > 0.0 && !m_cameBack && m_engine.prepared() ) m_engine.failCardAfter( at );
     m_desk->prepare( sampleRate );
     setLatencySamples( m_engine.latencySamples() );
 }
@@ -901,6 +931,7 @@ void ZodiacalProcessor::timerCallback()
     const double dt = m_lastTick > 0.0 ? std::min( 1.0, ( now - m_lastTick ) * 0.001 ) : 0.0;
     m_lastTick = now;
     relaunchTick();
+    logTick();
     tick( now, dt );
 }
 

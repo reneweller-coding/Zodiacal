@@ -507,6 +507,23 @@ private:
     bool                    m_leaving = false;    ///< a new process has been started, this one ends
     /** @brief Makes the desk and tells it what plays here. */
     void openDesk();
+    /**
+     * @brief Whether this is a test's run (GRANULAR_MUTE) or one for a picture (ZODIACAL_SHOT): it neither writes the
+     *        player's lists nor starts another process, nor takes a note left for the next one.
+     * @return true then
+     */
+    static bool testRun();
+    /**
+     * @brief GRANULAR_FAIL_CARD=seconds: the card seems to fail after so long, to see what the panel does then and the
+     *        restart that follows (in a silent run as well). Not once more in the process that took over.
+     * @return the seconds, 0 none
+     */
+    static double failCardAt();
+    /** @brief GRANULAR_LOG=file: a line a second on what this process plays, for a test without a window. */
+    void logTick();
+    bool   m_cameBack = false;   ///< this process took over from one whose card had failed
+    int    m_logTicks = 0;       ///< the timer's ticks since the log's last line
+    float  m_logPeak = 0.0f;     ///< the loudest the meter has shown since
     /** @brief After a failed card the standalone starts itself again and plays on; the new one takes up what was left. */
     void relaunchTick();
     frame::JamBus           m_jam{ App };            ///< the family jam's bus (Jam.h)
