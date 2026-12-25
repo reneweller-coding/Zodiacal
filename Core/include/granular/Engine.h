@@ -204,9 +204,20 @@ struct CorpusStatus
     int         m_units = 0;              ///< its units (places a grain can start)
     double      m_seconds = 0.0;          ///< its audio, seconds
     int         m_failed = 0;             ///< clips that could not be read
+    std::string m_palette;                ///< the palette playing, by name ("" none)
+    std::string m_wanted;                 ///< the palette asked for that could not be had ("" all well): the one playing
+                                          ///< plays on
+    std::string m_why;                    ///< and why
     std::string m_key;                    ///< what it was made from
     std::string m_library;                ///< where the library is
 };
+/**
+ * @brief What is missing of the corpus and what plays instead, in one short line for the panel (25.12.2026: a palette
+ *        whose clips are not on the disk left the old one playing without a word).
+ * @param[in] s  where the corpus stands
+ * @return the line, empty when nothing is missing
+ */
+std::string corpusNote( const CorpusStatus &s );
 /** @var CorpusStatus::StateE::NONE
  *  @brief Nothing asked for yet. */
 /** @var CorpusStatus::StateE::LOADING
@@ -708,6 +719,8 @@ private:
     void stopWorker();
     void workerLoop();
     void loaderLoop();
+    bool takeCard( std::uint32_t device, bool made );
+    void leaveCard();
     void renderBlock();
     void applyEvents( std::int64_t until );
     void startVoice( int note, float vel, int source, int channel = 0 );
@@ -718,7 +731,8 @@ private:
     void readBrainParams();
     void requestCorpus();
     void requestRoom( float level );
-    void loadRoom( int index, const std::string &library );
+    void loadRoom( int index, const std::string &library, std::uint32_t device );
+    void loadFailed( std::uint32_t device, const std::string &key, const std::string &name, const std::string &why );
     void scheduleVoice( int index, Voice &v, int n, double dt, bool ground = false, bool bed = false, int side = 0,
                         bool figure = false );
     int conductorsSounding( int *notes ) const;
@@ -1081,12 +1095,22 @@ private:
     std::atomic<std::uint64_t>     m_corpusVersion{ 0 };       ///< counts corpora
     std::string                    m_library;                  ///< where the library is
     bool                           m_external = false;         ///< useCorpus() replaced the palette
-    std::atomic<bool>              m_loadFailed{ false };      ///< the last load had nothing
+    // what the last load could not have (25.12.2026, for corpusStatus(); under m_loadMutex)
+    std::string                    m_playName;                 ///< the palette playing, by name
+    std::string                    m_failName;                 ///< the one asked for that did not come, "" all well
+    std::string                    m_failWhy;                  ///< and why
     std::map<std::string, std::shared_ptr<const CorpusData>> m_parts;   ///< parts kept from loads before, by key
                                                                        ///< (the loader thread's alone)
     std::string                    m_partsLibrary;             ///< the library they were read from
     std::atomic<int>               m_partClipsRead{ 0 };       ///< corpusClipsRead()
     std::atomic<bool>              m_loaderWaits{ false };     ///< the loader waits for grains of the old corpus to end
+    // who has the card (25.12.2026): release() used to free it while the loader copied a palette onto it, and a load
+    // that ended during prepare() counted as the new device's
+    std::atomic<std::uint32_t>    m_device{ 0 };              ///< counts the devices opened and let go: what a load
+                                                              ///< of an earlier one ends with is thrown away
+    bool                          m_deviceOpen = false;       ///< the loader may work for it (under m_loadMutex)
+    bool                          m_onCard = false;           ///< a corpus is going up (under m_loadMutex)
+    std::atomic<bool>             m_cardOff{ true };          ///< the upload under way should stop
     int                               m_wantRoom = -1;    ///< the room's impulse asked for, -1 none (under m_loadMutex)
     int                               m_readyRoom = -1;   ///< the one loaded (under m_loadMutex)
     std::mutex                        m_roomMutex;        ///< prepare() and the loader's setImpulse, one at a time

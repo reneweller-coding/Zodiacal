@@ -311,9 +311,11 @@ struct BelowNormal
  * @param[in] index        the clip's index in the catalogue
  * @param[in] seed         where the excerpt lies (the palette's draw)
  * @param[in] clipSeconds  the excerpt's length, seconds; 0 the whole clip
- * @return the clip, m_ok false when it could not be read
+ * @param[in] cancel       ends the analysis early (may be null)
+ * @return the clip, m_ok false when it could not be read or was cancelled
  */
-Loaded loadOne( const std::string &library, int index, std::uint32_t seed, double clipSeconds )
+Loaded loadOne( const std::string &library, int index, std::uint32_t seed, double clipSeconds,
+                const std::atomic<bool> *cancel )
 {
     Loaded                      out;
     const CatalogClip          &c = catalogClip( index );
@@ -362,7 +364,8 @@ Loaded loadOne( const std::string &library, int index, std::uint32_t seed, doubl
         // the clip's note is a prior for single notes only: a chord's or a scale's other notes are not its root
         const int prior = std::strcmp( catalogHarmony( c.m_harmony ), "single note" ) == 0 ? c.m_midi : -1;
         analyseUnits( mono.data(), n, rate, c.m_kind == 1 && out.m_whole, prior, out.m_units.m_units,
-                      out.m_units.m_unitDb );
+                      out.m_units.m_unitDb, cancel );
+        if ( cancel != nullptr && cancel->load() ) return out;   // incomplete: not for the cache
         levelUnits( out.m_units );
         if ( !cache.empty() ) writeCache( cache, stamp, out.m_units );
     }
@@ -602,7 +605,7 @@ const std::vector<float> &pitchHann()
 }   // namespace
 
 void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loop, int prior,
-                   std::vector<CorpusUnit> &units, std::vector<float> &unitDb )
+                   std::vector<CorpusUnit> &units, std::vector<float> &unitDb, const std::atomic<bool> *cancel )
 {
     (void)loop;
     const FftTables                 &t = fftTables();
@@ -628,6 +631,7 @@ void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loo
     bool         havePrev = false;
     for ( std::int64_t s = 0; s + UnitWindow <= frames; s += UnitHop )
     {
+        if ( cancel != nullptr && cancel->load( std::memory_order_relaxed ) ) return;
         const float *w = mono + s;
         const float  db = rmsDb( w, UnitWindow );
         for ( int i = 0; i < UnitWindow; ++i ) x[i] = { w[i] * t.m_hann[i], 0.0f };
@@ -738,7 +742,8 @@ CorpusData loadCorpus( const std::vector<int> &clips, const std::string &library
         for ( int i; ( i = next.fetch_add( 1 ) ) < n; )
         {
             if ( progress && progress->m_cancel.load() ) break;
-            loaded[static_cast<size_t>( i )] = loadOne( library, clips[static_cast<size_t>( i )], seed, clipSeconds );
+            loaded[static_cast<size_t>( i )] = loadOne( library, clips[static_cast<size_t>( i )], seed, clipSeconds,
+                                                        progress ? &progress->m_cancel : nullptr );
             if ( progress ) progress->m_done.fetch_add( 1 );
         }
     };
@@ -746,6 +751,7 @@ CorpusData loadCorpus( const std::vector<int> &clips, const std::string &library
     for ( int t = 1; t < std::clamp( threads, 1, 16 ); ++t ) pool.emplace_back( work );
     work();
     for ( auto &t : pool ) t.join();
+    if ( progress && progress->m_cancel.load() ) return corpus;   // nobody wants it any more
     size_t bytes = 0;
     for ( const Loaded &l : loaded ) bytes += l.m_audio.size();
     corpus.m_audio.reserve( bytes );

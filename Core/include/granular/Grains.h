@@ -31,6 +31,7 @@
 #include "granular/Corpus.h"
 #include "granular/Constants.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -154,9 +155,11 @@ public:
      * @param[in]  corpus  the corpus
      * @param[in]  gen     0 or 1
      * @param[out] error   receives the reason when it fails (may be null)
+     * @param[in]  stop    looked at before every piece of 8 MB (may be null): once true the upload fails there, the
+     *                     generation empty -- the card is about to be freed (25.12.2026)
      * @return true when it is there
      */
-    bool upload( const CorpusData &corpus, int gen, std::string *error );
+    bool upload( const CorpusData &corpus, int gen, std::string *error, const std::atomic<bool> *stop = nullptr );
     /**
      * @brief How many units a generation holds.
      * @param[in] gen  0 or 1

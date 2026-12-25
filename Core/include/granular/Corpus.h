@@ -152,8 +152,10 @@ CorpusData loadCorpus( const std::vector<int> &clips, const std::string &library
  *                     against it
  * @param[out] units   receives the units (m_clip, m_midi and m_flags left for the caller)
  * @param[out] unitDb  receives each unit's RMS, dB
+ * @param[in]  cancel  looked at before every unit (may be null): once true it ends there, the units incomplete
  */
 void analyseUnits( const float *mono, std::int64_t frames, double rate, bool loop, int prior,
-                   std::vector<CorpusUnit> &units, std::vector<float> &unitDb );
+                   std::vector<CorpusUnit> &units, std::vector<float> &unitDb,
+                   const std::atomic<bool> *cancel = nullptr );
 
 }   // namespace granular

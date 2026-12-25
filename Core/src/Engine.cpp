@@ -266,13 +266,11 @@ Engine::Engine()
 
 Engine::~Engine()
 {
-    release();
     {
         std::lock_guard<std::mutex> lock( m_loadMutex );
         m_loaderQuit = true;
-        m_progress.m_cancel.store( true );
     }
-    m_loadCv.notify_all();
+    release();   // stops the load under way and takes the loader's hand off the card before it is freed
     if ( m_loader.joinable() ) m_loader.join();
 }
 
@@ -519,9 +517,14 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         m_readyKey.clear();
         m_wantKey.clear();
         m_corpusInfo.reset();
+        m_currentGen.store( -1 );
+        m_readyGen.store( -1 );
+        m_prevGen = -1;
+        m_genFade = 1.0f;
+        m_external = false;   // a corpus made in memory went with the old device
+        m_cardOff.store( false );
+        m_deviceOpen = true;
     }
-    m_currentGen.store( -1 );
-    m_readyGen.store( -1 );
     m_prepared = true;
     if ( m_realtime ) startWorker();
     return true;
@@ -530,8 +533,43 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
 void Engine::release()
 {
     stopWorker();
+    {   // the loader first (25.12.2026): its load is cancelled, and a corpus going up stops at its next piece -- the
+        // card must not be freed under it. What it was at ends with an older device's number and is thrown away.
+        std::unique_lock<std::mutex> lock( m_loadMutex );
+        m_deviceOpen = false;
+        m_cardOff.store( true );
+        m_device.fetch_add( 1 );
+        m_progress.m_cancel.store( true );
+        m_loadCv.notify_all();
+        m_loadCv.wait( lock, [this] { return !m_onCard; } );
+    }
     m_gpu.close();
     m_prepared = false;
+}
+
+/**
+ * @brief The card for an upload, once nobody else is at it: release() waits until leaveCard().
+ * @param[in] device  the device the corpus was read for
+ * @param[in] made    it is one made in memory (useCorpus), which the loader's palettes give way to
+ * @return false when nothing may be copied: that device is gone, or a made corpus plays
+ */
+bool Engine::takeCard( std::uint32_t device, bool made )
+{
+    std::unique_lock<std::mutex> lock( m_loadMutex );
+    m_loadCv.wait( lock, [&] { return !m_onCard || m_device.load() != device; } );
+    if ( !m_deviceOpen || m_device.load() != device || m_external != made ) return false;
+    m_onCard = true;
+    return true;
+}
+
+/** @brief Lets go of the card. */
+void Engine::leaveCard()
+{
+    {
+        std::lock_guard<std::mutex> lock( m_loadMutex );
+        m_onCard = false;
+    }
+    m_loadCv.notify_all();
 }
 
 void Engine::setRealtime( bool realtime )
@@ -2132,8 +2170,9 @@ bool readWavPair( const std::string &path, std::vector<float> &L, std::vector<fl
  *        library or the file the generated hall stays.
  * @param[in] index    the room, RoomNames
  * @param[in] library  the library's folder
+ * @param[in] device   the device it is read for (m_device): a later one's convolver runs at another rate
  */
-void Engine::loadRoom( int index, const std::string &library )
+void Engine::loadRoom( int index, const std::string &library, std::uint32_t device )
 {
     if ( library.empty() ) return;
     std::vector<float> L, R;
@@ -2141,7 +2180,29 @@ void Engine::loadRoom( int index, const std::string &library )
     const std::string  path = library + "/Impulses/" + RoomFiles[std::clamp( index, 0, NumRooms - 1 )];
     if ( !readWavPair( path, L, R, rate ) ) return;
     std::lock_guard<std::mutex> lock( m_roomMutex );
+    if ( m_device.load() != device ) return;
     m_room.setImpulse( L.data(), R.data(), static_cast<int>( L.size() ), static_cast<double>( rate ) );
+}
+
+/**
+ * @brief Notes a load that brought nothing (loader): what plays plays on, the panel says so (corpusStatus), and the
+ *        same is not asked for again. One for a device that is gone is forgotten.
+ * @param[in] device  the device it was for
+ * @param[in] key     the corpus asked for
+ * @param[in] name    what the panel calls it
+ * @param[in] why     what was wrong
+ */
+void Engine::loadFailed( std::uint32_t device, const std::string &key, const std::string &name, const std::string &why )
+{
+    {
+        std::lock_guard<std::mutex> lock( m_loadMutex );
+        m_loadingKey.clear();
+        if ( m_device.load() != device ) return;
+        m_readyKey = key;
+        m_failName = name;
+        m_failWhy = why;
+    }
+    m_loadCv.notify_all();
 }
 
 /** @brief The loader: reads the corpus asked for and uploads it into the generation no grain reads. */
@@ -2149,50 +2210,53 @@ void Engine::loaderLoop()
 {
     for ( ;; )
     {
-        int         palette = 0, clips = 0, seed = 0, room = -1, colour = 0;
-        std::string key, library;
+        int           palette = 0, clips = 0, seed = 0, room = -1, colour = 0, threads = 1;
+        size_t        bytesMost = 0;
+        std::uint32_t device = 0;   // the device this load is for: when it is not the engine's any more, it is dropped
+        std::string   key, library;
         std::array<GuestPlace, MaxGuests> guests;
         {
             std::unique_lock<std::mutex> lock( m_loadMutex );
             m_loadCv.wait( lock,
                            [this]
                            {
-                               return m_loaderQuit || ( m_wantRoom >= 0 && m_wantRoom != m_readyRoom ) ||
-                                      ( !m_wantKey.empty() && m_wantKey != m_readyKey );
+                               return m_loaderQuit ||
+                                      ( m_deviceOpen && ( ( m_wantRoom >= 0 && m_wantRoom != m_readyRoom ) ||
+                                                          ( !m_wantKey.empty() && m_wantKey != m_readyKey ) ) );
                            } );
             if ( m_loaderQuit ) return;
-            if ( m_wantRoom >= 0 && m_wantRoom != m_readyRoom ) room = m_wantRoom;   // a room first: it is quick
+            device = m_device.load();
             library = m_library;
+            if ( m_wantRoom >= 0 && m_wantRoom != m_readyRoom )
+                room = m_wantRoom;   // a room first: it is quick
+            else
+            {
+                key = m_wantKey;
+                palette = m_wantPalette;
+                clips = m_wantClips;
+                seed = m_wantSeed;
+                colour = m_wantColour;
+                guests = m_wantGuests;
+                threads = m_cfg.m_loaderThreads;   // (prepare() writes the layout only while no device is open)
+                bytesMost = m_cfg.m_corpusBytes;
+                m_loadingKey = key;
+                m_progress.m_cancel.store( false );
+            }
         }
         if ( room >= 0 )
         {
-            loadRoom( room, library );
+            loadRoom( room, library, device );
             {
                 std::lock_guard<std::mutex> lock( m_loadMutex );
-                m_readyRoom = room;
+                if ( m_device.load() == device ) m_readyRoom = room;
             }
             m_loadCv.notify_all();
             continue;
         }
-        {
-            std::unique_lock<std::mutex> lock( m_loadMutex );
-            if ( m_wantKey.empty() || m_wantKey == m_readyKey ) continue;
-            key = m_wantKey;
-            palette = m_wantPalette;
-            clips = m_wantClips;
-            seed = m_wantSeed;
-            colour = m_wantColour;
-            guests = m_wantGuests;
-            library = m_library;
-            m_loadingKey = key;
-            m_progress.m_cancel.store( false );
-        }
+        const std::string name = PaletteNames[std::clamp( palette, 0, NumPalettes - 1 )];
         if ( library.empty() )
         {
-            m_loadFailed.store( true );
-            std::unique_lock<std::mutex> lock( m_loadMutex );
-            m_loadingKey.clear();
-            m_readyKey = key;   // nothing to load; do not ask again
+            loadFailed( device, key, name, "the sample library was not found" );
             continue;
         }
         std::vector<int> picked = paletteClips( palette, clips, static_cast<std::uint32_t>( seed ) );
@@ -2225,8 +2289,7 @@ void Engine::loaderLoop()
         {
             const auto it = m_parts.find( partKey );
             if ( it != m_parts.end() ) return it->second;
-            auto made = std::make_shared<const CorpusData>( loadCorpus( list, library, partKey, &m_progress,
-                                                                        m_cfg.m_loaderThreads,
+            auto made = std::make_shared<const CorpusData>( loadCorpus( list, library, partKey, &m_progress, threads,
                                                                         static_cast<std::uint32_t>( partSeed ),
                                                                         ClipSeconds ) );
             m_partClipsRead.fetch_add( static_cast<int>( list.size() ), std::memory_order_relaxed );
@@ -2271,14 +2334,14 @@ void Engine::loaderLoop()
         {
             std::lock_guard<std::mutex> lock( m_loadMutex );
             if ( m_loaderQuit ) return;
-            if ( m_progress.m_cancel.load() || m_wantKey != key )
+            if ( m_progress.m_cancel.load() || m_wantKey != key || m_device.load() != device )
             {
                 m_loadingKey.clear();
-                continue;   // a newer palette was asked for meanwhile
+                continue;   // a newer palette was asked for meanwhile, or the device it was for is gone
             }
         }
         // trim to what the card holds
-        const size_t cap = m_cfg.m_corpusBytes / sizeof( std::int16_t );
+        const size_t cap = bytesMost / sizeof( std::int16_t );
         while ( corpus.m_audio.size() > cap && !corpus.m_clips.empty() )
         {
             const CorpusClip &last = corpus.m_clips.back();
@@ -2308,22 +2371,27 @@ void Engine::loaderLoop()
             guestHi[k] = std::min( guestHi[k], static_cast<int>( corpus.m_units.size() ) );
             anyGuest = anyGuest || guestHi[k] > guestLo[k];
         }
-        if ( !m_prepared || corpus.m_units.empty() )
+        if ( corpus.m_units.empty() )
         {
-            m_loadFailed.store( corpus.m_units.empty() );
-            std::lock_guard<std::mutex> lock( m_loadMutex );
-            m_loadingKey.clear();
-            m_readyKey = key;
+            loadFailed( device, key, name, "its recordings are missing" );
             continue;
         }
         // the generation no grain reads (nor will: one filled before and not taken yet counts as playing): wait for
-        // its last grains to end
+        // its last grains to end -- 20 s at most, for nobody renders while the host is stopped, and not at all once
+        // the device is let go (25.12.2026: closing waited the 20 s out)
         int cur = m_readyGen.load();
         if ( cur < 0 ) cur = m_currentGen.load();
         const int target = cur == 0 ? 1 : 0;
         m_loaderWaits.store( true );
-        for ( int waited = 0; m_genLive[target].load() > 0 && waited < 20000; ++waited ) Sleep( 1 );
+        for ( int waited = 0; m_genLive[target].load() > 0 && waited < 20000 && m_device.load() == device; ++waited )
+            Sleep( 1 );
         m_loaderWaits.store( false );
+        if ( !takeCard( device, false ) )
+        {
+            std::lock_guard<std::mutex> lock( m_loadMutex );
+            m_loadingKey.clear();
+            continue;
+        }
         m_nearLo[target].store( nearLo );
         m_nearHi[target].store( nearHi );
         m_homeHi[target].store( anyGuest ? paletteHi : 0 );
@@ -2336,12 +2404,11 @@ void Engine::loaderLoop()
             m_genGuestHi[g].store( has ? guestHi[k] : 0 );
         }
         std::string error;
-        if ( !m_gpu.isOpen() || !m_gpu.upload( corpus, target, &error ) )
+        const bool  up = m_gpu.upload( corpus, target, &error, &m_cardOff );
+        leaveCard();
+        if ( !up )
         {
-            m_loadFailed.store( true );
-            std::lock_guard<std::mutex> lock( m_loadMutex );
-            m_loadingKey.clear();
-            m_readyKey = key;
+            loadFailed( device, key, name, "it could not go onto the graphics card (" + error + ")" );
             continue;
         }
         auto info = std::make_shared<CorpusData>();
@@ -2352,13 +2419,16 @@ void Engine::loaderLoop()
         info->m_failed = corpus.m_failed;
         {
             std::lock_guard<std::mutex> lock( m_loadMutex );
+            m_loadingKey.clear();
+            if ( m_device.load() != device ) continue;   // the device is gone
             m_corpusInfo = std::move( info );
             m_corpusVersion.fetch_add( 1 );
-            m_loadingKey.clear();
             m_readyKey = key;
+            m_playName = name;
+            m_failName.clear();
+            m_failWhy.clear();
+            m_readyGen.store( target );
         }
-        m_loadFailed.store( false );
-        m_readyGen.store( target );
         m_loadCv.notify_all();
     }
 }
@@ -2392,14 +2462,32 @@ bool Engine::useCorpus( CorpusData &&corpus )
         m_readyKey.clear();
         return true;
     }
-    const int cur = m_currentGen.load();
-    const int target = cur == 0 ? 1 : 0;
-    for ( int waited = 0; m_genLive[target].load() > 0 && waited < 20000; ++waited ) Sleep( 1 );
+    {   // from here on the palettes give way: a load under way stops
+        std::lock_guard<std::mutex> lock( m_loadMutex );
+        m_external = true;
+        m_progress.m_cancel.store( true );
+    }
+    const std::uint32_t device = m_device.load();
+    const int           cur = m_currentGen.load();
+    const int           target = cur == 0 ? 1 : 0;
+    // (offline this thread renders: no grain would end while it waited)
+    for ( int waited = 0; m_realtime && m_genLive[target].load() > 0 && waited < 20000 && m_device.load() == device;
+          ++waited )
+        Sleep( 1 );
+    if ( !takeCard( device, true ) ) return false;
     m_nearLo[target].store( 0 );   // a corpus made elsewhere has no near colour
     m_nearHi[target].store( 0 );
     m_homeHi[target].store( 0 );   // and no guests
     for ( int k = 0; k < MaxGuests; ++k ) m_genGuest[static_cast<size_t>( target * MaxGuests + k )].store( 0u );
-    if ( !m_gpu.upload( corpus, target, nullptr ) ) return false;
+    const bool up = m_gpu.upload( corpus, target, nullptr, &m_cardOff );
+    leaveCard();
+    if ( !up )
+    {
+        std::lock_guard<std::mutex> lock( m_loadMutex );
+        m_external = false;
+        m_wantKey.clear();
+        return false;
+    }
     auto info = std::make_shared<CorpusData>();
     info->m_clips = std::move( corpus.m_clips );
     info->m_units = std::move( corpus.m_units );
@@ -2407,12 +2495,14 @@ bool Engine::useCorpus( CorpusData &&corpus )
     info->m_key = corpus.m_key.empty() ? std::string( "made in memory" ) : corpus.m_key;
     {
         std::lock_guard<std::mutex> lock( m_loadMutex );
-        m_external = true;
         m_corpusInfo = std::move( info );
         m_corpusVersion.fetch_add( 1 );
         m_readyKey = m_wantKey;
+        m_playName = "made in memory";
+        m_failName.clear();
+        m_failWhy.clear();
+        m_readyGen.store( target );
     }
-    m_readyGen.store( target );
     if ( !m_realtime ) m_currentGen.store( target );
     return true;
 }
@@ -2429,7 +2519,10 @@ CorpusStatus Engine::corpusStatus() const
         s.m_seconds = m_corpusInfo->seconds();
         s.m_failed = m_corpusInfo->m_failed;
         s.m_key = m_corpusInfo->m_key;
+        s.m_palette = m_playName;
     }
+    s.m_wanted = m_failName;
+    s.m_why = m_failWhy;
     if ( !m_loadingKey.empty() )
     {
         s.m_state = CorpusStatus::StateE::LOADING;
@@ -2441,6 +2534,17 @@ CorpusStatus Engine::corpusStatus() const
     else if ( m_corpusInfo )
         s.m_state = CorpusStatus::StateE::READY;
     return s;
+}
+
+std::string corpusNote( const CorpusStatus &s )
+{
+    if ( !s.m_wanted.empty() )
+        return s.m_wanted + ": " + s.m_why + ( s.m_palette.empty() ? "; there is nothing to play"
+                                                                   : "; " + s.m_palette + " plays on" );
+    if ( s.m_failed > 0 )
+        return std::to_string( s.m_failed ) + " of " + std::to_string( s.m_clips + s.m_failed ) +
+               " recordings could not be read";
+    return {};
 }
 
 bool Engine::corpusMap( CorpusMap &out ) const

@@ -918,12 +918,14 @@ struct GrainEngine::Impl
      * @param[out] dst    device memory
      * @param[in]  src    host memory
      * @param[in]  bytes  how much
-     * @return the result
+     * @param[in]  stop   looked at before every piece (may be null)
+     * @return the result; cudaErrorNotReady when it was told to stop
      */
-    cudaError_t stage( void *dst, const void *src, size_t bytes )
+    cudaError_t stage( void *dst, const void *src, size_t bytes, const std::atomic<bool> *stop )
     {
         for ( size_t done = 0; done < bytes; )
         {
+            if ( stop != nullptr && stop->load() ) return cudaErrorNotReady;
             const size_t len = std::min( StagingBytes, bytes - done );
             std::memcpy( m_staging, static_cast<const unsigned char *>( src ) + done, len );
             cudaError_t e = cudaMemcpyAsync( static_cast<unsigned char *>( dst ) + done, m_staging, len,
@@ -1051,7 +1053,7 @@ std::string GrainEngine::deviceName() const
     return m ? std::string( m->m_props.name ) : std::string();
 }
 
-bool GrainEngine::upload( const CorpusData &corpus, int gen, std::string *error )
+bool GrainEngine::upload( const CorpusData &corpus, int gen, std::string *error, const std::atomic<bool> *stop )
 {
     if ( !m || gen < 0 || gen > 1 ) return false;
     Impl &d = *m;
@@ -1068,10 +1070,10 @@ bool GrainEngine::upload( const CorpusData &corpus, int gen, std::string *error 
                      corpus.m_clips[i].m_firstUnit, corpus.m_clips[i].m_units };
     d.m_nUnits[gen] = 0;   // nothing chooses from it while it changes
     const bool good =
-        ok( d.stage( d.m_audio[gen], corpus.m_audio.data(), bytes ), "upload audio", error ) &&
-        ok( d.stage( d.m_units[gen], corpus.m_units.data(), corpus.m_units.size() * sizeof( CorpusUnit ) ), "upload units",
-            error ) &&
-        ok( d.stage( d.m_clips[gen], clips.data(), clips.size() * sizeof( DevClip ) ), "upload clips", error );
+        ok( d.stage( d.m_audio[gen], corpus.m_audio.data(), bytes, stop ), "upload audio", error ) &&
+        ok( d.stage( d.m_units[gen], corpus.m_units.data(), corpus.m_units.size() * sizeof( CorpusUnit ), stop ),
+            "upload units", error ) &&
+        ok( d.stage( d.m_clips[gen], clips.data(), clips.size() * sizeof( DevClip ), stop ), "upload clips", error );
     if ( good ) d.m_nUnits[gen] = static_cast<int>( corpus.m_units.size() );
     return good;
 }
