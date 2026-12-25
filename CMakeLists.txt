@@ -10,7 +10,7 @@
 #   Tools/presets  make_presets.py: the factory bank as Core/src/Presets.inc
 #   Tools/renderapp  Zodiacal Journeys: the journeys rendered into files, a small program (needs JUCE)
 #   Tools/manual   make_manual.py: docs/manual from the same texts as the panel's help
-#   Tests/         granular_selftest
+#   Tests/         granular_selftest, granular_journeytest (the plug-in's journey against the renderers')
 #   Plugin/        JUCE VST3 + Standalone
 #
 # Built with CUDA 13.4 for the RTX 5090 (Blackwell, sm_120), as Empyrean. Windows only for now.
@@ -139,6 +139,17 @@ if(GRANULAR_BUILD_PLUGIN)
     # the family's render app (Tools/renderapp/RenderKit.h).
     add_subdirectory(Tools/renderapp)
     if(GRANULAR_BUILD_TOOLS)
+        # A journey's step in the plug-in and in the renderers: the same notes (JourneyWalk.h). Links the plug-in's shared
+        # code (juce_add_plugin makes Zodiacal that library, JUCE in it) and sees the headers as it does: its own folders
+        # and definitions, so that JUCE is neither built twice nor with other switches. Needs the card.
+        add_executable(granular_journeytest Tests/journeytest.cpp)
+        target_link_libraries(granular_journeytest PRIVATE Zodiacal GranularCore)
+        target_compile_definitions(granular_journeytest PRIVATE $<TARGET_PROPERTY:Zodiacal,COMPILE_DEFINITIONS>)
+        target_include_directories(granular_journeytest PRIVATE Plugin $<TARGET_PROPERTY:Zodiacal,INCLUDE_DIRECTORIES>)
+        target_compile_options(granular_journeytest PRIVATE /W4 /permissive-)
+        target_link_options(granular_journeytest PRIVATE /STACK:67108864)
+        add_test(NAME journeytest COMMAND granular_journeytest)
+        set_tests_properties(journeytest PROPERTIES LABELS "audio" TIMEOUT 600)
         set(GRANULAR_PLUGINVAL "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/pluginval/pluginval.exe")
         if(NOT EXISTS "${GRANULAR_PLUGINVAL}")
             set(GRANULAR_PLUGINVAL "${CMAKE_CURRENT_SOURCE_DIR}/../BerlinSchoolGenerator/ThirdParty/pluginval/pluginval.exe")
