@@ -103,6 +103,30 @@ on an RTX 5090 only; on a smaller card lower Density.
   narrows; a feedback loop with tape through all of it; bass mono, width, the image and the tonal balance toward
   Robert Rich's masters, the patina, a soft clip and a true-peak limiter.
 
+## The manual
+
+**[Zodiacal-Manual.pdf](docs/manual/Zodiacal-Manual.pdf)** (and as a page,
+[docs/manual/Zodiacal-Manual.html](docs/manual/Zodiacal-Manual.html)): what it is, the first sound, the library and the
+card it needs, palettes and grains, the choice, space, the conductors, near events, journeys, the mixer, the family jam,
+and every knob with what it does.
+
+The same words are in the program. Point at a knob and the line along the bottom says what it does, how it stands and what
+moves it; **F1** opens the help; **Ctrl+K** finds any knob, preset, journey or action ("cutoff 800" sets it); **Ctrl+Z**
+and **Ctrl+Y** undo and redo knobs, presets and the matrix; a short tour shows the first steps.
+
+## Zodiacal Journeys: a night in a file
+
+**ZodiacalJourneys** renders journeys into WAV, FLAC, Ogg Vorbis or MP3, faster than real time and as the instrument plays
+them: the 235 built in, and your own (text files `*.journey` in Documents\Zodiacal\Journeys: a preset, how long it
+stays, how long the glide into it takes). A seed fixes a night, passes go round a cyclic one again, a cue sheet names the
+steps. For scripts:
+
+```
+ZodiacalJourneys --list
+ZodiacalJourneys --render "Whole Night: Voices" --format flac --seed 7 --out night.flac --cues night.txt
+zodi_render --journey "Whole Night: Voices" --seed 7 --out night.wav
+```
+
 ## Building
 
 Requires an NVIDIA GeForce RTX card and Noctuary's library (found under ProgramData/Noctuary,
@@ -110,6 +134,8 @@ Documents/Noctuary, LocalAppData/Noctuary or `ZODIACAL_LIBRARY`).
 
 Build: `.\build.ps1 -Test` (Visual Studio 2026, CUDA 13.4). Offline: `bin\msvc\zodi_render --preset "Cloud Bowl"
 --seconds 90 --out cloud.wav --measure`; `--recordings "D:/Field"` plays your own files, `--strands` prints what the
-strands held over their lives. See docs/PLAN.md. The release: `Deploy\build_release.ps1`.
+strands held over their lives. See docs/PLAN.md. The manual is made from the program's own words:
+`python Tools\manual\make_shots.py <Zodiacal.exe>`, then `python Tools\manual\make_manual.py`. The release:
+`Deploy\build_release.ps1`.
 
 License: AGPL-3.0 (as the family).

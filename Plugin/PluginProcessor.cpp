@@ -62,6 +62,8 @@ ZodiacalProcessor::ZodiacalProcessor()
     setNeverAgain( frame::PresetBrowser::neverAgain( App, BankKey ) );
     m_jam.setRole( frame::Settings::of( App ).jamRole() );   // the family jam (Jam.h): Off by default
     m_jam.setHear( frame::Settings::of( App ).jamHear() );   // "Hear leader" (plan E3): on by default
+    for ( auto *p : getParameters() ) p->addListener( this );   // undo: the panel's gestures (parameterGestureChanged)
+    forgetSteps();                                              // the first preset is where it begins
     startTimerHz( 10 );
 }
 
@@ -79,15 +81,9 @@ void ZodiacalProcessor::setJamHear( bool on )
 
 void ZodiacalProcessor::setNeverAgain( const juce::StringArray &names )
 {
-    std::vector<std::string> skip;
-    m_never.assign( static_cast<size_t>( granular::numPresets() ), false );
-    for ( const juce::String &n : names )
-    {
-        skip.push_back( n.toStdString() );
-        const int i = granular::findPreset( skip.back() );
-        if ( i >= 0 && i < static_cast<int>( m_never.size() ) ) m_never[static_cast<size_t>( i )] = true;
-    }
-    m_journey.setSkip( std::move( skip ) );
+    std::vector<std::string> marked;
+    for ( const juce::String &n : names ) marked.push_back( n.toStdString() );
+    m_journey.setNeverAgain( std::move( marked ) );
 }
 
 int ZodiacalProcessor::stepPreset( int dir )
@@ -97,7 +93,7 @@ int ZodiacalProcessor::stepPreset( int dir )
     for ( int k = 1; k <= n; ++k )
     {
         const int i = ( ( from + dir * k ) % n + n ) % n;
-        if ( i >= static_cast<int>( m_never.size() ) || !m_never[static_cast<size_t>( i )] ) return i;
+        if ( !m_journey.neverAgain( i ) ) return i;
     }
     return ( ( from + dir ) % n + n ) % n;   // every one marked: the next in the bank, as before
 }
@@ -105,6 +101,7 @@ int ZodiacalProcessor::stepPreset( int dir )
 ZodiacalProcessor::~ZodiacalProcessor()
 {
     stopTimer();
+    for ( auto *p : getParameters() ) p->removeListener( this );
 }
 
 void ZodiacalProcessor::prepareToPlay( double sampleRate, int samplesPerBlock )
@@ -226,9 +223,11 @@ void ZodiacalProcessor::processBlock( juce::AudioBuffer<float> &buffer, juce::Mi
         const float         peak = buffer.getMagnitude( ch, 0, n );
         if ( peak > kept.load( std::memory_order_relaxed ) ) kept.store( peak, std::memory_order_relaxed );
     }
-    // the shot mode (ZODIACAL_SHOT, PluginEditor.cpp) renders and draws, but stays silent
-    static const bool shot = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isNotEmpty();
-    if ( shot ) buffer.clear();
+    // the shot mode (ZODIACAL_SHOT, PluginEditor.cpp) renders and draws, but stays silent; so does GRANULAR_MUTE=1 (a
+    // test's start of the standalone, as AMBIENT_MUTE is Noctuary's; 25.12.2026)
+    static const bool silent = juce::SystemStats::getEnvironmentVariable( "ZODIACAL_SHOT", {} ).isNotEmpty() ||
+                               juce::SystemStats::getEnvironmentVariable( "GRANULAR_MUTE", {} ) == "1";
+    if ( silent ) buffer.clear();
 }
 
 juce::AudioProcessorEditor *ZodiacalProcessor::createEditor()
@@ -322,6 +321,7 @@ bool ZodiacalProcessor::loadUserPreset( const juce::File &file, juce::String &wh
         return false;
     }
     const juce::ValueTree tree = juce::ValueTree::fromXml( *xml );
+    beginStep( "your preset " + file.getFileNameWithoutExtension() );
     morphOff();
     for ( int i = 0; i < granular::NumParams; ++i )
     {
@@ -343,12 +343,14 @@ bool ZodiacalProcessor::loadUserPreset( const juce::File &file, juce::String &wh
     m_engine.requestFill();
     m_userPreset = file.getFileNameWithoutExtension();
     m_userFile = file;
+    endStep();
     return true;
 }
 
 void ZodiacalProcessor::setCurrentProgram( int index )
 {
     if ( index < 0 || index >= granular::numPresets() ) return;
+    beginStep( "preset " + getProgramName( index ) );
     morphOff();
     m_program = index;
     m_userPreset.clear();   // a factory preset plays now
@@ -365,6 +367,7 @@ void ZodiacalProcessor::setCurrentProgram( int index )
     leaveRecordings();
     updateCast( index, false );
     m_engine.requestFill();
+    endStep();
 }
 
 const juce::String ZodiacalProcessor::getProgramName( int index )
@@ -499,6 +502,7 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
                 m_map.m_radius = std::clamp( map[3].getFloatValue(), 0.1f, 4.0f );
                 m_map.m_glide = std::clamp( map[4].getFloatValue(), 0.2f, 30.0f );
             }
+            forgetSteps();   // a host's state is a new beginning
         }
 }
 
@@ -541,7 +545,124 @@ void ZodiacalProcessor::setModRow( int i, const granular::ModRow &r )
     std::array<granular::ModRow, granular::ModRows> rows{};
     granular::modRowsFromText( m_engine.modText(), rows.data(), granular::ModRows );
     rows[static_cast<size_t>( i )] = r;
-    setModText( juce::String( granular::modRowsToText( rows.data(), granular::ModRows ) ) );
+    editModText( juce::String( granular::modRowsToText( rows.data(), granular::ModRows ) ) );
+}
+
+// ---------------------------------------------------------------------------------------------------------------- undo
+
+std::vector<float> ZodiacalProcessor::values() const
+{
+    std::vector<float> v( static_cast<size_t>( granular::NumParams ) );
+    for ( size_t i = 0; i < v.size(); ++i ) v[i] = m_raw[i]->load();
+    return v;
+}
+
+juce::String ZodiacalProcessor::extraState() const
+{
+    // a line each; the matrix's text has none of its own
+    return modText() + "\n" + juce::String( m_program ) + "\n" + m_userPreset + "\n" + m_userFile.getFullPathName();
+}
+
+void ZodiacalProcessor::beginStep( const juce::String &what )
+{
+    if ( m_restoring || !juce::MessageManager::existsAndIsCurrentThread() ) return;
+    closeMatrixStep();
+    m_history.begin( what, values(), extraState(), true );
+}
+
+void ZodiacalProcessor::endStep()
+{
+    if ( m_restoring || !juce::MessageManager::existsAndIsCurrentThread() ) return;
+    m_history.end( values(), extraState() );
+}
+
+void ZodiacalProcessor::parameterGestureChanged( int parameterIndex, bool gestureIsStarting )
+{
+    // Only the panel's gestures, which come on the message thread; an undo's own are no steps.
+    if ( m_restoring || !juce::MessageManager::existsAndIsCurrentThread() ) return;
+    if ( !gestureIsStarting )
+    {
+        m_history.end( values(), extraState() );
+        return;
+    }
+    closeMatrixStep();
+    const bool known = parameterIndex >= 0 && parameterIndex < granular::NumParams;
+    m_history.begin( known ? juce::String( granular::hostName( static_cast<ParamIdE>( parameterIndex ) ) ) : "knob",
+                     values(), extraState(), false );
+    m_history.touch( parameterIndex );
+}
+
+void ZodiacalProcessor::editModText( const juce::String &text )
+{
+    if ( text == modText() ) return;
+    if ( !m_matrixOpen )
+    {
+        m_history.begin( "modulation", values(), extraState(), false );
+        m_matrixOpen = true;
+    }
+    setModText( text );
+    m_matrixAt = juce::Time::getMillisecondCounterHiRes();
+}
+
+void ZodiacalProcessor::closeMatrixStep()
+{
+    if ( !m_matrixOpen ) return;
+    m_matrixOpen = false;
+    m_history.end( values(), extraState() );
+}
+
+void ZodiacalProcessor::forgetSteps()
+{
+    closeMatrixStep();
+    m_history.clear();
+}
+
+void ZodiacalProcessor::setByHand( ParamIdE id, float value )
+{
+    auto *p = m_state.getParameter( paramId( id ) );
+    if ( p == nullptr ) return;
+    const ParamDesc &d = granular::paramDesc( id );
+    p->beginChangeGesture();
+    p->setValueNotifyingHost( p->convertTo0to1( std::clamp( value, d.m_min, d.m_max ) ) );
+    p->endChangeGesture();
+}
+
+void ZodiacalProcessor::applyStep( const frame::UndoStep &step, bool after )
+{
+    const juce::ScopedValueSetter<bool> quiet( m_restoring, true );
+    for ( const auto &[id, before, now] : step.m_values )
+        if ( auto *p = m_state.getParameter( paramId( static_cast<ParamIdE>( id ) ) ) )
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost( p->convertTo0to1( after ? now : before ) );
+            p->endChangeGesture();
+        }
+    if ( step.m_extraBefore == step.m_extraAfter ) return;   // a knob: the matrix and the preset's name are as they were
+    const juce::StringArray to = juce::StringArray::fromLines( after ? step.m_extraAfter : step.m_extraBefore );
+    const juce::StringArray from = juce::StringArray::fromLines( after ? step.m_extraBefore : step.m_extraAfter );
+    if ( to[0] != modText() ) setModText( to[0] );
+    m_program = std::clamp( to[1].getIntValue(), 0, getNumPrograms() - 1 );
+    m_userPreset = to[2];
+    m_userFile = to[3].isNotEmpty() ? juce::File( to[3] ) : juce::File();
+    if ( to[1] == from[1] && to[2] == from[2] && to[3] == from[3] ) return;   // the matrix alone
+    updateCast( m_userPreset.isEmpty() ? m_program : -1, false );             // another preset, as when it is chosen
+    m_engine.requestFill();
+}
+
+bool ZodiacalProcessor::undo()
+{
+    closeMatrixStep();
+    const frame::UndoStep *s = m_history.undo();
+    if ( s != nullptr ) applyStep( *s, false );
+    return s != nullptr;
+}
+
+bool ZodiacalProcessor::redo()
+{
+    closeMatrixStep();
+    const frame::UndoStep *s = m_history.redo();
+    if ( s != nullptr ) applyStep( *s, true );
+    return s != nullptr;
 }
 
 std::string ZodiacalProcessor::engineError() const
@@ -594,36 +715,19 @@ void ZodiacalProcessor::applySound( const granular::MorphState &s, double second
     leaveRecordings();
 }
 
-void ZodiacalProcessor::glideToPreset( int index, double seconds, bool keepKey )
+void ZodiacalProcessor::glideToPreset( int index, double seconds )
 {
     if ( index < 0 || index >= granular::numPresets() ) return;
+    beginStep( "preset " + getProgramName( index ) );
     m_program = index;
-    granular::MorphState s = m_blender.state( index );
-    if ( keepKey )
-    {   // a journey's step keeps the key when its own lies a semitone or a tritone away (27.11.2026, PLAN_MOTION M10)
-        // judged against the ROOT knob, not the conductor's sounding root (conductorRoot()): the knob is the key the
-        // step before was set to and the one this step's ROOT replaces; the conductor's root wanders from it (Root
-        // Every, the chords' own roots) and would make a journey's key depend on the moment of the hop
-        const int from = static_cast<int>( std::lround( m_raw[static_cast<size_t>( ParamIdE::ROOT )]->load() ) );
-        s.m_values[ParamIdE::ROOT] =
-            static_cast<float>( granular::journeyKey( from, static_cast<int>( s.m_values[ParamIdE::ROOT] ) ) );
-    }
-    applySound( s, seconds );
+    applySound( m_blender.state( index ), seconds );
     updateCast( index, true );
+    endStep();
 }
 
 void ZodiacalProcessor::updateCast( int home, bool journey )
 {
-    int idx[granular::MaxGuests], n = 0;
-    if ( journey && m_journey.running() )
-        n = granular::journeyCastPool( m_journeySteps, m_journey.step(), idx );
-    else if ( home >= 0 )
-        n = granular::mapCastPool( home, idx );
-    int kept = 0;
-    for ( int k = 0; k < n; ++k )
-        if ( idx[k] < 0 || static_cast<size_t>( idx[k] ) >= m_never.size() || !m_never[static_cast<size_t>( idx[k] )] )
-            idx[kept++] = idx[k];
-    m_engine.setCastPool( granular::castGuests( home, idx, home >= 0 ? kept : 0 ) );
+    m_engine.setCastPool( m_journey.guests( home, journey ) );
 }
 
 void ZodiacalProcessor::setMapOn( bool on )
@@ -672,12 +776,15 @@ void ZodiacalProcessor::startJourney( int index, int step )
     if ( index < 0 || index >= granular::numBuiltinJourneys() ) return;
     granular::Journey j;
     if ( !j.parse( granular::builtinJourneyText( index ) ) || j.m_steps.empty() ) return;
-    setMapOn( false );
+    playJourney( j, static_cast<std::uint64_t>( juce::Time::currentTimeMillis() ) | 1ull, step );
     m_journeyIndex = index;
-    m_journeySteps.clear();
-    m_journeyHops = 0;
-    for ( const auto &st : j.m_steps ) m_journeySteps.push_back( st.m_preset );
-    m_journey.start( j, static_cast<std::uint64_t>( juce::Time::currentTimeMillis() ) | 1ull, step );
+}
+
+void ZodiacalProcessor::playJourney( const granular::Journey &journey, std::uint64_t seed, int step )
+{
+    setMapOn( false );
+    m_journeyIndex = -1;
+    m_journey.start( journey, seed, step );
 }
 
 void ZodiacalProcessor::stopJourney()
@@ -690,6 +797,12 @@ void ZodiacalProcessor::timerCallback()
     const double now = juce::Time::getMillisecondCounterHiRes();
     const double dt = m_lastTick > 0.0 ? std::min( 1.0, ( now - m_lastTick ) * 0.001 ) : 0.0;
     m_lastTick = now;
+    tick( now, dt );
+}
+
+void ZodiacalProcessor::tick( double now, double dt )
+{
+    if ( m_matrixOpen && now - m_matrixAt > 500.0 ) closeMatrixStep();   // the hand has let go of the matrix
     // the route moves the cursor
     if ( m_route.running() )
     {
@@ -713,12 +826,17 @@ void ZodiacalProcessor::timerCallback()
         if ( m_around.m_count > 0 ) updateCast( m_program, false );   // the nearest preset's pool
         m_mapMoved = false;
         m_lastBlend = now;
+        forgetSteps();
     }
-    // the journey's steps
-    granular::JourneyStep step;
-    double                fade = 0.0;
-    if ( m_journey.advance( dt, step, fade ) )
-        glideToPreset( granular::findPreset( step.m_preset ), fade, m_journeyHops++ > 0 );
+    // the journey's steps (JourneyWalk.h: what a step does, for the renderers as well)
+    const int root = static_cast<int>( std::lround( m_raw[static_cast<size_t>( ParamIdE::ROOT )]->load() ) );
+    if ( granular::JourneyMove move; m_journey.advance( dt, root, move ) && move.m_preset >= 0 )
+    {
+        m_program = move.m_preset;
+        applySound( move.m_sound, move.m_glide );
+        m_engine.setCastPool( move.m_guests );
+        forgetSteps();
+    }
 }
 
 /**

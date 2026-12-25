@@ -8,9 +8,10 @@
  */
 #pragma once
 
+#include "Frame.h"
 #include "Jam.h"
 #include "granular/Engine.h"
-#include "granular/Journey.h"
+#include "granular/JourneyWalk.h"
 #include "granular/PresetMap.h"
 #include "granular/Route.h"
 
@@ -23,7 +24,9 @@
 #include <vector>
 
 /** @brief The processor. */
-class ZodiacalProcessor final : public juce::AudioProcessor, private juce::Timer
+class ZodiacalProcessor final : public juce::AudioProcessor,
+                                private juce::Timer,
+                                private juce::AudioProcessorParameter::Listener
 {
 public:
     /** @brief The map's cursor and how it plays. */
@@ -143,16 +146,52 @@ public:
      * @param[in] r  the row
      */
     void setModRow( int i, const granular::ModRow &r );
+    /**
+     * @brief The matrix changed by hand on the panel (its page, a source dropped on a knob, the inspector): setModText()
+     *        as an undo step; changes that follow each other within half a second -- a depth dragged -- are one.
+     * @param[in] text  the rows as text
+     */
+    void editModText( const juce::String &text );
+
+    /**
+     * @name Undo (25.12.2026, frame::UndoHistory, as in Ephemeris)
+     * What the panel does to the sound -- a knob turned, a preset chosen, a row of the matrix -- can be taken back and
+     * made again (Ctrl+Z, Ctrl+Y). The history lives here, so it outlasts the editor. A journey's step and the map's
+     * cursor are no steps: they move the whole sound, and the history begins anew behind them; so does a host's state.
+     * Message thread only (a host's automation is never recorded).
+     * @{ */
+    /** @brief Takes the last step back. @return false when there is none */
+    bool undo();
+    /** @brief Makes the last undone step again. @return false when there is none */
+    bool redo();
+    /** @brief What undo() would take back. @return its name, "" when there is nothing */
+    juce::String undoName() const { return m_history.undoName(); }
+    /** @brief What redo() would make again. @return its name, "" when there is nothing */
+    juce::String redoName() const { return m_history.redoName(); }
+    /**
+     * @brief Opens a step of several changes, undone together; close it with endStep(). Nested ones join the outer.
+     * @param[in] what  its name ("preset Cloud Bowl")
+     */
+    void beginStep( const juce::String &what );
+    /** @brief Closes beginStep's step. */
+    void endStep();
+    /**
+     * @brief Sets one parameter by its value, as a step (the palette's "cutoff 800", a knob's default).
+     * @param[in] id     the parameter
+     * @param[in] value  in its own unit, clamped to its range
+     */
+    void setByHand( granular::ParamIdE id, float value );
+    /** @} */
+
     /** @return the panel's keyboard (its notes join the host's) */
     juce::MidiKeyboardState &keys() { return m_keys; }
 
     /**
-     * @brief Glides into a factory preset (a journey's step, the map's click on a point).
+     * @brief Glides into a factory preset (the map's click on a point).
      * @param[in] index    the preset
      * @param[in] seconds  the glide
-     * @param[in] keepKey  a journey's step after its first: the key it plays in by journeyKey (PLAN_MOTION M10)
      */
-    void glideToPreset( int index, double seconds, bool keepKey = false );
+    void glideToPreset( int index, double seconds );
     /**
      * @brief Morph A - B (plan I phase 6, Empyrean's): a slot takes the sound as the knobs and the matrix hold it now.
      * @param[in] slot  0 (A) or 1 (B)
@@ -223,10 +262,17 @@ public:
      * @param[in] step   the step to begin with (04.12.2026: a click in the journey's timeline goes there)
      */
     void startJourney( int index, int step = 0 );
+    /**
+     * @brief Plays a journey from its first step (or @p step) with the dice given (startJourney; Tests/journeytest.cpp).
+     * @param[in] journey  the journey
+     * @param[in] seed     the dice of its dwells and glides
+     * @param[in] step     the step to begin with
+     */
+    void playJourney( const granular::Journey &journey, std::uint64_t seed, int step = 0 );
     /** @brief Stops the journey; the sound stays where it is. */
     void stopJourney();
     /** @return the journey's player (its step, what is left of it) */
-    const granular::JourneyPlayer &journey() const { return m_journey; }
+    const granular::JourneyPlayer &journey() const { return m_journey.player(); }
     /** @return the built-in journey played, -1 none */
     int journeyIndex() const { return m_journeyIndex; }
     /**
@@ -242,6 +288,12 @@ public:
      * @return the preset's index
      */
     int stepPreset( int dir );
+    /**
+     * @brief Lets time pass for the walk, the map's blend and the journey (the timer's work, ten times a second).
+     * @param[in] now  the time, ms
+     * @param[in] dt   seconds since the last call
+     */
+    void tick( double now, double dt );
 
     /** @brief The bank's key in the settings (the browser's favourites, "never again", the recent ones). */
     static constexpr const char *BankKey = "presets";
@@ -375,7 +427,7 @@ private:
     }
     /** @return the host's parameters, from the table, each under its key and granular::hostName() */
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
-    /** @brief The walk, the map's blend and the journey, ten times a second. */
+    /** @brief tick() by the computer's clock, ten times a second. */
     void timerCallback() override;
     /**
      * @brief Sets a sound's parameters and matrix and lets the engine glide there.
@@ -383,6 +435,28 @@ private:
      * @param[in] seconds  the glide
      */
     void applySound( const granular::MorphState &s, double seconds );
+    /** @brief Nothing: a value's change is no step, only a gesture is. */
+    void parameterValueChanged( int, float ) override {}
+    /**
+     * @brief A knob of the panel touched or let go: an undo step.
+     * @param[in] parameterIndex     the parameter
+     * @param[in] gestureIsStarting  touched (true) or let go
+     */
+    void parameterGestureChanged( int parameterIndex, bool gestureIsStarting ) override;
+    /** @return every parameter's value, by id (the history's "before" and "after") */
+    std::vector<float> values() const;
+    /** @return the rest of the sound for the history: the matrix, the preset's number, the player's preset and file */
+    juce::String extraState() const;
+    /**
+     * @brief Puts a step's one side on.
+     * @param[in] step   the step
+     * @param[in] after  its values after it (redo) or before it (undo)
+     */
+    void applyStep( const frame::UndoStep &step, bool after );
+    /** @brief Closes the matrix's step left open by editModText(). */
+    void closeMatrixStep();
+    /** @brief Forgets the history: the whole sound was moved by something that is no step. */
+    void forgetSteps();
     /**
      * @brief Hands the engine the cast's pool for a preset (27.11.2026, PLAN_MOTION M8): in a journey its other steps,
      *        the nearest first; else the preset's 3rd, 8th and 16th neighbour on the map; none for -1. Presets marked
@@ -415,11 +489,8 @@ private:
     void morphOff();
     float                   m_routeSpeed = 1.0f;                              ///< its pace
     int                     m_routeIndex = -1;                                ///< the built-in route, -1 none
-    granular::JourneyPlayer m_journey;                                        ///< the journey played
+    granular::JourneyWalk   m_journey;   ///< the journey played, and the presets never wanted again
     int                     m_journeyIndex = -1;                              ///< the built-in journey, -1 none
-    std::vector<std::string> m_journeySteps;   ///< its steps' presets (the cast's pool)
-    int                      m_journeyHops = 0;   ///< steps it has played since it started (the first keeps its key)
-    std::vector<bool>       m_never;   ///< per factory preset: never again (setNeverAgain)
     double                  m_lastTick = 0.0;                                 ///< the timer's last tick (ms)
     frame::JamBus           m_jam{ App };            ///< the family jam's bus (Jam.h)
     int                     m_jamPostedRoot = -1;    ///< audio thread, leading: the root posted last
@@ -432,6 +503,10 @@ private:
     std::vector<UserPreset> m_userPresets;   ///< the player's presets in the folder (refreshUserPresets)
     juce::String            m_userPreset;    ///< the player's preset playing, empty none
     juce::File              m_userFile;      ///< its file
+    frame::UndoHistory      m_history;       ///< undo and redo (message thread)
+    bool                    m_restoring = false;    ///< an undo is setting the values: its gestures are no steps
+    bool                    m_matrixOpen = false;   ///< editModText() has a step open
+    double                  m_matrixAt = 0.0;       ///< when the matrix was last changed by hand (ms)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( ZodiacalProcessor )
 };
