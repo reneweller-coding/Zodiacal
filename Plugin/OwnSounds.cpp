@@ -52,6 +52,7 @@ void OwnSounds::clicked()
     const juce::StringArray mine = m_proc.recordings();
     const bool reading = m_proc.engine().corpusStatus().m_state == granular::CorpusStatus::StateE::LOADING;
     juce::PopupMenu         m;
+    m.setLookAndFeel( &getLookAndFeel() );   // a menu does not take the look of what it belongs to
     juce::Component::SafePointer<OwnSounds> self( this );
     m.addSectionHeader( mine.isEmpty() ? juce::String( "Play your own recordings" )
                                        : "Playing: " + mine[0] + ( mine.size() > 1 ? " ..." : "" ) );
