@@ -46,7 +46,7 @@ Every knob turned, every preset chosen and every change to the matrix is a step 
 The first start shows a short tour; the settings (the cog) bring it back. There, too: the picture behind the panel, the overview over the pages (without it the pages have its height), the window's size and, in the standalone, the full screen.
 
 == The library and the card | | ==
-Zodiacal has no recordings of its own. It reads Noctuary's sample library, about 100 GB and free. The setup of Noctuary fetches it when the sample library is ticked; whoever has Noctuary with its library needs nothing more. A part of it plays too: a palette draws from the clips that are there. Your own recordings play with no library at all. It is looked for in this order: the folder named by the environment variable ZODIACAL_LIBRARY, then the one named by AMBIENT_LIBRARY, then Documents\Noctuary, C:\ProgramData\Noctuary and the folder Noctuary under LocalAppData. The folder must hold Textures or FieldRecordings.
+Zodiacal has no recordings of its own. It reads Noctuary's sample library, about 100 GB and free. The setup of Noctuary fetches it when the sample library is ticked; whoever has Noctuary with its library needs nothing more. A part of it plays too: a palette draws from the clips that are there. Your own recordings play with no library at all. The library is looked for in this order: the folder named by the environment variable ZODIACAL_LIBRARY, then the one named by AMBIENT_LIBRARY, then Documents\Noctuary, C:\ProgramData\Noctuary and the folder Noctuary under LocalAppData. The folder must hold Textures or FieldRecordings.
 
 It needs an NVIDIA GeForce RTX card of the 20 series or newer with a current driver. Everything you hear is computed there. It was developed and tried on an RTX 5090; on a smaller card turn Density down first, then Clips.
 
@@ -63,7 +63,7 @@ Three knobs on this page belong to an older kind of cloud, made of single grains
 
 Voice gives every note its course: how it swells in, how it fades. Everything the chord plays takes it, the conductor's notes and yours.
 
-Swarm lets a voice wander as one body -- its place, brightness, density and pitch together --, and Width says how far apart its strands stand. Drops are single sounds that fall at moments of their own, with their strike, on a note of the chord: a few make a room, many make rain.
+Swarm lets a voice wander as one body -- its place, brightness, density and pitch together -- and Width says how far apart its strands stand. Drops are single sounds that fall at moments of their own, with their strike, on a note of the chord: a few make a room, many make rain.
 
 == Choosing the sounds | Selection | Selection ==
 This page is where Zodiacal differs from a sampler. It does not say what plays, but what is looked for.
@@ -152,7 +152,7 @@ There are 12,288: forty-eight corners of the library, thirty-two ways a cloud ca
 
 Browse finds them by name, corner and mood. A star marks a favourite. The ring beside it says "never again": the arrows and the journeys then pass the preset by, while the menu and the map still reach it.
 
-Save keeps the whole sound, every knob and the matrix, as a file in Documents\Zodiacal\Presets. Your presets come first in the menu and in the browser. Ctrl+S saves the one playing again, Ctrl+O loads a file from anywhere. A few knobs are the listener's rather than the sound's -- the cast, Vary, Form, Pace, Spread, the clock, MPE and the morph --, and choosing a preset leaves them as they are.
+Save keeps the whole sound, every knob and the matrix, as a file in Documents\Zodiacal\Presets. Your presets come first in the menu and in the browser. Ctrl+S saves the one playing again, Ctrl+O loads a file from anywhere. A few knobs are the listener's rather than the sound's -- the cast, Vary, Form, Pace, Spread, the clock, MPE and the morph -- and choosing a preset leaves them as they are.
 
 == The map | Map | ==
 Every preset is a point: from dark to bright across, from still to moving upward, its colour its mood. Click, and the instrument plays the blend of the presets round the cursor; drag, and it moves on through them. Radius says how many presets take part, Glide how slowly the sound follows. The wheel zooms, dragging with the right button moves the view, a double click shows everything again.
