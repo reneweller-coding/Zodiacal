@@ -30,9 +30,15 @@ of the map, or drop them on the panel, and they play in the palette's place: cut
 grain by grain on the sounding chord as the library's clips are. This works with no library at all. The project and your
 presets remember the folder; it is only read, never written to. When it is gone the panel says so and the palette plays.
 
-**Strands that keep to the chord.** A strand reads on in its recording for seconds, but it was chosen by the one place it
-begins at; the recording could change its note on the way, die away or end. Now the whole stretch it will read is looked
-at first. STRANDNUMBERS
+**Strands that keep to the chord.** A strand reads on in its recording for seconds, but it was chosen by the one place
+it begins at; the recording could change its note on the way, die away or end. Now the whole stretch it will read is
+looked at first. In eight presets of held, tonal sounds, a minute each and 7,282 strands before and after: 14.9 % of the
+strands had more than a quarter of their power on notes outside the chord, now 0.05 %; 11.4 % died away by more than 6
+dB, now 0.1 %; 11.5 % spent a tenth of their life or more past the end of their recording, now 0.7 %. The price is
+variety: the recordings that only gave such strands are heard less, and those presets now play as if from three quarters
+as many recordings as before. Two lose most: Night Canticle Ripple, and Night Canticle Basin, where one recording now
+gives a third of the strands (a fifth before). More Variety, or a new Draw, brings others in. The loudness of the eight
+stays within 1 dB of what it was.
 
 **A part of the library is enough to play.** A palette draws from the clips that are on the disk. With the whole library
 every preset draws the same clips as before.
@@ -46,8 +52,8 @@ click, the panel says why, and the standalone starts itself again (a plug-in ask
 without a word.
 
 **Closing and changing the audio settings while a palette loads** is safe and quick. The card's memory could be freed
-under a palette still on its way to it, closing could take up to twenty seconds, and an engine opened again could stay
-silent, taking a palette for loaded that had gone to the old one.
+under a palette still on its way to it, closing could take long (46 seconds in a test, now a hundredth of one), and an
+engine opened again could stay silent, taking a palette for loaded that had gone to the old one.
 
 **Corrected.** Pace moves the chords as well as the notes. When a journey's step changes the key, the conductor comes home to
 the new one, not to the key of the journey's first preset.
