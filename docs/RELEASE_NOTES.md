@@ -1,6 +1,6 @@
 # Zodiacal: release notes
 
-## 1.2.0: the pictures see each note
+## 1.2.0 (26.12.2026): the pictures see each note
 
 **KaleidoscopeEnhanced plays along** (Settings, Score cues for a visualiser; as in Noctuary). On the same computer it is
 told the key, a scene for every new preset, every note -- when it begins, glides, swells and ends, how loud it is and what
