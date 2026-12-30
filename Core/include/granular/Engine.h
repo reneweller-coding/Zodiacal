@@ -473,6 +473,17 @@ public:
      */
     int sounding( int *notes, float *gains, int *sounds = nullptr ) const;
     /**
+     * @brief The ground as a pedal (30.12.2026, as Noctuary's Foundation): under the harmonic frame the ground and the
+     *        sub stand on the frame's centre instead of the lowest voice, and the sub goes to a new one in a dip instead
+     *        of a slide.
+     *
+     * After the lowest voice the ground moved 257 times an hour over 72 hours of the conductor's logs and stood on the
+     * centre 55 % of the time, on its fifth 29 %; the sub slid after it under 62 Hz, where the rule for the bass asks
+     * for the centre alone.
+     * @param[in] on  true: a pedal; false: after the lowest voice
+     */
+    void setGroundPedal( bool on ) { m_groundPedal = on; }
+    /**
      * @brief Listens to the layers of the sound for scoreNotes() and scoreLayers(), or stops. Any thread. It changes not
      *        a sample; while it is off it costs nothing.
      * @param[in] on  whether to listen
@@ -1015,6 +1026,8 @@ private:
     double               m_subPhase = 0.0;      ///< the sub's phase, 0 .. 1
     double               m_subHz = 0.0;         ///< its frequency, glided (0: not yet)
     float                m_subLevel = 0.0f;     ///< its envelope (the ground's)
+    float                m_subDuck = 1.0f;      ///< the dip a pedal's sub changes its tone in, 1 at rest
+    bool                 m_groundPedal = false; ///< setGroundPedal()
     float                m_groundPow = 0.0f;    ///< the ground bus's power, followed (its leveler)
     float                m_groundGain = 0.0f;   ///< the leveler's gain at the last block's end
     Svf                  m_groundLp[4];         ///< the ground's low pass: two stages, left and right

@@ -1,5 +1,12 @@
 # Zodiacal: release notes
 
+## In the next version
+
+**48 kHz and ASIO from the first start** (30.12.2026). The standalone opens at 48 kHz, and on Windows through ASIO:
+Voicemeeter's output if Voicemeeter runs, else the ASIO driver of the device Windows plays through, else Windows' own
+output as before. A choice made in the audio settings stays; where Voicemeeter was chosen and does not run, its output is
+put aside until it does.
+
 ## 1.2.0 (26.12.2026): the pictures see each note
 
 **KaleidoscopeEnhanced plays along** (Settings, Score cues for a visualiser; as in Noctuary). On the same computer it is

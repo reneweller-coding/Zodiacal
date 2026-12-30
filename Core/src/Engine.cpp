@@ -506,6 +506,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     m_groundNote = -1;
     m_groundHeld = 0.0;
     m_subPhase = m_subHz = 0.0;
+    m_subDuck = 1.0f;
     m_subLevel = m_groundPow = m_groundGain = m_groundLpHz = 0.0f;
     m_spreadShare[0] = m_spreadShare[1] = 0.0f;
     m_spreadAmp[0] = 1.0f;
@@ -3978,7 +3979,7 @@ void Engine::modulate( float dt )
  * @brief The ground (12.11.2026): a voice of long grains on the pitch class of the lowest voice playing, in the octave
  *        from C2 -- what a bass player would hold. It follows the lowest voice once it has stood GroundHold seconds,
  *        at once when its own pitch class has left the chord; the old ground fades over its release as the new one
- *        comes in. Nothing playing, it lets go.
+ *        comes in. Nothing playing, it lets go. As a pedal (setGroundPedal()) it stands on the frame's centre.
  * @param[in] dt  seconds in the block
  */
 void Engine::updateGround( double dt )
@@ -3994,8 +3995,11 @@ void Engine::updateGround( double dt )
             if ( !v.m_releasing && v.m_source != 4 && ( lowest < 0 || v.m_note < lowest ) ) lowest = v.m_note;
         }
     int want = m_groundNote;
+    const int centre = m_groundPedal ? m_brain.frameCentre() : -1;
     if ( !any )
         want = -1;
+    else if ( centre >= 0 )
+        want = GroundLow + centre % 12;
     else if ( lowest >= 0 )
     {
         const int  candidate = GroundLow + ( ( lowest % 12 ) + 12 ) % 12;
@@ -4079,6 +4083,13 @@ void Engine::updateBed( double dt )
         want[at] = static_cast<int>( BedLow ) + ( ( pc - static_cast<int>( BedLow ) ) % 12 + 12 ) % 12;
         weight[at] = w;
     }
+    // The bass rule for the bed too (30.12.2026, with the pedal): under 200 Hz the centre and its fifth alone. The octave
+    // from C3 had put a minor seventh at 130 Hz a whole tone under the root at 145 Hz. The others go up an octave.
+    if ( const int centre = m_groundPedal ? m_brain.frameCentre() : -1; centre >= 0 )
+        for ( int k = 0; k < count; ++k )
+            if ( const int above = ( ( want[k] - centre ) % 12 + 12 ) % 12;
+                 above != 0 && above != 7 && frequencyOf( want[k] ) < ClusterBrain::frameBassTop() )
+                want[k] += 12;
     const bool keep = count == 0;   // no chord yet (or none heard): the bed holds what it has
     for ( auto &b : m_bed )
     {
@@ -4150,7 +4161,14 @@ void Engine::renderSub( int n )
         // 7.2), and a sine in unison with a grain some cents off beats.
         const double want = 0.5 * frequencyOf( m_groundNote );
         if ( m_subHz <= 0.0 ) m_subHz = want;
-        m_subHz *= std::pow( want / m_subHz, 1.0 - std::exp( -static_cast<double>( n ) / fs ) );
+        // a pedal changes its tone while it is down, as Noctuary's Foundation: a bass that speaks again, not a siren
+        const bool moves = m_groundPedal && std::fabs( std::log2( want / m_subHz ) ) > 0.5 / 12.0;
+        if ( moves && m_subDuck < 0.1f ) m_subHz = want;
+        const float aim = moves && m_subHz != want ? 0.0f : 1.0f;
+        m_subDuck += ( aim - m_subDuck ) * ( 1.0f - std::exp( -static_cast<float>( n / fs ) / ( aim < 1.0f ? 0.6f : 2.0f ) ) );
+        if ( aim == 1.0f && m_subDuck > 0.999f ) m_subDuck = 1.0f;
+        if ( !moves ) m_subHz *= std::pow( want / m_subHz, 1.0 - std::exp( -static_cast<double>( n ) / fs ) );
+        env *= m_subDuck;
     }
     if ( m_subHz <= 0.0 ) m_subHz = 40.0;
     const float  tone = m_cur[ParamIdE::SUB_TONE];

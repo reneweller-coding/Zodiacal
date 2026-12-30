@@ -5,6 +5,7 @@
  */
 #include "PluginProcessor.h"
 
+#include "AudioStart.h"
 #include "Frame.h"
 #include "PluginEditor.h"
 #include "granular/Cast.h"
@@ -71,14 +72,13 @@ ZodiacalProcessor::ZodiacalProcessor()
     m_jam.setHear( frame::Settings::of( App ).jamHear() );   // "Hear leader" (plan E3): on by default
     for ( auto *p : getParameters() ) p->addListener( this );   // undo: the panel's gestures (parameterGestureChanged)
     forgetSteps();                                              // the first preset is where it begins
+    // 48 kHz and ASIO, as long as nobody has chosen (30.12.2026). JUCE saves the session and the window's place on closing:
+    // a test's or a picture's run gets a copy of the settings, and that without the player's last session
+    frame::audioStart( testRun() );
 #if JucePlugin_Build_Standalone
     if ( auto *holder = juce::StandalonePluginHolder::getInstance();
          testRun() && holder != nullptr && holder->settings != nullptr )
-    {   // JUCE saves the session and the window's place on closing: a test's or a picture's run gets a copy of the
-        // settings, without the player's last session (as in Noctuary)
-        holder->settings.setOwned( new juce::PropertySet( *holder->settings ) );
         holder->settings->removeValue( "filterState" );
-    }
 #endif
     if ( wrapperType == wrapperType_Standalone && ( !testRun() || failCardAt() > 0.0 ) )
     {   // the process before this one lost its card and left a note: wait until it is gone, before the card is opened

@@ -34,6 +34,9 @@ library at all.
 The installer is not code-signed: Windows' SmartScreen may warn once ("More info", "Run anyway"). Developed and tested
 on an RTX 5090 only; on a smaller card lower Density.
 
+**Sound out:** the standalone starts at 48 kHz and, on Windows, through ASIO: Voicemeeter's output if it runs, else the ASIO
+driver of the device Windows plays through, else Windows' own output. Options > Audio/MIDI Settings changes it for good.
+
 ## What it does
 
 - **Palettes**: 24 corners of the library (Bowls & Bells, Choir & Chant, Water, Deep Space, ...), drawn by a seed.
