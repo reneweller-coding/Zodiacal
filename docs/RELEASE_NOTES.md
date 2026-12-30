@@ -7,6 +7,10 @@ Voicemeeter's output if Voicemeeter runs, else the ASIO driver of the device Win
 output as before. A choice made in the audio settings stays; where Voicemeeter was chosen and does not run, its output is
 put aside until it does.
 
+**The ground is a pedal** (30.12.2026). Under the harmonic frame the ground and the sub stand on the centre of the piece
+in every preset, and the sub goes to a new centre in a dip instead of a slide. They had followed the lowest voice, 257
+times an hour, and stood on the centre 55 % of the time.
+
 ## 1.2.0 (26.12.2026): the pictures see each note
 
 **KaleidoscopeEnhanced plays along** (Settings, Score cues for a visualiser; as in Noctuary). On the same computer it is

@@ -479,10 +479,22 @@ public:
      *
      * After the lowest voice the ground moved 257 times an hour over 72 hours of the conductor's logs and stood on the
      * centre 55 % of the time, on its fifth 29 %; the sub slid after it under 62 Hz, where the rule for the bass asks
-     * for the centre alone.
+     * for the centre alone. On since that evening, by Rene's ear; off for comparisons.
      * @param[in] on  true: a pedal; false: after the lowest voice
      */
     void setGroundPedal( bool on ) { m_groundPedal = on; }
+    /**
+     * @brief The kinds of piece the conductors play (30.12.2026): ordinary ones, or the figures written out for deep and
+     *        for mystic pieces (ClusterBrain::Figure), as far as the tuning holds them. From the next piece on; the
+     *        first after reset() too.
+     * @param[in] kind    0 ordinary, 1 Deep, 2 Mystic
+     * @param[in] figure  only this one, 1 .. ClusterBrain::Figures, for tests and samples; 0: drawn
+     */
+    void setPieces( int kind, int figure = 0 )
+    {
+        m_bp.m_pieceKind = m_bp2.m_pieceKind = kind;
+        m_bp.m_figure = m_bp2.m_figure = figure;
+    }
     /**
      * @brief Listens to the layers of the sound for scoreNotes() and scoreLayers(), or stops. Any thread. It changes not
      *        a sample; while it is off it costs nothing.
@@ -1027,7 +1039,7 @@ private:
     double               m_subHz = 0.0;         ///< its frequency, glided (0: not yet)
     float                m_subLevel = 0.0f;     ///< its envelope (the ground's)
     float                m_subDuck = 1.0f;      ///< the dip a pedal's sub changes its tone in, 1 at rest
-    bool                 m_groundPedal = false; ///< setGroundPedal()
+    bool                 m_groundPedal = true;  ///< setGroundPedal()
     float                m_groundPow = 0.0f;    ///< the ground bus's power, followed (its leveler)
     float                m_groundGain = 0.0f;   ///< the leveler's gain at the last block's end
     Svf                  m_groundLp[4];         ///< the ground's low pass: two stages, left and right

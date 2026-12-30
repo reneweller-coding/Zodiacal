@@ -303,7 +303,9 @@ struct Options
     int                                              m_to = 1 << 30;      ///< and its last
     int                                              m_jobs = 1;          ///< --jobs: the bank's engines at once
     bool                                             m_ceiling = true;    ///< the limiter on (--no-ceiling)
-    bool                                             m_pedal = false;     ///< --ground-pedal: Engine::setGroundPedal()
+    bool                                             m_pedal = true;      ///< --old-ground switches it off: Engine::setGroundPedal()
+    int                                              m_pieces = 0;        ///< --pieces deep|mystic: Engine::setPieces()
+    int                                              m_figure = 0;        ///< --figure N: only this one
     bool                                             m_trace = false;     ///< --trace: voices and level every 3 s
     double                                           m_traceEvery = 3.0;   ///< --trace-every s: its step
     int                                              m_arrive = -1;   ///< --arrive: the arrival repairs, -1 the default
@@ -488,6 +490,7 @@ bool render( const Options &o, const ParamValues &values, const std::string &mod
 {
     auto         engine = std::make_unique<Engine>();
     engine->setGroundPedal( o.m_pedal );
+    engine->setPieces( o.m_pieces, o.m_figure );
     EngineConfig cfg;
     cfg.m_seed = o.m_seed;
     cfg.m_realtimeGpuClass = false;
@@ -784,8 +787,13 @@ int main( int argc, char **argv )
         else if ( a == "--measure" ) o.m_measure = true;
         else if ( a == "--trace" )
             o.m_trace = true;
-        else if ( a == "--ground-pedal" )
-            o.m_pedal = true;
+        else if ( a == "--old-ground" )
+            o.m_pedal = false;
+        else if ( a == "--pieces" || a == "--figure" )
+        {
+            const std::string v = next();
+            ( a == "--figure" ? o.m_figure : o.m_pieces ) = v == "deep" ? 1 : v == "mystic" ? 2 : std::atoi( v.c_str() );
+        }
         else if ( a == "--arrive" )
             o.m_arrive = std::atoi( next().c_str() );
         else if ( a == "--trace-every" )

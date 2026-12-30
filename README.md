@@ -101,7 +101,7 @@ driver of the device Windows plays through, else Windows' own output. Options > 
   one sound, the second's and the high register's to another, recast with every piece the harmonic frame plays.
 - **Who plays**: in the cloud every grain wears the colour of who plays it -- the conductor, brain 2, the figures, a
   key, the ground and the bed, the drops -- with a legend and a line counting the notes sounding.
-- **Floor**: a ground voice of long, slow grains on the lowest voice's pitch class in the octave from C2, and a sine
+- **Floor**: a ground voice of long, slow grains on the centre of the piece in the octave from C2, and a sine
   under it, set by Noctuary's FloorMatch to the bass and sub of Robert Rich's masters.
 - **Space and mix** (Noctuary's whole chain): a near plane with the blur that wipes the grains' attacks into texture,
   an ensemble, two delays in series, the long loop, a small reverb and early reflections, a Haas band; a far plane

@@ -3979,7 +3979,8 @@ void Engine::modulate( float dt )
  * @brief The ground (12.11.2026): a voice of long grains on the pitch class of the lowest voice playing, in the octave
  *        from C2 -- what a bass player would hold. It follows the lowest voice once it has stood GroundHold seconds,
  *        at once when its own pitch class has left the chord; the old ground fades over its release as the new one
- *        comes in. Nothing playing, it lets go. As a pedal (setGroundPedal()) it stands on the frame's centre.
+ *        comes in. Nothing playing, it lets go. As a pedal (setGroundPedal()) it stands on the frame's bass: the
+ *        centre, or where a figure's bass goes.
  * @param[in] dt  seconds in the block
  */
 void Engine::updateGround( double dt )
@@ -3999,7 +4000,7 @@ void Engine::updateGround( double dt )
     if ( !any )
         want = -1;
     else if ( centre >= 0 )
-        want = GroundLow + centre % 12;
+        want = GroundLow + ( centre + m_brain.frameBassOffset() ) % 12;
     else if ( lowest >= 0 )
     {
         const int  candidate = GroundLow + ( ( lowest % 12 ) + 12 ) % 12;
@@ -4087,7 +4088,7 @@ void Engine::updateBed( double dt )
     // from C3 had put a minor seventh at 130 Hz a whole tone under the root at 145 Hz. The others go up an octave.
     if ( const int centre = m_groundPedal ? m_brain.frameCentre() : -1; centre >= 0 )
         for ( int k = 0; k < count; ++k )
-            if ( const int above = ( ( want[k] - centre ) % 12 + 12 ) % 12;
+            if ( const int above = ( ( want[k] - centre - m_brain.frameBassOffset() ) % 12 + 12 ) % 12;
                  above != 0 && above != 7 && frequencyOf( want[k] ) < ClusterBrain::frameBassTop() )
                 want[k] += 12;
     const bool keep = count == 0;   // no chord yet (or none heard): the bed holds what it has
