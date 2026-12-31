@@ -1615,7 +1615,8 @@ void testConductors()
         e->setParam( ParamIdE::BRAIN2_INTERVAL, 7.0f );
         e->setParam( ParamIdE::BRAIN2_NOTES, 2.0f );
         e->setParam( ParamIdE::BRAIN2_RATE, 15.0f );
-        std::map<int, double> held[3];   // per conductor: note -> Hz
+        e->setParam( ParamIdE::PIECE_RESTS, 0.0f );   // both all the time: what they do to each other is asked here
+        std::map<int, double> held[3];                // per conductor: note -> Hz
         double                last = 0.0;
         auto                  tally = [&]( double now )
         {

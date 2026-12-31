@@ -34,6 +34,7 @@
 #pragma once
 
 #include "granular/Balance.h"
+#include "granular/BassRest.h"
 #include "granular/Floor.h"
 #include "granular/Blur.h"
 #include "granular/Cast.h"
@@ -487,14 +488,21 @@ public:
      * @brief The kinds of piece the conductors play (30.12.2026): ordinary ones, or the figures written out for deep and
      *        for mystic pieces (ClusterBrain::Figure), as far as the tuning holds them. From the next piece on; the
      *        first after reset() too.
-     * @param[in] kind    0 ordinary, 1 Deep, 2 Mystic
+     * @param[in] kind    0 ordinary, 1 Deep, 2 Mystic, 3 Dark, 4 Light, 5 Auto; -1 as the Harmony knob says (the default)
      * @param[in] figure  only this one, 1 .. ClusterBrain::Figures, for tests and samples; 0: drawn
      */
     void setPieces( int kind, int figure = 0 )
     {
-        m_bp.m_pieceKind = m_bp2.m_pieceKind = kind;
+        m_pieceKindForced = kind;
         m_bp.m_figure = m_bp2.m_figure = figure;
     }
+    /**
+     * @brief How long this preset is still heard before a journey's next step has taken over (JourneyPlayer::stay();
+     *        31.12.2026): a piece that begins is cut to it, so that a step does not end in the middle of one. The render
+     *        thread, every block while a journey plays.
+     * @param[in] seconds  that long from now; 0: nothing is known, the pieces are as long as they are drawn
+     */
+    void setStay( double seconds ) { m_bp.m_stay = m_bp2.m_stay = seconds; }
     /**
      * @brief Listens to the layers of the sound for scoreNotes() and scoreLayers(), or stops. Any thread. It changes not
      *        a sample; while it is off it costs nothing.
@@ -802,6 +810,7 @@ private:
         std::uint32_t m_guest = 0;          ///< that guest's corpus (its hash; 0 home): where its grains choose
         float         m_brightMul = 1.0f;   ///< a conductor's note (27.11.2026, Form and Vary): its brightness, a factor
         float         m_farAdd = 0.0f;      ///< ... its plane, farther by this
+        float         m_formGain = 1.0f;    ///< ... how much softer it began than at the piece's height
         float         m_detuneMul = 1.0f;   ///< ... its detune, a factor
         float         m_attackMul = 1.0f;   ///< ... its attack, a factor
         float         m_swellDb = 0.0f;     ///< ... its slow swell's depth, dB (0: none)
@@ -967,6 +976,9 @@ private:
     int                          m_brain2Interval = -12;   ///< its root against the first one's, semitones
     FixedScale                   m_scale;           ///< the scale in force
     int                          m_scaleIndex = -1; ///< which
+    int                          m_scaleSerial = 0; ///< counts its changes, its key's too (BrainParams::m_scaleSerial)
+    int                          m_pieceKindForced = -1;   ///< setPieces()'s kind; -1: the Harmony knob's
+    BassRest                     m_bassRest;        ///< the floor without its lows, while the bass rests
     int                          m_rootPc = -1;     ///< its root
     float                        m_chord[12] = {};  ///< the chord sounding, pitch-class weights
     float                        m_globalWalk[4] = {};   ///< the swarm all voices share
@@ -1348,6 +1360,10 @@ private:
     Svf                m_farLp[2];             ///< Far Low Cut's low pass, left and right
     MidSide            m_midSide;              ///< bass mono and width
     ImageMatch         m_image;                ///< the width per band
+    /** @brief The balance's ranges, dB of the whole (where they come from: prepare()): the lower edges. */
+    static constexpr float BalanceLo[BalanceMatch::Bands] = { -26.0f, -6.6f, -4.3f, -10.8f, -25.1f, -40.0f };
+    /** @brief And the upper ones. */
+    static constexpr float BalanceHi[BalanceMatch::Bands] = { -14.0f, -5.1f, -1.8f, -4.9f, -20.9f, -38.0f };
     BalanceMatch       m_balance;              ///< the tonal balance
     TruePeakLimiter    m_limiter;              ///< the ceiling
     /// The mids taken down after the tonal balance (29.11.2026, as Noctuary's): a bell at 775 Hz, Q 1.1, -3 dB times

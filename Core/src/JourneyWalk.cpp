@@ -141,6 +141,7 @@ bool JourneyRender::render( float *left, float *right, int frames )
         m_move = std::move( next );
         playMove( *m_engine, m_move, false );
     }
+    m_engine->setStay( m_walk.player().stay() );
     m_engine->process( left, right, frames );
     m_time += dt;
     return began;

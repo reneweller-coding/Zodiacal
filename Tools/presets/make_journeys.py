@@ -7,32 +7,41 @@ is heard -- measured where work/bank10k/bank.json has it (brightness, motion, th
 parameters (the grains' density and length, how they read, how calm, how noisy, how far, the hall, the resonance, the
 conductor's pace), each normalised in its parameter's own domain.
 
+How a journey is composed stands in one place for the three synths (Family/tools/journey_form.py, 31.12.2026;
+docs/ARRANGEMENT.md in Noctuary's repository): along a curve of energy and one of brightness, in steps of a third to a
+half of a random pair's distance with two or three doors in it, the last preset in the first one's colour, no two
+neighbours equally long, and no pause anywhere. Before, twelve spread presets were chained by nearest neighbour.
+
 For every group, two journeys of twelve:
 
-  <Group> - Journey   twelve presets spread across the group (farthest-point sampling from its medoid, so they are its
-                      different faces), ordered as a chain of nearest neighbours, so every glide is a step to something
-                      close. Six to twelve minutes each, glides of one to two and a half minutes.
-  <Group> - Night     the twelve stillest of its Night and Slow moods, chained the same way, ten to eighteen minutes
-                      each, glides of two to four: the version for falling asleep.
+  <Group> - Journey   twelve of the group's presets in one of four forms (out and home, a night drive, a slow descent,
+                      two sides), seven minutes each in the mean, the longest at its height.
+  <Group> - Night     from the stillest of its Night and Slow moods: down to its emptiest three quarters of the way,
+                      slower and darker as it goes, eleven minutes a step in the mean.
 
-And eight whole nights across groups (and three voyages through the groups of space): twenty-four presets, the stillest few of every group in a family, chained,
-twelve to twenty minutes each with glides of two and a half to five -- about six and a half hours before the first
-comes round again.
+And whole nights across groups: thirty-two presets of the Night and Slow moods of every group in a family, seven hours along the
+night's curve -- its fullest hours early, its emptiest from the middle on, the morning at its end. And the voyages: a
+story told by the groups of space in their order, two presets of each.
+
+What a step costs beyond the sound: the tones the two scales do not share (Family/tools/scale_steps.py), the same
+archetype twice running, a loudness that jumps by more than a decibel.
 
     python Tools/presets/make_journeys.py [--bank work/bank10k/bank.json]
 """
 import argparse
+import concurrent.futures
 import json
 import math
 import pathlib
 import sys
 
-import numpy as np
-
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "Core" / "src" / "Journeys.inc"
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import make_presets  # noqa: E402
+sys.path.insert(0, "G:/Tools/VRAudio/Family/tools")
+import journey_form  # noqa: E402
+import scale_steps  # noqa: E402
 
 # what is set, and how much each counts in the distance: (weight, low, high, log axis)
 FEATURES = {
@@ -103,42 +112,47 @@ def stillness(f):
     return s
 
 
-def spread(points, names, count):
-    """Farthest-point sampling from the medoid: count names, the group's different faces."""
-    sample = names if len(names) <= 300 else names[::max(1, len(names) // 300)]
-    medoid = min(sample, key=lambda n: sum(distance(points[n], points[m]) for m in sample))
-    chosen = [medoid]
-    best = {n: distance(points[n], points[medoid]) for n in names}
-    while len(chosen) < min(count, len(names)):
-        nxt = max((n for n in names if n not in chosen), key=lambda n: best[n])
-        chosen.append(nxt)
-        for n in names:
-            best[n] = min(best[n], distance(points[n], points[nxt]))
-    return chosen
+JOURNEY_MEAN = 420.0   # seconds a journey's step stays, in the mean: twelve make an hour and twenty-four minutes
+NIGHT_MEAN = 660.0     # a night's: two hours and twelve minutes
+WHOLE_STEPS = 32       # a whole night's presets ...
+WHOLE_MEAN = 790.0     # ... thirteen minutes each: seven hours
 
 
-def chain(points, names):
-    """The names as a chain of nearest neighbours, from the first."""
-    left = list(names[1:])
-    out = [names[0]]
-    while left:
-        nxt = min(left, key=lambda n: distance(points[out[-1]], points[n]))
-        out.append(nxt)
-        left.remove(nxt)
-    return out
-
-
-def journey(title, names, dwell, glide):
+def journey(title, composed):
     lines = ["# Zodiacal journey: <preset> | <dwell m:ss or a range> | <glide m:ss or a range>",
              "# Made by Tools/presets/make_journeys.py; copy it and edit it freely.",
-             f"journey {title}", "cyclic off"]
-    lines += [f"{n} | {dwell} | {glide}" for n in names]
+             f"# form: {composed.form}", f"journey {title}", "cyclic off"]
+    lines += [f"{n} | {dwell} | {glide}" for n, (dwell, glide) in zip(composed.names, composed.ranges())]
     return "\n".join(lines) + "\n"
+
+
+def energy(f):
+    """How much goes on in a preset: how it moves (as heard, else as set), its noise and its drops -- not how bright it
+    is: the brightness goes a way of its own."""
+    moving = f["heard_moving"] if f["heard_moving"] is not None else 0.5 * (1.0 - f["calm"]) + 0.5 * f["swarm"]
+    return moving + 0.3 * f["noise"] + 0.3 * f["drops"] + 0.2 * f["swarm"]
+
+
+def one(job):
+    """Composes one journey (a process's work): (title, its text)."""
+    title, kind, mood, pts, tuned, loud, extra = job
+
+    def cost(a, b):
+        same = 0.25 if a.split()[-2:-1] == b.split()[-2:-1] and len(a.split()) > 2 else 0.0
+        return same + 0.3 * (1.0 - scale_steps.shared(*tuned[a], *tuned[b]))
+    j = journey_form.compose(title, list(pts), lambda a, b: distance(pts[a], pts[b]),
+                             {n: energy(f) for n, f in pts.items()},
+                             {n: f["heard_bright"] if f["heard_bright"] is not None else f["bright"] for n, f in pts.items()},
+                             {n: f["heard_moving"] if f["heard_moving"] is not None else f["swarm"] for n, f in pts.items()},
+                             kind=kind, mood=mood, cost=cost, loud=loud, rough={n: f["noise"] for n, f in pts.items()},
+                             **extra)
+    return title, journey(title, j)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--bank", default=str(ROOT / "work" / "bank10k" / "bank.json"))
+    ap.add_argument("--out", default=str(OUT), help="a candidate, instead of Core/src/Journeys.inc")
     args = ap.parse_args()
     measured = {}
     if pathlib.Path(args.bank).exists():
@@ -151,60 +165,53 @@ def main():
         groups.setdefault(group, []).append(name)
         moods[name] = mood
     print(f"{sum(1 for n in points if points[n]['heard_bright'] is not None)} of {len(points)} presets measured")
-    journeys = []
+    tuned = {name: (v.get("scale", 1), v.get("root", 0)) for name, _, v, _ in bank}
+
+    def still(names, count):
+        return sorted(names, key=lambda n: stillness(points[n]))[:count]
+
+    jobs = []
+
+    def ask(title, kind, pool, mood=None, **extra):
+        names = sorted({n for p in extra["places"] for n in p}) if "places" in extra else pool
+        extra.setdefault("mean", {"journey": JOURNEY_MEAN, "night": NIGHT_MEAN, "whole night": WHOLE_MEAN}[kind])
+        jobs.append((title, kind, mood, {n: points[n] for n in names}, {n: tuned[n] for n in names},
+                     {n: measured[n][0] if n in measured else -20.0 for n in names}, extra))
+
     for group in [g[0] for g in make_presets.GROUPS]:
         names = groups[group]
-        journeys.append((f"{group} - Journey",
-                         journey(f"{group} - Journey", chain(points, spread(points, names, 12)), "6:00-12:00", "1:00-2:30")))
+        ask(f"{group} - Journey", "journey", names)
         calm = [n for n in names if moods[n] in ("Night", "Slow")]
-        still = sorted(calm, key=lambda n: stillness(points[n]))[:12]
-        journeys.append((f"{group} - Night", journey(f"{group} - Night", chain(points, still), "10:00-18:00", "2:00-4:00")))
+        ask(f"{group} - Night", "night", still(calm if len(calm) >= 24 else names, max(24, len(calm) // 2)))
     for title, family in WHOLE_NIGHTS:
-        per = math.ceil(24 / len(family))
-        still = []
+        pool = []
         for g in family:
-            calm = [n for n in groups[g] if moods[n] in ("Night", "Slow") and n not in still]
-            still += sorted(calm, key=lambda n: stillness(points[n]))[:per]
-        still = still[:24]
-        start = min(still, key=lambda n: stillness(points[n]))
-        still.remove(start)
-        journeys.append((title, journey(title, chain(points, [start] + still), "12:00-20:00", "2:30-5:00")))
+            pool += [n for n in groups[g] if moods[n] in ("Night", "Slow") and n not in pool]
+        ask(title, "whole night", pool, count=WHOLE_STEPS)
     for title, family in VOYAGES:
-        picks = []
-        for g in family:
-            for _ in range(2):
-                left = [n for n in groups[g] if n not in picks]
-                # the nearest -- of another archetype than the step before, so the story changes its ways too
-                # (without it the nearest was the same archetype in every group: Halo Ark, Halo Heliosphere, ...)
-                picks.append(spread(points, left, 1)[0] if not picks else
-                             min(left, key=lambda n: distance(points[picks[-1]], points[n]) +
-                                 (1.0 if n.split()[-2] == picks[-1].split()[-2] else 0.0)))
-        journeys.append((title, journey(title, picks, "6:00-12:00", "1:00-2:30")))
+        ask(title, "journey", None, places=[groups[g] for g in family for _ in range(2)])
     # 04.12.2026 (Rene: "ca 128 Weltraum-Journeys pro Synth"): sixty-four themes of space, each a Journey and a Night
     # (Family/tools/space_themes.py: sixteen places, four moods), tagged "# group: Space" for the journey box.
-    sys.path.insert(0, "G:/Tools/VRAudio/Family/tools")
     import space_themes as st  # noqa: E402
-    clash = st.check_names("zodi", {t for t, _ in journeys})
+    clash = st.check_names("zodi", {j[0] for j in jobs})
     if clash:
         sys.exit(f"space themes collide with journeys there are: {clash}")
-
-    def tagged(text):
-        return text.replace("\njourney ", "\n" + st.GROUP_LINE + "\njourney ", 1)
 
     def heard(n, k, fallback):
         return points[n][k] if points[n][k] is not None else points[n][fallback]
 
+    region = {}
     for name, mood, pool in st.themes("zodi"):
         names = [n for g in pool for n in groups[g]]
         cand = st.candidates(names, {n: heard(n, "heard_bright", "bright") for n in names},
                              {n: heard(n, "heard_moving", "swarm") for n in names},
-                             {n: points[n]["noise"] for n in names}, mood)
-        journeys.append((f"{name} - Journey", st.tag(journey(f"{name} - Journey", chain(points, spread(points, cand, 12)),
-                                                             "6:00-12:00", "1:00-2:30"), st.region_of("zodi", name))))
+                             {n: points[n]["noise"] for n in names}, mood, least=48)
+        ask(f"{name} - Journey", "journey", cand, mood)
         calm = [n for n in cand if moods[n] in ("Night", "Slow", "Deep", "Far")]
-        still = sorted(calm if len(calm) >= 12 else cand, key=lambda n: stillness(points[n]))[:12]
-        journeys.append((f"{name} - Night", st.tag(journey(f"{name} - Night", chain(points, still), "10:00-18:00",
-                                                           "2:00-4:00"), st.region_of("zodi", name))))
+        ask(f"{name} - Night", "night", still(calm if len(calm) >= 24 else cand, max(24, len(cand) // 3)))
+        region[f"{name} - Journey"] = region[f"{name} - Night"] = st.region_of("zodi", name)
+    with concurrent.futures.ProcessPoolExecutor(3) as ex:
+        journeys = [(t, st.tag(text, region[t]) if t in region else text) for t, text in ex.map(one, jobs, chunksize=4)]
     # Every journey under a heading of the journey box (04.12.2026, Rene: "eine noch kleinteiligere Unterteilung"):
     # the themes of space by their region, the voyages under Space too, the whole nights together, every group's two
     # under its family (the whole night that names the group, else a keyword's, Family/tools/space_themes.py).
@@ -228,8 +235,8 @@ def main():
         body = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
         lines.append(f'    "{body}",')
     lines.append("};")
-    OUT.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
-    print(f"{len(journeys)} journeys -> {OUT}")
+    pathlib.Path(args.out).write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+    print(f"{len(journeys)} journeys -> {args.out}")
 
 
 if __name__ == "__main__":

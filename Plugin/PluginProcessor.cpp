@@ -375,6 +375,7 @@ void ZodiacalProcessor::processBlock( juce::AudioBuffer<float> &buffer, juce::Mi
     const int n = buffer.getNumSamples();
     if ( buffer.getNumChannels() >= 2 )
     {
+        m_engine.setStay( m_journeyStay.load( std::memory_order_relaxed ) );
         m_engine.process( buffer.getWritePointer( 0 ), buffer.getWritePointer( 1 ), n );
         m_cues->alive();   // a visualiser is told what sounds only while something does
         // last of all: the tape, quiet listening, the night's curve, the sleep timer
@@ -619,8 +620,11 @@ void ZodiacalProcessor::setStateInformation( const void *data, int size )
             for ( int i = static_cast<int>( ParamIdE::DECAY ); i < granular::NumParams; ++i )
             {
                 const auto &d = granular::paramDesc( static_cast<ParamIdE>( i ) );
+                // (Rests and Harmony, 31.12.2026: whoever played played on, and the frame found its chords in the scale)
+                const bool plain = d.m_id == ParamIdE::PIECE_RESTS || d.m_id == ParamIdE::PIECE_HARMONY;
                 if ( !tree.getChildWithProperty( "id", juce::String( d.m_key ) ).isValid() )
-                    if ( auto *p = m_state.getParameter( d.m_key ) ) p->setValueNotifyingHost( p->convertTo0to1( d.m_def ) );
+                    if ( auto *p = m_state.getParameter( d.m_key ) )
+                        p->setValueNotifyingHost( p->convertTo0to1( plain ? 0.0f : d.m_def ) );
             }
             // Every value told to the host again, on its parameter's grid: a switch the host had set to 0.9 (on) keeps
             // that 0.9 as its value, stays on through the state, so JUCE sees no change, and the host would keep its 0.9
@@ -998,7 +1002,10 @@ void ZodiacalProcessor::tick( double now, double dt )
     }
     // the journey's steps (JourneyWalk.h: what a step does, for the renderers as well)
     const int root = static_cast<int>( std::lround( m_raw[static_cast<size_t>( ParamIdE::ROOT )]->load() ) );
-    if ( granular::JourneyMove move; m_journey.advance( dt, root, move ) && move.m_preset >= 0 )
+    granular::JourneyMove move;
+    const bool            begins = m_journey.advance( dt, root, move );
+    m_journeyStay.store( m_journey.player().stay(), std::memory_order_relaxed );   // the pieces are cut to it (31.12.2026)
+    if ( begins && move.m_preset >= 0 )
     {
         m_program = move.m_preset;
         applySound( move.m_sound, move.m_glide );

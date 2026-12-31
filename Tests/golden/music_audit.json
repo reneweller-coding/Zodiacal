@@ -1,7 +1,7 @@
 {
  "_about": [
   "Golden totals of Tools/audit/music_audit.py, checked by the ctest music_audit.",
-  "Written by: python Tools/audit/music_audit.py --update (2026-12-02). 200 presets with a conductor drawn with random.Random(2011) from the sorted bank, stored by name; each audited for 1 h by granular_brain_audit, stepped by one GPU block, the engine's seed 0x5EED, parameters as set (the matrix not moving them).",
+  "Written by: python Tools/audit/music_audit.py --update (2026-12-31). 200 presets with a conductor drawn with random.Random(2011) from the sorted bank, stored by name; each audited for 1 h by granular_brain_audit, stepped by one GPU block, the engine's seed 0x5EED, parameters as set (the matrix not moving them).",
   "Bands (bands_for): activity (ons, notes, changes_per_hour, figure_ons) may move 15 % either way; faults have no lower bound (write the file again to tighten) and an upper one at a multiple of the count or a small floor above it."
  ],
  "hours": 1.0,
@@ -212,46 +212,46 @@
  ],
  "totals": {
   "presets": 200,
-  "ons": 177038,
-  "notes": 176299,
-  "restrike": 62418,
+  "ons": 189784,
+  "notes": 189070,
+  "restrike": 73420,
   "doubling": 0,
-  "short": 59,
-  "short_half": 19,
+  "short": 21,
+  "short_half": 0,
   "self_unison": 0,
   "one_note": 0,
-  "figure_ons": 31694,
-  "figure_same_as_previous": 4420,
-  "figure_restrike": 4852,
+  "figure_ons": 25027,
+  "figure_same_as_previous": 3475,
+  "figure_restrike": 4025,
   "figure_rub": 0,
-  "figure_shorter_than_attack": 20,
+  "figure_shorter_than_attack": 16,
   "figure_moved": 0,
   "figure_left": 0,
   "own_rub": 0.0,
   "cross_rub": 0.0,
-  "changes_per_hour": 885.19,
-  "silence_s": 106.28859999999989
+  "changes_per_hour": 948.92,
+  "silence_s": 124.0399000000024
  },
  "bands": {
   "ons": [
-   150482.3,
-   203593.7
+   161316.4,
+   218251.6
   ],
   "notes": [
-   149854.15,
-   202743.85
+   160709.5,
+   217430.5
   ],
   "changes_per_hour": [
-   752.4115,
-   1017.9685
+   806.582,
+   1091.258
   ],
   "figure_ons": [
-   26939.9,
-   36448.1
+   21272.95,
+   28781.05
   ],
   "restrike": [
    0,
-   124836.0
+   146840.0
   ],
   "doubling": [
    0,
@@ -259,7 +259,7 @@
   ],
   "short": [
    0,
-   99
+   61
   ],
   "self_unison": [
    0,
@@ -275,7 +275,7 @@
   ],
   "silence_s": [
    0,
-   1906.2886
+   1924.0399
   ],
   "one_note": [
    0,
@@ -283,11 +283,11 @@
   ],
   "figure_same_as_previous": [
    0,
-   5746.0
+   4517.5
   ],
   "figure_restrike": [
    0,
-   9704.0
+   8050.0
   ],
   "figure_rub": [
    0,
@@ -295,7 +295,7 @@
   ],
   "figure_shorter_than_attack": [
    0,
-   70
+   66
   ]
  }
 }

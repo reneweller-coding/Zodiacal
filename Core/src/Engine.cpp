@@ -464,8 +464,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         // -8.8, let field recordings' rumble stand 5-10 dB over his calm median in the audit set). The air's lower edge
         // -40 instead of his first quartile (-43): this long-term measure reads the air 2.5 dB over the audit's 3 s
         // blocks, and at -43 the set's air stood at -47.9, under his first quartile there (-45.6).
-        static const float BalanceLo[BalanceMatch::Bands] = { -26.0f, -6.6f, -4.3f, -10.8f, -25.1f, -40.0f };
-        static const float BalanceHi[BalanceMatch::Bands] = { -14.0f, -5.1f, -1.8f, -4.9f, -20.9f, -38.0f };
+        // (the numbers: BalanceLo and BalanceHi in the header, for leanBalance())
         m_balance.prepare( config.m_sampleRate );
         m_midDipDb = 1.0f;   // the mid dip set again for this rate (render)
         m_midDipState.reset();
@@ -1003,15 +1002,12 @@ void Engine::startVoice( int note, float vel, int source, int channel )
     {
         v.m_sound = castSound( note, source );
         v.m_guest = v.m_sound > 0 ? m_place[static_cast<size_t>( v.m_sound - 1 )].m_hash : 0u;
-        // Form (PLAN_MOTION M4): at a piece's edges darker, by up to Form x 30 % (never brighter than the preset),
-        // and farther, by up to Form x 0.2; at its height as the preset is. No frame: pieceArc() is 1.
+        // Form (PLAN_MOTION M4; its shapes 31.12.2026): where a piece stands low softer, farther by up to Form x 0.2 and,
+        // by a light of its own, darker (never brighter than the preset); at its height as the preset is.
         const float form = m_cur[ParamIdE::PIECE_FORM];
-        if ( form > 0.0f )
-        {
-            const float edge = 1.0f - std::clamp( m_brain.pieceArc(), 0.0f, 1.0f );
-            v.m_brightMul = 1.0f - 0.3f * form * edge;
-            v.m_farAdd = 0.2f * form * edge;
-        }
+        v.m_brightMul = m_brain.formBright( form );
+        v.m_farAdd = m_brain.formFar( form );
+        v.m_formGain = dbToGain( m_brain.formGainDb( form ) );
         // Vary (M6): every note a little different, from dice of its own (none drawn at 0)
         const float vary = m_cur[ParamIdE::NOTE_VARY];
         if ( vary > 0.0f )
@@ -1243,6 +1239,11 @@ void Engine::readBrainParams()
     m_bp.m_rootEvery = std::max( m_cur[ParamIdE::BRAIN_ROOT_EVERY], 1.0f );   // Phase 7.5 (Noctuary 1dd4675)
     m_bp.m_frame = m_cur[ParamIdE::BRAIN_FRAME];   // the harmonic frame (25.11.2026); the second conductor copies it
     m_bp.m_form = m_cur[ParamIdE::PIECE_FORM];     // Form (27.11.2026, PLAN_MOTION M4): both conductors
+    // A piece's plan (31.12.2026, Noctuary's docs/ARRANGEMENT.md): its shape, who rests in it, its chords
+    m_bp.m_shape = static_cast<int>( std::lround( m_cur[ParamIdE::PIECE_SHAPE] ) );
+    m_bp.m_rests = m_cur[ParamIdE::PIECE_RESTS];
+    m_bp.m_pieceKind = m_pieceKindForced >= 0 ? m_pieceKindForced : static_cast<int>( std::lround( m_cur[ParamIdE::PIECE_HARMONY] ) );
+    m_bp.m_scaleSerial = m_scaleSerial;
     m_bp.m_answer = 0.0f;                          // Answer (M7) is the second conductor's
     m_bp.m_pace = m_cur[ParamIdE::BRAIN_PACE];     // Pace (27.11.2026): both conductors, 1 as before
     m_bp.m_smooth = m_cur[ParamIdE::BRAIN_SMOOTH];
@@ -1949,6 +1950,7 @@ void Engine::stepNear( double dt, const std::function<void( const NearNote & )> 
     in.m_sinceOnset = m_brain.sinceOnset();
     in.m_frameCentre = m_brain.frameCentre();
     in.m_frameChord = m_brain.frameChord();
+    in.m_welcome = m_brain.pieceNear();   // the foreground comes in episodes (31.12.2026)
     for ( const auto &v : m_voices )
         if ( v.m_note >= 0 && v.m_releasing && ( v.m_source == 1 || v.m_source == 4 ) )
         {
@@ -2134,6 +2136,7 @@ void Engine::refreshTuning()
                                                        // comes home to the new one (25.12.2026)
     m_scaleIndex = scale;
     m_rootPc = root;
+    ++m_scaleSerial;
     if ( !makeBuiltinScale( scale, m_scale ) ) makeBuiltinScale( 0, m_scale );
 }
 
@@ -3212,7 +3215,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
     const float level = ( ground   ? GroundLevel * ( side != 0 ? SqrtHalf : 1.0f )
                           : bed    ? BedLevel
                           : figure ? VoiceLevel * velGain * FigureLift * p[ParamIdE::FIGURE_LEVEL] * m_figMatch
-                                   : VoiceLevel * velGain * planeGain * guestGain * swell ) *
+                                   : VoiceLevel * velGain * planeGain * guestGain * swell * v.m_formGain ) *
                         ( ground || bed || figure ? std::sqrt( v.m_env ) : v.m_env ) / std::sqrt( overlap );
     const float farAt = p[ParamIdE::DISTANCE] + planes * PlaneSpan * static_cast<float>( plane - 1 ) + v.m_farAdd -
                         0.5f * p[ParamIdE::PRESS_NEAR] * exPress;   // Press Near (plan I phase 5)
@@ -3286,7 +3289,7 @@ void Engine::scheduleVoice( int index, Voice &v, int n, double dt, bool ground, 
         // a Hann window every hop sums to one in phase; the strands' sines squared add to strandCount / 2: the
         // power of the grains' cloud (the mean square of a Hann window, 3 / 8), lifted by what was measured
         const bool  byPath = m_pathChoice.load( std::memory_order_relaxed );
-        const float strandLevel = VoiceLevel * velGain * planeGain * guestGain * swell * v.m_env *
+        const float strandLevel = VoiceLevel * velGain * planeGain * guestGain * swell * v.m_formGain * v.m_env *
                                   std::sqrt( 0.75f / strandsWant ) * dbToGain( byPath ? StrandPathLiftDb : StrandLiftDb );
         const float variety = p[ParamIdE::VARIETY];
         const int   current = m_currentGen.load( std::memory_order_relaxed );
@@ -5035,9 +5038,15 @@ void Engine::mixDown( int n )
         const bool  floorAtOne = layersAtOne( LAYER_FLOOR, LAYER_FLOOR + 1 );
         if ( score ) keepPlanes();
         for ( int i = 0; i < n; ++i )
+        {   // the floor whole, in place
+            oL[i] = keep * ( ground * gL[i] + sub * sL[i] ) + floor * oL[i];
+            oR[i] = keep * ( ground * gR[i] + sub * sR[i] ) + floor * oR[i];
+        }
+        // the bass that rests, and swells with the piece (31.12.2026)
+        m_bassRest.process( m_brain.bassPresence(), dbToGain( m_brain.bassSwellDb() ), oL, oR, n, m_cfg.m_sampleRate );
+        for ( int i = 0; i < n; ++i )
         {
-            const float l = keep * ( ground * gL[i] + sub * sL[i] ) + floor * oL[i];
-            const float r = keep * ( ground * gR[i] + sub * sR[i] ) + floor * oR[i];
+            const float l = oL[i], r = oR[i];
             const float peak = std::max( std::fabs( l ), std::fabs( r ) );
             m_floorPeak = peak > m_floorPeak ? peak : m_floorPeak * hold;
             const float target = m_floorPeak > ceiling ? ceiling / m_floorPeak : 1.0f;
@@ -5058,6 +5067,7 @@ void Engine::mixDown( int n )
     }
     // the tonal balance, on everything with the floor in it
     m_balance.set( cur( ParamIdE::BALANCE ) );
+    leanBalance( m_balance, BalanceLo, BalanceHi, m_brain.bassPresence(), m_brain.bassSwellDb() );
     m_balance.process( nl, nr, n );
     {   // the mids taken down after the balance (29.11.2026): -3.0 dB at 775 Hz times Balance
         const float dip = -3.0f * std::clamp( cur( ParamIdE::BALANCE ), 0.0f, 1.0f );

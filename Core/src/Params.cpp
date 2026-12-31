@@ -20,6 +20,9 @@
 namespace granular
 {
 
+const char *const PieceShapeNames[9] = { "Auto",  "Arch",   "Level",   "Growth", "Weathering",
+                                         "Waves", "Valley", "Plateau", "Period" };
+const char *const PieceHarmonyNames[6] = { "Free", "Deep", "Mystic", "Dark", "Light", "Auto" };
 const char *const ScaleNames[NumScaleChoices] = {
     "12-TET",         "JI Major (Ptolemy)", "JI Minor",          "JI 7-limit",   "Pythagorean",
     "JI Pentatonic",  "Harmonic 8-16",      "Subharmonic 16-8",  "Slendro (JI)", "Bohlen-Pierce (JI)",
@@ -465,6 +468,10 @@ constexpr ParamDesc Table[NumParams] = {
     T( P::MORPH_ACTIVE, "morph_active", "Morph", "Morph", 0.f ),
     F( P::MORPH_POS, "morph_pos", "A - B", "Morph", 0.f, 1.f, 0.f, 1.f, "" ),
     F( P::MORPH_GLIDE, "morph_glide", "Glide", "Morph", 0.1f, 60.f, 4.f, 0.4f, "s" ),
+    // a piece's plan (31.12.2026, Noctuary's docs/ARRANGEMENT.md)
+    C( P::PIECE_SHAPE, "piece_shape", "Shape", "Conductor", PieceShapeNames, 9, 0 ),
+    F( P::PIECE_RESTS, "piece_rests", "Rests", "Conductor", 0.f, 1.f, 0.5f, 1.f, "" ),
+    C( P::PIECE_HARMONY, "piece_harmony", "Harmony", "Conductor", PieceHarmonyNames, 6, 5 ),
 };
 
 /** @brief Fails the build when the table and the enum fall out of step. @return true when every row stands at its id */

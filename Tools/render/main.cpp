@@ -304,7 +304,7 @@ struct Options
     int                                              m_jobs = 1;          ///< --jobs: the bank's engines at once
     bool                                             m_ceiling = true;    ///< the limiter on (--no-ceiling)
     bool                                             m_pedal = true;      ///< --old-ground switches it off: Engine::setGroundPedal()
-    int                                              m_pieces = 0;        ///< --pieces deep|mystic: Engine::setPieces()
+    int                                              m_pieces = -1;       ///< --pieces deep|mystic|dark|light|auto: Engine::setPieces()
     int                                              m_figure = 0;        ///< --figure N: only this one
     bool                                             m_trace = false;     ///< --trace: voices and level every 3 s
     double                                           m_traceEvery = 3.0;   ///< --trace-every s: its step
@@ -792,7 +792,7 @@ int main( int argc, char **argv )
         else if ( a == "--pieces" || a == "--figure" )
         {
             const std::string v = next();
-            ( a == "--figure" ? o.m_figure : o.m_pieces ) = v == "deep" ? 1 : v == "mystic" ? 2 : std::atoi( v.c_str() );
+            ( a == "--figure" ? o.m_figure : o.m_pieces ) = v == "deep" ? 1 : v == "mystic" ? 2 : v == "dark" ? 3 : v == "light" ? 4 : v == "auto" ? 5 : std::atoi( v.c_str() );
         }
         else if ( a == "--arrive" )
             o.m_arrive = std::atoi( next().c_str() );

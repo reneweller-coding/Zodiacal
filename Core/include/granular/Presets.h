@@ -66,7 +66,8 @@ inline bool keptByPresets( ParamIdE id )
 {
     return id == ParamIdE::CAST_ON || id == ParamIdE::CAST_PIECES || id == ParamIdE::CAST_SPLIT ||
            id == ParamIdE::CAST_LEVEL || id == ParamIdE::NOTE_VARY || id == ParamIdE::PIECE_FORM ||
-           id == ParamIdE::BRAIN2_ANSWER || id == ParamIdE::BRAIN_PACE ||
+           id == ParamIdE::BRAIN2_ANSWER || id == ParamIdE::BRAIN_PACE || id == ParamIdE::PIECE_SHAPE ||
+           id == ParamIdE::PIECE_RESTS || id == ParamIdE::PIECE_HARMONY ||
            id == ParamIdE::FLOOR_SPREAD ||   // the floor of more than one tone is the listener's too
            id == ParamIdE::CLOCK_SOURCE ||   // whether it follows the host is the player's setup (plan I)
            id == ParamIdE::MPE_ON || id == ParamIdE::BEND_RANGE ||   // and so are the controller's

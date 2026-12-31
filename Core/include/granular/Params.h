@@ -386,6 +386,10 @@ enum class ParamIdE : int
     MORPH_POS,      ///< 0 .. 1: A - B
     MORPH_GLIDE,    ///< s: Morph switched in or out, or a slot set anew, the sound glides over this
 
+    PIECE_SHAPE,   ///< how a piece goes from its beginning to its end (31.12.2026, Noctuary's docs/ARRANGEMENT.md; BrainParams::m_shape)
+    PIECE_RESTS,   ///< 0 .. 1: who plays steps out for a while and comes back (BrainParams::m_rests)
+    PIECE_HARMONY, ///< the pieces' harmony: free, a kind of chord figures, or by the scale's mood (BrainParams::m_pieceKind)
+
     COUNT   ///< the number of parameters
 };
 
@@ -502,6 +506,8 @@ constexpr int            NumTransposes = 7;             ///< entries of Transpos
 extern const char *const TransposeNames[NumTransposes]; ///< "None", "Fourth up", ... "Octave down" (Noctuary's)
 constexpr int            NumNearKinds = 3;              ///< entries of NearKindNames
 extern const char *const NearKindNames[NumNearKinds];   ///< "Off", "Phrase", "Sequence"
+extern const char *const PieceShapeNames[9];     ///< "Auto", then ClusterBrain::shapeName(1) .. (8)
+extern const char *const PieceHarmonyNames[6];   ///< "Free", "Deep", "Mystic", "Dark", "Light", "Auto": BrainParams::m_pieceKind
 constexpr int            NumNearColours = 10;           ///< entries of NearColourNames
 extern const char *const
     NearColourNames[NumNearColours];   ///< "Palette", "Flute", "Voice", ... (Catalog.cpp's colours)

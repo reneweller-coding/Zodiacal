@@ -510,6 +510,7 @@ private:
     float                   m_routeSpeed = 1.0f;                              ///< its pace
     int                     m_routeIndex = -1;                                ///< the built-in route, -1 none
     granular::JourneyWalk   m_journey;   ///< the journey played, and the presets never wanted again
+    std::atomic<double>     m_journeyStay{ 0.0 };   ///< JourneyPlayer::stay() for the audio thread (Engine::setStay)
     int                     m_journeyIndex = -1;                              ///< the built-in journey, -1 none
     double                  m_lastTick = 0.0;                                 ///< the timer's last tick (ms)
     std::unique_ptr<frame::NightDesk> m_desk;   ///< the listener's desk (NightDesk.h)

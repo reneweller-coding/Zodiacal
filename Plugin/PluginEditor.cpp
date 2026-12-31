@@ -66,7 +66,7 @@ std::vector<std::pair<juce::String, std::vector<ParamGroup>>> pages()
           { { "Holds", F::MOTION, { P::BRAIN_HOLD_MIN, P::BRAIN_HOLD_MAX, P::BRAIN_BASS_HOLD } },
             { "Chords",
               F::MOTION,
-              { P::BRAIN_FRAME, P::PIECE_FORM, P::BRAIN_PACE, P::AUTO_LEAD, P::AUTO_TENSION, P::AUTO_ROOT_MOVE,
+              { P::BRAIN_FRAME, P::PIECE_FORM, P::PIECE_SHAPE, P::PIECE_RESTS, P::PIECE_HARMONY, P::BRAIN_PACE, P::AUTO_LEAD, P::AUTO_TENSION, P::AUTO_ROOT_MOVE,
                 P::BRAIN_ROOT_EVERY } },
             { "Brain 2",
               F::MOTION,
