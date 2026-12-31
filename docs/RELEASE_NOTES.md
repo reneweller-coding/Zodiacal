@@ -8,12 +8,15 @@ density go ways of their own beside the loudness. **Shape** now draws one of eig
 twice running. **Rests** lets who plays step out for a while: the second conductor, the bass under 100 Hz for a minute or
 two before it comes back, the foreground between its episodes -- never all at once, and never silence: a piece goes over
 into the next on the tones both share. **Harmony** chooses among 29 written progressions, Deep, Mystic, Dark or Light;
-Auto lets not quite every second piece take one that suits its scale and rubs nowhere. All three are the listener's; a
+Auto lets not quite every second piece take one that suits its scale and rubs nowhere. A piece rises and falls about the
+level of its preset, so on the average it is as loud as before, and the first one sets out from the preset as it is. All three are the listener's; a
 factory preset leaves them alone. What it rests on: [Noctuary's docs/ARRANGEMENT.md](https://github.com/reneweller-coding/Noctuary/blob/master/docs/ARRANGEMENT.md).
 
 **The bass swells and recedes** (31.12.2026). In the measured pieces the share of the lowest octaves moves by five decibels
 from one part of a piece to another; here it lay at one level from end to end. It now swells and recedes on a course of
 its own, slower than half a decibel a second. **Form** sets how far, **Rests** too.
+The light and the width of the whole mix go such ways too, each its own: over 500 Hz up to 4 dB darker and 2 dB brighter, the
+sides 1.5 dB narrower and wider, over minutes. Until now only new notes had a piece's light, and nothing its width.
 
 **The journeys are composed anew** (31.12.2026). All 235 of them: along a course of energy and brightness with one height
 after the middle, in steps of about equal size and two or three contrasts instead of a chain of the nearest presets; a

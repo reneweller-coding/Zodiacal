@@ -306,7 +306,7 @@ const HelpEntry Help[] = {
     { "brain_frame",
       "Keeps the conductors to one chord at a time over a pedal: the root alone in the deep, its fifth above, the colours higher up, and pieces that each move in their own way. At 0 every note is weighed on its own." },
     { "piece_form",
-      "How much a piece changes on its way: where it stands low fewer notes, softer, darker and further off, at its height the preset as it is. 0 makes every moment alike." },
+      "How much a piece changes on its way: where it stands low fewer notes, softer, darker and further off, at its height more and a little louder; its level on the average is the preset's. The light and the width of the whole mix go slow ways of their own. 0 makes every moment alike." },
     { "piece_shape",
       "How a piece goes from its beginning to its end; Auto draws another shape for each. Arch (one height and back), Level, Growth (to its height shortly before the end), Weathering (full early, then less and less), Waves (three swells), Valley (thin in the middle), Plateau (a quiet opening, then a long plain), Period (few single near tones, later the background they left). No piece ends in silence: the next comes in over the tones the two share. Its depth is Form's." },
     { "piece_rests",

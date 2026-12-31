@@ -468,6 +468,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         m_balance.prepare( config.m_sampleRate );
         m_midDipDb = 1.0f;   // the mid dip set again for this rate (render)
         m_midDipState.reset();
+        m_pieceTone.reset();
         m_balance.setRanges( BalanceLo, BalanceHi );
         // The sub as the references measure it, from 22.1 Hz (29.11.2026, as Noctuary and the generators): their third
         // octaves begin there, and what lies under it is no sub anyone hears.
@@ -1003,7 +1004,8 @@ void Engine::startVoice( int note, float vel, int source, int channel )
         v.m_sound = castSound( note, source );
         v.m_guest = v.m_sound > 0 ? m_place[static_cast<size_t>( v.m_sound - 1 )].m_hash : 0u;
         // Form (PLAN_MOTION M4; its shapes 31.12.2026): where a piece stands low softer, farther by up to Form x 0.2 and,
-        // by a light of its own, darker (never brighter than the preset); at its height as the preset is.
+        // by a light of its own, darker (never brighter than the preset); at its height a little louder,
+        // on the average at the preset's level.
         const float form = m_cur[ParamIdE::PIECE_FORM];
         v.m_brightMul = m_brain.formBright( form );
         v.m_farAdd = m_brain.formFar( form );
@@ -5080,6 +5082,8 @@ void Engine::mixDown( int n )
         }
     }
     m_midDip.process( m_midDipState, nl, nr, n );
+    // the piece's own light and width (31.12.2026)
+    m_pieceTone.process( dbToGain( m_brain.toneDb() ), dbToGain( m_brain.wideDb() ), nl, nr, n, m_cfg.m_sampleRate );
     // The patina (Noctuary's): the master's age -- tape wow, lost highs, a noise floor -- with a DC blocker ahead of
     // its own clipper, only while it is on.
     m_patina.set( cur( ParamIdE::PATINA ), cur( ParamIdE::PATINA_WOW ), cur( ParamIdE::PATINA_HISS ),

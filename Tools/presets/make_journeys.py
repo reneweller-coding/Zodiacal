@@ -39,9 +39,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "Core" / "src" / "Journeys.inc"
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import make_presets  # noqa: E402
+# The composer lives in the family's repository; one() alone imports it, so that what else is read from here needs only
+# this one.
 sys.path.insert(0, "G:/Tools/VRAudio/Family/tools")
-import journey_form  # noqa: E402
-import scale_steps  # noqa: E402
 
 # what is set, and how much each counts in the distance: (weight, low, high, log axis)
 FEATURES = {
@@ -135,6 +135,8 @@ def energy(f):
 
 def one(job):
     """Composes one journey (a process's work): (title, its text)."""
+    import journey_form
+    import scale_steps
     title, kind, mood, pts, tuned, loud, extra = job
 
     def cost(a, b):

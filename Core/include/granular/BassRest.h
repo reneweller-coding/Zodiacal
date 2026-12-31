@@ -119,7 +119,7 @@ private:
      */
     void shelf( float gain, float *l, float *r, int n, double rate )
     {
-        if ( gain >= 1.0f && m_gain >= 1.0f )
+        if ( gain == 1.0f && m_gain == 1.0f )
         {
             m_low[0] = m_low[1] = 0.0f;
             return;

@@ -1425,7 +1425,7 @@ public:
         m_lastFigure = 0;
         m_lastShape[0] = m_lastShape[1] = 0;
         m_bassPresence = 1.0f;
-        m_bassSwell = 0.0f;
+        m_bassSwell = m_tone = m_wide = 0.0f;
         m_away = false;
         m_kept = 0;
         m_answerSeen = 1.0e9;
@@ -1911,8 +1911,16 @@ public:
     float pieceLight() const
     {
         if ( !m_frame.m_on || m_frame.m_pieces <= 0 || m_frame.m_shape <= 0 ) return pieceArc();
-        return lightCurve( m_frame.m_light, static_cast<float>( piecePhase() ) );
+        const float ph = static_cast<float>( piecePhase() );
+        return std::max( lightCurve( m_frame.m_light, ph ), 1.0f - settingOut( ph ) );
     }
+    /**
+     * @brief The first piece is there when the preset is: it sets out from the preset as it was made and measured, and
+     *        goes its own way over its first third.
+     * @param[in] ph  where the piece stands, 0 .. 1
+     * @return 0 the preset .. 1 the piece; always 1 from the second piece on
+     */
+    float settingOut( float ph ) const { return m_frame.m_pieces == 1 ? smooth01( ph / 0.3f ) : 1.0f; }
     /**
      * @name What Form makes of a piece for a new note: one place for the three engines
      * @{ */
@@ -1928,14 +1936,18 @@ public:
         return 0.2f * clampv( form, 0.0f, 1.0f ) * ( 1.0f - clampv( pieceArc(), 0.0f, 1.0f ) );
     }
     /**
-     * @brief How much softer a new note begins; what sounds already keeps its level and its tail.
+     * @brief How much softer or louder a new note begins; what sounds already keeps its level and its tail. Over a piece
+     *        it comes to nothing: the presets are measured and levelled one against the other, and a piece that only
+     *        took away stood 2.5 LU under them over eight minutes (31.12.2026). A darker note needs nothing back: at the
+     *        darkest light eight presets lost 0.1 LU at the median.
      * @param[in] form  Form, 0 .. 1
-     * @return decibels, 0 or less; 0 for a piece without a plan
+     * @return decibels; 0 for a piece without a plan
      */
     float formGainDb( float form ) const
     {
         if ( !m_frame.m_on || m_frame.m_shape <= 0 ) return 0.0f;
-        return -FormGainDb * clampv( form, 0.0f, 1.0f ) * ( 1.0f - clampv( pieceArc(), 0.0f, 1.0f ) );
+        const float f = clampv( form, 0.0f, 1.0f ), out = settingOut( static_cast<float>( piecePhase() ) );
+        return f * FormGainDb * out * ( clampv( pieceArc(), 0.0f, 1.0f ) - ArcMean );
     }
     /** @} */
     /**
@@ -1949,9 +1961,19 @@ public:
      *        31.12.2026: in 2,827 pieces its share of the whole moves by 5 dB at the median, in our journeys by 1 to 3 --
      *        it lay there from end to end like a hum. Along with the piece's height, as it first went, the share stayed
      *        where it was: both sank together. In the measured pieces it keeps no step with the loudness (correlation .1).
-     * @return decibels, 0 or less: 0 at the height of its curve, and without a plan
+     * @return decibels, over and under 0; 0 without a plan
      */
     float bassSwellDb() const { return m_bassSwell; }
+    /**
+     * @brief The light of the whole mix (PieceTone.h): a shelf over 500 Hz, on the curve the new notes' brightness goes.
+     * @return decibels, over and under 0; 0 without a plan
+     */
+    float toneDb() const { return m_tone; }
+    /**
+     * @brief The width of the whole mix (PieceTone.h): the sides' gain, on a curve that is neither the light's nor the bass's.
+     * @return decibels, as far over 0 as under it; 0 without a plan
+     */
+    float wideDb() const { return m_wide; }
     /**
      * @brief Whether the foreground is welcome (Rests): it comes in episodes, stays out of a piece's first seconds, its
      *        last eighth, and leads the first half of a Period.
@@ -2047,10 +2069,14 @@ public:
         return 0.5f - 0.5f * std::cos( static_cast<float>( PiD ) * clampv( x, 0.0f, 1.0f ) );
     }
     static constexpr double SeamPull = 2.5;      ///< what a root under which every sounding tone may stay is worth, in semitones off the drawn step
-    static constexpr float FormGainDb = 9.0f;    ///< at Form 1 a note at a piece's lowest begins this much softer
+    static constexpr float FormGainDb = 9.0f;    ///< at Form 1 a note at a piece's lowest begins this much under one at its highest
+    static constexpr float ArcMean = 0.63f;      ///< where the shapes' curves stand on the average (0.46 .. 0.69)
     static constexpr float FormBright = 0.75f;   ///< at Form 1 and the darkest light a new note's brightness loses this share
     static constexpr float BassGlideSeconds = 12.0f;   ///< the bass goes and comes back over this long
-    static constexpr float BassSwellDb = 12.0f;        ///< how far it sinks at the foot of its curve, at Form 1 and Rests 0.5
+    static constexpr float BassSwellDb = 16.0f;        ///< from the foot of its curve to the height, at Form 1 and Rests 0.5
+    static constexpr float FormToneDb = 12.0f;         ///< the mix over 500 Hz, from a piece's darkest to its brightest at Form 1
+    static constexpr float FormWideDb = 6.0f;          ///< the mix's sides, from a piece's narrowest to its widest at Form 1
+    static constexpr float FormMixStep = 0.1f;         ///< dB a second at the most for either, across a piece's border as well
     static constexpr float BassSwellStep = 0.4f;       ///< dB a second at the most, across a piece's border as well
     /**
      * @brief How many chords the frame has stood on since reset(), for the tests and the audit.
@@ -2994,9 +3020,15 @@ public:
             const float step = static_cast<float>( dt ) / BassGlideSeconds;
             m_bassPresence = clampv( m_bassPresence + ( m_frame.m_on && m_frame.m_bassAway ? -step : step ), 0.0f, 1.0f );
             const float deep = BassSwellDb * clampv( p.m_form, 0.0f, 1.0f ) * clampv( 2.0f * p.m_rests, 0.0f, 1.0f );
-            const float want = m_frame.m_on && m_frame.m_shape > 0 ? -deep * ( 1.0f - lightCurve( m_frame.m_low, static_cast<float>( piecePhase() ) ) ) : 0.0f;
+            const float ph = static_cast<float>( piecePhase() );
+            const float want = m_frame.m_on && m_frame.m_shape > 0 ? deep * settingOut( ph ) * ( lightCurve( m_frame.m_low, ph ) - 0.6f ) : 0.0f;
             const float most = BassSwellStep * static_cast<float>( dt );
             m_bassSwell += clampv( want - m_bassSwell, -most, most );
+            // the light and the width of the whole mix; more dark than bright: hard mids are no light
+            const float mix = m_frame.m_on && m_frame.m_shape > 0 ? clampv( p.m_form, 0.0f, 1.0f ) * settingOut( ph ) : 0.0f;
+            const float slow = FormMixStep * static_cast<float>( dt );
+            m_tone += clampv( FormToneDb * mix * ( lightCurve( m_frame.m_light, ph ) - 0.7f ) - m_tone, -slow, slow );
+            m_wide += clampv( FormWideDb * mix * ( lightCurve( m_frame.m_width, ph ) - 0.5f ) - m_wide, -slow, slow );
         }
         else if ( const bool away = secondAway(); away != m_away )
         {   // The second conductor steps out: its voices go one after another, eight seconds apart, and it begins nothing
@@ -6166,6 +6198,7 @@ private:
         float  m_peak = 0.0f;              ///< where an arch stands highest, 0 .. 1 of the piece
         int    m_light = 0;                ///< the way its brightness goes (lightCurve()), of its own
         int    m_low = 0;                  ///< and the way its bass swells and recedes, neither the light's nor the height's
+        int    m_width = 0;                ///< and its width, neither the light's nor the bass's
         float  m_awayFrom[2] = {};         ///< the second conductor rests from here ..
         float  m_awayTo[2] = {};           ///< .. to here, 0 .. 1 of the piece; equal: no such rest
         float  m_bassFrom = 0.0f;          ///< the bass under FrameSubHz rests from here ..
@@ -7092,6 +7125,8 @@ private:
             m_frame = f;
             m_bassPresence = m_frameLeader->m_bassPresence;
             m_bassSwell = m_frameLeader->m_bassSwell;
+            m_tone = m_frameLeader->m_tone;
+            m_wide = m_frameLeader->m_wide;
             if ( changed || ( bass && f.m_bassAway ) ) retireOutOfFrame( p, freqOf );
             return;
         }
@@ -7554,6 +7589,9 @@ private:
             m_frame.m_low = low;
             if ( !same ) break;
         }
+        m_frame.m_width = ( m_frame.m_low + 1 + m_frame.m_pieces % 4 ) % 5;
+        if ( m_frame.m_width == m_frame.m_light ) m_frame.m_width = ( m_frame.m_width + 1 ) % 5;
+        if ( m_frame.m_width == m_frame.m_low ) m_frame.m_width = ( m_frame.m_width + 1 ) % 5;
         recall();
         // ---- who steps out
         const float rests = clampv( p.m_rests, 0.0f, 1.0f );
@@ -7629,6 +7667,8 @@ private:
     int                 m_lastShape[2] = {};       ///< the shapes of the two pieces before, the last first
     float               m_bassPresence = 1.0f;     ///< bassPresence() before its smoothing
     float               m_bassSwell = 0.0f;        ///< bassSwellDb()
+    float               m_tone = 0.0f;             ///< toneDb()
+    float               m_wide = 0.0f;             ///< wideDb()
     bool                m_away = false;            ///< a follower: it rests (secondAway()), noticed
     /** @brief One earlier piece's way round its chords. */
     struct Kept

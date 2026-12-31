@@ -35,6 +35,7 @@
 
 #include "granular/Balance.h"
 #include "granular/BassRest.h"
+#include "granular/PieceTone.h"
 #include "granular/Floor.h"
 #include "granular/Blur.h"
 #include "granular/Cast.h"
@@ -810,7 +811,7 @@ private:
         std::uint32_t m_guest = 0;          ///< that guest's corpus (its hash; 0 home): where its grains choose
         float         m_brightMul = 1.0f;   ///< a conductor's note (27.11.2026, Form and Vary): its brightness, a factor
         float         m_farAdd = 0.0f;      ///< ... its plane, farther by this
-        float         m_formGain = 1.0f;    ///< ... how much softer it began than at the piece's height
+        float         m_formGain = 1.0f;    ///< ... how much softer or louder than the preset it began
         float         m_detuneMul = 1.0f;   ///< ... its detune, a factor
         float         m_attackMul = 1.0f;   ///< ... its attack, a factor
         float         m_swellDb = 0.0f;     ///< ... its slow swell's depth, dB (0: none)
@@ -1370,6 +1371,7 @@ private:
     /// Balance. By ear its mids carried 47 .. 50 % of the loudness (Choir Psalm, Haze Drone) against Robert Rich's 44 %: the milder of Noctuary's two (hoerprobe2911 B).
     ToneEq             m_midDip;
     ToneEq::State      m_midDipState;           ///< its filters' memory
+    PieceTone          m_pieceTone;             ///< the piece's light and width on the whole mix (31.12.2026)
     float              m_midDipDb = 1.0f;       ///< its gain now (1: not set yet)
     // The Subsonic (29.11.2026, Noctuary's): a fourth-order Butterworth high-pass at 25 Hz, two second-order stages
     Svf                m_subHpL[2];             ///< its two stages, left
