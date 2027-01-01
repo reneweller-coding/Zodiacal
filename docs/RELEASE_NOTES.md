@@ -2,6 +2,9 @@
 
 ## In the next version
 
+**The library may lie anywhere** (01.01.2027). Noctuary's setup now asks where its sample library should go, and Zodiacal reads
+the answer by itself: nothing has to be set here, and its own setup looks there too.
+
 **Pieces of more than one form** (31.12.2026). A piece used to be one arch: out, up, back. Measured on 2,800 pieces of dark
 ambient, space ambient, drone and ambient, three in ten are level, many only grow, some wear away, and brightness and
 density go ways of their own beside the loudness. **Shape** now draws one of eight forms for each piece, never the same

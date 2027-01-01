@@ -27,7 +27,8 @@ as well. The MSVC and the CUDA runtime are linked in; the card needs NVIDIA's dr
 silent. Either let the setup of [Noctuary](https://github.com/reneweller-coding/Noctuary/releases/latest) fetch it (choose
 the full library there: the starter library of 2 GB, its first choice, holds 270 of the 8,328 recordings), or download the archives of its
 [library release](https://github.com/reneweller-coding/Noctuary/releases/tag/library-v5) and unpack them into
-`C:\ProgramData\Noctuary`. Whoever has Noctuary with its library needs nothing more. A part of the library plays too:
+`C:\ProgramData\Noctuary`. Whoever has Noctuary with its library needs nothing more; a library in another folder or on
+another drive is found as well when Noctuary's setup put it there or Noctuary's settings name it. A part of the library plays too:
 a palette draws from the clips that are there, and the panel names one that has none. Your own recordings play with no
 library at all.
 
@@ -137,7 +138,7 @@ zodi_render --journey "Whole Night: Voices" --seed 7 --out night.wav
 ## Building
 
 Requires an NVIDIA GeForce RTX card and Noctuary's library (found under ProgramData/Noctuary,
-Documents/Noctuary, LocalAppData/Noctuary or `ZODIACAL_LIBRARY`).
+Documents/Noctuary, LocalAppData/Noctuary, the folder a `library.folder` in one of them names, or `ZODIACAL_LIBRARY`).
 
 Build: `.\build.ps1 -Test` (Visual Studio 2026, CUDA 13.4). Offline: `bin\msvc\zodi_render --preset "Cloud Bowl"
 --seconds 90 --out cloud.wav --measure`; `--recordings "D:/Field"` plays your own files, `--strands` prints what the

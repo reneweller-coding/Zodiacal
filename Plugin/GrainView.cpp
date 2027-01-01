@@ -290,7 +290,7 @@ void GrainView::timerCallback()
     switch ( cs.m_state )
     {
     case granular::CorpusStatus::StateE::NO_LIBRARY:
-        line = "Noctuary's library was not found (ProgramData/Noctuary or ZODIACAL_LIBRARY)";
+        line = "Noctuary's library was not found (the manual names the places it is looked for)";
         break;
     case granular::CorpusStatus::StateE::LOADING:
         line = "reading: " + juce::String( cs.m_done ) + " of " + juce::String( cs.m_total ) + " clips";

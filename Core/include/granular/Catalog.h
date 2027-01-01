@@ -106,8 +106,9 @@ std::vector<char> clipsThere( const std::string &library );
 std::vector<int> paletteCategories( int palette );
 
 /**
- * @brief Where Noctuary's library is: the first folder that holds Textures or FieldRecordings, from
- *        $ZODIACAL_LIBRARY, $AMBIENT_LIBRARY, Documents/Noctuary, ProgramData/Noctuary and LocalAppData/Noctuary.
+ * @brief Where Noctuary's library is: $ZODIACAL_LIBRARY or $AMBIENT_LIBRARY when it holds Textures or FieldRecordings;
+ *        else the folder chosen in Noctuary or its setup (LibraryFolder.h), Documents/Noctuary, ProgramData/Noctuary or
+ *        LocalAppData/Noctuary, whichever holds the most.
  * @return the folder, empty when the library is nowhere
  */
 std::string findLibrary();

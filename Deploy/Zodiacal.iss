@@ -122,6 +122,20 @@ begin
   Result := (Dir <> '') and (DirExists(AddBackslash(Dir) + 'Textures') or DirExists(AddBackslash(Dir) + 'FieldRecordings'));
 end;
 
+// The same for one of the three folders the program knows, or for the folder a file library.folder in it names: Noctuary's
+// setup and its settings write one when the library was put elsewhere (Core/include/granular/LibraryFolder.h).
+function KnowsLibrary(Dir: String): Boolean;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  Result := HoldsLibrary(Dir);
+  if not Result and LoadStringsFromFile(AddBackslash(Dir) + 'library.folder', Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do
+      if Copy(Trim(Lines[I]), 1, 1) <> '#' then
+        Result := Result or HoldsLibrary(Trim(Lines[I]));
+end;
+
 // PF_AVX2_INSTRUCTIONS_AVAILABLE = 40: the host code is built for AVX2 (Simd.h). nvcuda.dll in System32: an
 // NVIDIA driver with CUDA (the card's generation is the program's to judge; it names a card it has no code for).
 function InitializeSetup(): Boolean;
@@ -132,7 +146,7 @@ begin
   if Result and not FileExists(ExpandConstant('{sys}\nvcuda.dll')) then
     Result := MsgBox(CustomMessage('NoCuda'), mbConfirmation, MB_YESNO) = IDYES;
   if Result and not HoldsLibrary(GetEnv('ZODIACAL_LIBRARY')) and not HoldsLibrary(GetEnv('AMBIENT_LIBRARY'))
-     and not HoldsLibrary(ExpandConstant('{%USERPROFILE}\Documents\Noctuary'))
-     and not HoldsLibrary(ExpandConstant('{commonappdata}\Noctuary')) and not HoldsLibrary(ExpandConstant('{localappdata}\Noctuary')) then
+     and not KnowsLibrary(ExpandConstant('{%USERPROFILE}\Documents\Noctuary'))
+     and not KnowsLibrary(ExpandConstant('{commonappdata}\Noctuary')) and not KnowsLibrary(ExpandConstant('{localappdata}\Noctuary')) then
     Result := SuppressibleMsgBox(CustomMessage('NoLibrary'), mbInformation, MB_YESNO, IDYES) = IDYES;
 end;

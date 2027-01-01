@@ -6,6 +6,7 @@
 #include "granular/Catalog.h"
 
 #include "granular/Dsp.h"
+#include "granular/LibraryFolder.h"   // the folder chosen for the library in Noctuary or its setup
 #include "granular/Params.h"
 
 #include <algorithm>
@@ -324,15 +325,36 @@ std::vector<int> paletteClips( int palette, int count, std::uint32_t seed, const
 
 std::string findLibrary()
 {
-    std::vector<std::filesystem::path> roots;
     for ( const char *env : { "ZODIACAL_LIBRARY", "AMBIENT_LIBRARY" } )
-        if ( const char *v = std::getenv( env ); v != nullptr && *v ) roots.emplace_back( v );
-    if ( const char *home = std::getenv( "USERPROFILE" ) ) roots.push_back( std::filesystem::path( home ) / "Documents" / "Noctuary" );
-    if ( const char *shared = std::getenv( "ProgramData" ) ) roots.push_back( std::filesystem::path( shared ) / "Noctuary" );
-    if ( const char *local = std::getenv( "LOCALAPPDATA" ) ) roots.push_back( std::filesystem::path( local ) / "Noctuary" );
-    for ( const auto &r : roots )
-        if ( holdsLibrary( r ) ) return r.string();
-    return {};
+        if ( const char *v = std::getenv( env ); v != nullptr && *v && holdsLibrary( v ) ) return v;
+    std::vector<std::filesystem::path> found;
+    for ( const auto &place : libraryPlaces() )
+        if ( holdsLibrary( place ) ) found.push_back( place );
+    if ( found.empty() ) return {};
+    // In more than one place, the starter on C: and the full library on another drive, say: the one with more in it.
+    size_t best = 0, most = 0;
+    for ( size_t i = 0; i < found.size() && found.size() > 1; ++i )
+    {
+        size_t n = 0;
+        for ( const char *folder : { "Textures", "FieldRecordings" } )
+        {
+            std::error_code ec;
+            for ( std::filesystem::directory_iterator it( found[i] / folder, ec ), end; !ec && it != end; it.increment( ec ) ) ++n;
+        }
+        if ( n > most )
+        {
+            most = n;
+            best = i;
+        }
+    }
+    try
+    {
+        return found[best].string();
+    }
+    catch ( const std::exception & )
+    {   // a folder whose name the system's code page has no letters for: the files could not be opened by it either
+        return {};
+    }
 }
 
 }   // namespace granular
