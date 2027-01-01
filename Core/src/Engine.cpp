@@ -56,6 +56,7 @@ constexpr float StrandLiftDb = 2.6f;           ///< their level over the grains'
                                                ///< bank's levels were measured with the grains
 constexpr float StrandPathLiftDb = 1.3f;       ///< the same for strands chosen by their whole stretch (25.12.2026):
                                                ///< they no longer read into decays
+constexpr std::chrono::seconds GrainPatience{ 20 };   ///< how long a palette waits for the last grains of the one it replaces
 constexpr const char *MyRecordings = "My recordings";   ///< what the panel calls the player's own files
 constexpr int    DotsKept = 8192;          ///< grains the panel can be shown
 constexpr int    DotsPerBlock = 256;       ///< grains of one block the panel is told about at most
@@ -2560,13 +2561,15 @@ void Engine::loaderLoop()
             continue;
         }
         // the generation no grain reads (nor will: one filled before and not taken yet counts as playing): wait for
-        // its last grains to end -- 20 s at most, for nobody renders while the host is stopped, and not at all once
-        // the device is let go (25.12.2026: closing waited the 20 s out)
+        // its last grains to end -- GrainPatience at most, for nobody renders while the host is stopped, and not at all
+        // once the device is let go (25.12.2026: closing waited the 20 s out). By the clock: a Sleep( 1 ) lasts far longer
+        // on a busy machine, and 20,000 of them took over a minute (01.01.2027)
         int cur = m_readyGen.load();
         if ( cur < 0 ) cur = m_currentGen.load();
         const int target = cur == 0 ? 1 : 0;
         m_loaderWaits.store( true );
-        for ( int waited = 0; m_genLive[target].load() > 0 && waited < 20000 && m_device.load() == device; ++waited )
+        for ( const auto end = std::chrono::steady_clock::now() + GrainPatience;
+              m_genLive[target].load() > 0 && std::chrono::steady_clock::now() < end && m_device.load() == device; )
             Sleep( 1 );
         m_loaderWaits.store( false );
         if ( !takeCard( device, false ) )
@@ -2674,8 +2677,8 @@ bool Engine::useCorpus( CorpusData &&corpus )
     const int           cur = m_currentGen.load();
     const int           target = cur == 0 ? 1 : 0;
     // (offline this thread renders: no grain would end while it waited)
-    for ( int waited = 0; m_realtime && m_genLive[target].load() > 0 && waited < 20000 && m_device.load() == device;
-          ++waited )
+    for ( const auto end = std::chrono::steady_clock::now() + GrainPatience;
+          m_realtime && m_genLive[target].load() > 0 && std::chrono::steady_clock::now() < end && m_device.load() == device; )
         Sleep( 1 );
     if ( !takeCard( device, true ) ) return false;
     m_nearLo[target].store( 0 );   // a corpus made elsewhere has no near colour

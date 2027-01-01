@@ -1,6 +1,6 @@
 # Zodiacal: release notes
 
-## In the next version
+## 1.3.0 (01.01.2027): pieces of more than one form, and journeys composed anew
 
 **The library may lie anywhere** (01.01.2027). Noctuary's setup now asks where its sample library should go, and Zodiacal reads
 the answer by itself: nothing has to be set here, and its own setup looks there too.
@@ -37,6 +37,9 @@ put aside until it does.
 **The ground is a pedal** (30.12.2026). Under the harmonic frame the ground and the sub stand on the centre of the piece
 in every preset, and the sub goes to a new centre in a dip instead of a slide. They had followed the lowest voice, 257
 times an hour, and stood on the centre 55 % of the time.
+
+**A new palette comes within twenty seconds on a busy computer too** (01.01.2027). While the host is stopped it waits for the
+last grains of the palette before; the wait was counted in pauses, not in seconds, and could last over a minute.
 
 ## 1.2.0 (26.12.2026): the pictures see each note
 
