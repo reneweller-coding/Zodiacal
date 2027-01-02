@@ -53,6 +53,10 @@ FEATURES = {
 }
 # what is heard (bank.json): (weight, index in the row, low, high)
 HEARD = {"heard_bright": (1.5, 1, 7.0, 12.0), "heard_moving": (1.5, 2, -4.0, -0.5), "heard_low": (0.7, 3, 0.0, 0.8)}
+#: What a station holds absolutely, whatever its pool (02.01.2027, journey_form.compose's limits; the user: the bass
+#: "praktisch wieder verschwunden", the journeys "DEUTLICH heller"): the bank's fourth and second columns, as played.
+LOW_LEAST, LOW_WIDTH = 0.34, 0.05       # the share of the power under 141 Hz: the lower quartile of the journeys until 1.2.0
+BRIGHT_MOST, BRIGHT_WIDTH = 8.25, 0.15  # log2 of the centroid: those journeys' upper quartile
 # the stillness: what moves, brightens or hurries (lower is stiller)
 STILL = {"heard_moving": 1.5, "heard_bright": 1.0, "drops": 0.5, "swarm": 0.5, "calm": -1.0, "attack": -0.7,
          "auto_rate": -0.7}
@@ -137,7 +141,7 @@ def one(job):
     """Composes one journey (a process's work): (title, its text)."""
     import journey_form
     import scale_steps
-    title, kind, mood, pts, tuned, loud, extra = job
+    title, kind, mood, pts, tuned, loud, holds, extra = job
 
     def cost(a, b):
         same = 0.25 if a.split()[-2:-1] == b.split()[-2:-1] and len(a.split()) > 2 else 0.0
@@ -147,6 +151,8 @@ def one(job):
                              {n: f["heard_bright"] if f["heard_bright"] is not None else f["bright"] for n, f in pts.items()},
                              {n: f["heard_moving"] if f["heard_moving"] is not None else f["swarm"] for n, f in pts.items()},
                              kind=kind, mood=mood, cost=cost, loud=loud, rough={n: f["noise"] for n, f in pts.items()},
+                             limits=[({n: h[3] for n, h in holds.items()}, LOW_LEAST, None, LOW_WIDTH),
+                                     ({n: h[1] for n, h in holds.items()}, None, BRIGHT_MOST, BRIGHT_WIDTH)],
                              **extra)
     return title, journey(title, j)
 
@@ -178,7 +184,8 @@ def main():
         names = sorted({n for p in extra["places"] for n in p}) if "places" in extra else pool
         extra.setdefault("mean", {"journey": JOURNEY_MEAN, "night": NIGHT_MEAN, "whole night": WHOLE_MEAN}[kind])
         jobs.append((title, kind, mood, {n: points[n] for n in names}, {n: tuned[n] for n in names},
-                     {n: measured[n][0] if n in measured else -20.0 for n in names}, extra))
+                     {n: measured[n][0] if n in measured else -20.0 for n in names},
+                     {n: measured[n] for n in names if n in measured}, extra))
 
     for group in [g[0] for g in make_presets.GROUPS]:
         names = groups[group]

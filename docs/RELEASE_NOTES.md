@@ -1,5 +1,26 @@
 # Zodiacal: release notes
 
+## Unreleased: the foundation is back
+
+**The foundation stands where recordings have it** (02.01.2027). The balance held everything under 56 Hz at -14 dB of the
+whole at the most, and the floor aimed at -22.5; the median of 1,495 recordings of dark ambient lies at -8, of 1,577 of
+space ambient at -11. Both aim there now, and every factory preset is 3 dB louder. Over eight journeys the bass stands at
+-22.7 dB, where the middle of space ambient has it (-22.9), and carries 42 per cent of the loudness under 160 Hz
+(recordings of dark ambient 39, of space ambient 30).
+
+**Tame Highs takes the highs down as far as it says** (02.01.2027). Its shelves were so flat that a cut of 10 dB came to
+about 3; a cloud of noisy grains stayed bright whatever the knob asked for. Zodiacal has Noctuary's and Empyrean's tamer now.
+The brightest of the eight journeys fell from -7.7 dB over 1.4 kHz to -12.3 (recordings of dark ambient: -13.8), all eight
+from -17.3 to -20.6.
+
+**The journeys are held to their bass** (02.01.2027): a station has to stand on its foundation and be dark enough, measured
+and not only ranked among its neighbours. All 235 are composed anew.
+
+**A bass that rests does not leave** (02.01.2027). Since 1.3.0 the floor could be gone for a minute or two in up to two
+pieces of five. Now it rests in one piece of nine and sinks by 9 dB.
+
+**The clip at the output leaves everything under 0.7 alone** (02.01.2027); it bent every sample a little before.
+
 ## 1.3.0 (01.01.2027): pieces of more than one form, and journeys composed anew
 
 **The library may lie anywhere** (01.01.2027). Noctuary's setup now asks where its sample library should go, and Zodiacal reads

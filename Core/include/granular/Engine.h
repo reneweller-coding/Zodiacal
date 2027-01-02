@@ -55,6 +55,7 @@
 #include "granular/Oversample.h"
 #include "granular/Params.h"
 #include "granular/ScoreNotes.h"
+#include "granular/Tame.h"
 #include "granular/Constants.h"
 #include "granular/Tuning.h"
 
@@ -1168,10 +1169,7 @@ private:
     bool                             m_vfWas = false;   ///< it was in during the last block
     float                            m_vfDrift = 0.0f;  ///< its cutoff's slow walk
     Rng                              m_vfRng;           ///< that walk's dice (nobody else's)
-    Svf    m_tameSplit[4];         ///< the tamer's measures: high passes at 1425 and 5700 Hz, L and R
-    double m_tamePow[3] = {};      ///< the mix's power, over 1425 and over 5700 Hz, followed
-    float  m_tameCut[2] = {};      ///< the two shelves' cuts, dB, gliding
-    float  m_shelfLp[2][2] = {};   ///< the shelves' one-pole low passes, left and right
+    TameHighs                        m_tame;            ///< the highs over Robert Rich's calm recordings taken down
 
     // grains
     std::vector<GrainRequest>                 m_requests;     ///< this block's births
@@ -1362,9 +1360,9 @@ private:
     MidSide            m_midSide;              ///< bass mono and width
     ImageMatch         m_image;                ///< the width per band
     /** @brief The balance's ranges, dB of the whole (where they come from: prepare()): the lower edges. */
-    static constexpr float BalanceLo[BalanceMatch::Bands] = { -26.0f, -6.6f, -4.3f, -10.8f, -25.1f, -40.0f };
+    static constexpr float BalanceLo[BalanceMatch::Bands] = { -11.0f, -6.6f, -4.3f, -10.8f, -25.1f, -40.0f };
     /** @brief And the upper ones. */
-    static constexpr float BalanceHi[BalanceMatch::Bands] = { -14.0f, -5.1f, -1.8f, -4.9f, -20.9f, -38.0f };
+    static constexpr float BalanceHi[BalanceMatch::Bands] = { -7.0f, -5.1f, -1.8f, -4.9f, -20.9f, -38.0f };
     BalanceMatch       m_balance;              ///< the tonal balance
     TruePeakLimiter    m_limiter;              ///< the ceiling
     /// The mids taken down after the tonal balance (29.11.2026, as Noctuary's): a bell at 775 Hz, Q 1.1, -3 dB times

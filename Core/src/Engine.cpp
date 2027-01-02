@@ -67,15 +67,6 @@ constexpr float  BedLevel = 0.8f;          ///< its level against a voice's
 constexpr float  BedRise = 6.0f;           ///< seconds it takes to come in
 constexpr float  BedFall = 10.0f;          ///< and to go
 constexpr float  FigureRingShare = 22.0f / 60.0f;   ///< a figure note let go is heard this share of its release
-constexpr float  TamePresAim = -24.6f;   ///< presence over this is taken down: Rich's calm median (-23.6) - 1 dB
-constexpr float  TameAirAim = -40.9f;    ///< air likewise: his calm median (-39.9) - 1 dB. 25.11.2026: they were 2 dB
-                                         ///< over (the floor adds a dB after the measure); Rene heard all three synths
-                                         ///< too bright, and Noctuary and Empyrean aim here too (Tame.h)
-constexpr float  TameMaxDb = 10.0f;      ///< the most a shelf takes away
-constexpr double TameRise = 1.5;         ///< seconds its power follower takes to rise
-constexpr double TameFall = 8.0;         ///< and to fall
-constexpr float  TameDown = 4.0f;        ///< dB a second a shelf cuts deeper
-constexpr float  TameBack = 1.0f;        ///< and gives back
 constexpr float  FarDry = 0.12f;           ///< how much of the far grains is heard dry, beside the hall
 constexpr int    MaskHarmonics = 12;       ///< a note's partials the chord mask holds open (Phase 7.2): all of them
                                            ///< under 5 kHz left a five-note chord's mask open nearly everywhere
@@ -125,7 +116,7 @@ constexpr float  SwarmOwnCents = 0.3f;     ///< the share of it a voice walks al
 constexpr float  GroundLevelerFall = 6.0f;   ///< seconds the ground's levelers take to follow a falling power
 constexpr float LoopDrive = 0.2f;         ///< the long loop's saturation
 constexpr float  FloorBassAim = -7.2f;     ///< the floor's bass aim, dB of the whole (Phase 7.1, by the audit set)
-constexpr float  FloorSubAim = -22.5f;     ///< its sub aim
+constexpr float  FloorSubAim = -14.2f;     ///< its sub aim: Noctuary's (-22.5 until 02.01.2027)
 constexpr float  BrightPerOctave = 0.08f;   ///< the brightness asked for falls this much an octave over C4
 constexpr float  DarkPerOctave = 0.07f;     ///< and this much an octave under C4 (25.11.2026: low notes too bright)
 constexpr int    OctaveUpBelow = 72;        ///< a voice's grains may be moved an octave up only under C5
@@ -465,6 +456,8 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         // -8.8, let field recordings' rumble stand 5-10 dB over his calm median in the audit set). The air's lower edge
         // -40 instead of his first quartile (-43): this long-term measure reads the air 2.5 dB over the audit's 3 s
         // blocks, and at -43 the set's air stood at -47.9, under his first quartile there (-45.6).
+        // 02.01.2027: the sub's aim up, -26 .. -14 -> -11 .. -7. 3,072 recordings of dark and space ambient keep -8.2 and
+        // -10.6 dB of the whole under 56 Hz (medians), and the journeys stood at -11 to -16.
         // (the numbers: BalanceLo and BalanceHi in the header, for leanBalance())
         m_balance.prepare( config.m_sampleRate );
         m_midDipDb = 1.0f;   // the mid dip set again for this rate (render)
@@ -476,7 +469,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
         m_balance.setLowEdge( 22.1f );
         m_balance.setAirLimits( 12.0f, -70.0f );   // from dark sources the air stands far under its references
         // The floor's aims, Phase 7.1 (18.11.2026), by the audit set (sound_audit.py): the bass at Rich's calm upper
-        // quartile (-6.2, the user's choice), the sub under his median (-21.2) -- what it held at 25-40 Hz no ear counts
+        // quartile (-6.2, the user's choice), the sub under his median (-21.2; Noctuary's aim since 02.01.2027) -- what it held at 25-40 Hz no ear counts
         // as bass. Set again 24.12.2026 with FloorMatch::setTones(): the set's median stands 1 dB over the bass aim (the
         // music's own low tones, read low as the floor's were, are in the whole too), so the aim is that much under it.
         m_floorMatch.prepare( config.m_sampleRate );
@@ -500,10 +493,7 @@ bool Engine::prepare( const EngineConfig &config, std::string *error )
     for ( auto &bv : m_bed ) bv = Voice{};
     m_leveler.reset();
     m_levGain = 1.0f;
-    for ( auto &s : m_tameSplit ) s = Svf{};
-    for ( double &v : m_tamePow ) v = 0.0;
-    m_tameCut[0] = m_tameCut[1] = 0.0f;
-    for ( auto &s : m_shelfLp ) s[0] = s[1] = 0.0f;
+    m_tame.prepare( m_cfg.m_sampleRate );
     m_groundNote = -1;
     m_groundHeld = 0.0;
     m_subPhase = m_subHz = 0.0;
@@ -4818,77 +4808,10 @@ void Engine::mixDown( int n )
     m_midSide.process( nl, nr, n );
     m_image.set( cur( ParamIdE::IMAGE ) );
     m_image.process( nl, nr, n );
-    {   // The highs tamed (13.11.2026): presence and air measured on the mix (their share of its power), and as far
-        // as they stand over Robert Rich's two first-order high shelves, at 2 and 6 kHz, take the excess away.
-        // Feed-forward: it measures before it cuts. (BalanceMatch moves a band by 4 dB at most; Cloud Bowl's air stood
-        // 7 dB over his range.) Phase 7.1 (18.11.2026): a dynamic shelf -- aims at his calm medians + 1 dB, up to 10 dB,
-        // the follower quick to rise and slow to fall, the cut quick to deepen and slow to give back.
-        const float tame = cur( ParamIdE::TAME );
-        // both ears' power: the air of a wide mix stands largely in its side (Cloud Bowl's quiet stretch: -27 dB of the
-        // whole on both channels, -34 in their middle), and a measure of the middle alone let it through
-        m_tameSplit[0].setQ( 1425.0f, SqrtHalf, fs );
-        m_tameSplit[1].copyCoefficients( m_tameSplit[0] );
-        m_tameSplit[2].setQ( 5700.0f, SqrtHalf, fs );
-        m_tameSplit[3].copyCoefficients( m_tameSplit[2] );
-        double all = 0.0, over1 = 0.0, over2 = 0.0;
-        for ( int i = 0; i < n; ++i )
-        {
-            float lp, bp, h1l, h1r, h2l, h2r;
-            m_tameSplit[0].tick( nl[i], lp, bp, h1l );
-            m_tameSplit[1].tick( nr[i], lp, bp, h1r );
-            m_tameSplit[2].tick( nl[i], lp, bp, h2l );
-            m_tameSplit[3].tick( nr[i], lp, bp, h2r );
-            all += static_cast<double>( nl[i] ) * nl[i] + static_cast<double>( nr[i] ) * nr[i];
-            over1 += static_cast<double>( h1l ) * h1l + static_cast<double>( h1r ) * h1r;
-            over2 += static_cast<double>( h2l ) * h2l + static_cast<double>( h2r ) * h2r;
-        }
-        // Phase 7.1: the follower rises in a second and a half and falls in eight (it was six seconds both ways), so
-        // a bright swell is caught while it lasts and a quiet stretch does not reopen the shelves at once
-        const double rise = 1.0 - std::exp( -static_cast<double>( n ) / ( TameRise * fs ) );
-        const double fall = 1.0 - std::exp( -static_cast<double>( n ) / ( TameFall * fs ) );
-        const double got[3] = { all / n, over1 / n, over2 / n };
-        for ( int k = 0; k < 3; ++k )
-            m_tamePow[k] += ( got[k] > m_tamePow[k] ? rise : fall ) * ( got[k] - m_tamePow[k] );
-        float cut[2] = { 0.0f, 0.0f };
-        if ( tame > 0.0f && m_tamePow[0] > 1e-12 )
-        {
-            const float pres = static_cast<float>(
-                10.0 * std::log10( std::max( m_tamePow[1] - m_tamePow[2], 1e-30 ) / m_tamePow[0] ) );
-            const float air = static_cast<float>( 10.0 * std::log10( std::max( m_tamePow[2], 1e-30 ) / m_tamePow[0] ) );
-            cut[0] = std::clamp( std::min( 0.0f, TamePresAim - pres ) * tame, -TameMaxDb, 0.0f );
-            // the presence shelf takes the air down with it: the air's own shelf takes what is left over its aim -- and
-            // gives back what the presence shelf took, as far as the air stays under its aim (Phase 7.1: cut only, the
-            // set's air fell to -53.7 dB, 14 under Rich's calm median, the presence cut a high shelf from 2 kHz up)
-            cut[1] = std::clamp( ( TameAirAim - ( air + m_tameCut[0] ) ) * tame, -TameMaxDb, -m_tameCut[0] );
-        }
-        const float        second = static_cast<float>( n ) / fs;   // deeper at 4 dB a second, back at 1
-        static const float Corner[2] = { 2000.0f, 6000.0f };
-        for ( int s = 0; s < 2; ++s )
-        {
-            const float from = m_tameCut[s];
-            m_tameCut[s] += std::clamp( cut[s] - m_tameCut[s], -TameDown * second, TameBack * second );
-            if ( std::fabs( from ) < 0.01f && std::fabs( m_tameCut[s] ) < 0.01f )
-            {   // off: the shelf's state follows, so it comes in without a step
-                const float c = 1.0f - std::exp( -TwoPi * Corner[s] / fs );
-                for ( int i = 0; i < n; ++i )
-                {
-                    m_shelfLp[s][0] += c * ( nl[i] - m_shelfLp[s][0] );
-                    m_shelfLp[s][1] += c * ( nr[i] - m_shelfLp[s][1] );
-                }
-                continue;
-            }
-            const float c = 1.0f - std::exp( -TwoPi * Corner[s] / fs );
-            const float g0 = dbToGain( from ) - 1.0f, g1 = dbToGain( m_tameCut[s] ) - 1.0f;
-            for ( int i = 0; i < n; ++i )
-            {
-                const float k = g0 + ( g1 - g0 ) * static_cast<float>( i + 1 ) / static_cast<float>( n );
-                m_shelfLp[s][0] += c * ( nl[i] - m_shelfLp[s][0] );
-                m_shelfLp[s][1] += c * ( nr[i] - m_shelfLp[s][1] );
-                nl[i] += k * ( nl[i] - m_shelfLp[s][0] );
-                nr[i] += k * ( nr[i] - m_shelfLp[s][1] );
-            }
-        }
-    }
+    // The highs tamed, before the floor joins: the family's tamer (Tame.h) since 02.01.2027. The one here until then, its
+    // parent of 13.11.2026, had first-order shelves that took 3 dB at a depth of 10: a cloud of noisy grains (Wide Scan
+    // Heliopause) kept its highs at -9 dB of the loudness, where dark ambient has -14.
+    m_tame.process( nl, nr, n, cur( ParamIdE::TAME ) );
     // The floor: the ground and the sub at their own levels, and by Floor as FloorMatch sets them from the rest.
     {
         float *gL = m_floorBuf[0].data(), *gR = m_floorBuf[1].data(), *sL = m_floorBuf[2].data(),
@@ -5139,8 +5062,8 @@ void Engine::mixDown( int n )
     {   // the soft clip that rounds the sample peaks, then the true-peak limiter for what lies between them
         for ( int i = 0; i < n; ++i )
         {
-            nl[i] = softClip( nl[i] );
-            nr[i] = softClip( nr[i] );
+            nl[i] = masterClip( nl[i] );
+            nr[i] = masterClip( nr[i] );
         }
         m_limiter.process( nl, nr, n );
     }

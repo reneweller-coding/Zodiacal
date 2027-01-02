@@ -1042,7 +1042,7 @@ void testFloor()
             beside = powerAt( L, 73.416, DefaultSampleRate );   // D2: not in the chord
         }
     }
-    // The aims ask for a fifth of the whole under 141 Hz (-7.2 and -22.5 dB); a rest with bass of its own holds more
+    // The aims ask for a fifth of the whole under 141 Hz (-7.2 and -14.2 dB); a rest with bass of its own holds more
     check( shares[0] < 0.02 && shares[1] > 0.15 && shares[1] < 0.5,
            "the floor puts a bass under a high chord (under 141 Hz: " + std::to_string( shares[0] ) + " -> " +
                std::to_string( shares[1] ) + " of the power)" );

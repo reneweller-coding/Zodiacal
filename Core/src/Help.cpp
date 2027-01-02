@@ -266,7 +266,7 @@ const HelpEntry Help[] = {
     { "balance",
       "Brings the tonal balance of six bands into the range of Robert Rich's calm recordings: a band louder than theirs is lowered, a quieter one raised, four decibels at the most and slowly. 0 leaves the sound alone." },
     { "tame",
-      "Takes the highs down where they stand over Robert Rich's calm recordings, with shelves at 2 and 6 kHz. Nothing is raised; 0 leaves them as they are." },
+      "Takes the highs down where they stand over Robert Rich's calm recordings, with shelves at 1.8 and 6 kHz. Nothing is raised; 0 leaves them as they are." },
 
     // ---- tuning
     { "scale",

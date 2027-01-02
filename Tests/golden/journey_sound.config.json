@@ -1,0 +1,29 @@
+{
+ "exe": "../../bin/msvc/ZodiacalJourneys.exe",
+ "args": [
+  "--render",
+  "{name}",
+  "--out",
+  "{out}",
+  "--seed",
+  "1",
+  "--seconds",
+  "{seconds}"
+ ],
+ "cwd": "../..",
+ "env": {
+  "GRANULAR_MUTE": "1"
+ },
+ "seconds": 600,
+ "journeys": [
+  "Star Temple - Journey",
+  "Bow Shock - Journey",
+  "Bridge at Dawn - Journey",
+  "Departure - Night",
+  "Night & Earth - Journey",
+  "Machines & Cities - Journey",
+  "Strings & Earth - Journey",
+  "Choir & Strings - Night"
+ ],
+ "state": "journey_sound.json"
+}
